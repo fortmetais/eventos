@@ -101,6 +101,11 @@ const ReviewRegistrations = lazy(() =>
     default: m.ReviewRegistrations,
   })),
 );
+const RegistrationInvitations = lazy(() =>
+  import("./pages/RegistrationInvitations").then((m) => ({
+    default: m.RegistrationInvitations,
+  })),
+);
 const EventMessages = lazy(() =>
   import("./pages/EventMessages").then((m) => ({ default: m.EventMessages })),
 );
@@ -165,6 +170,10 @@ export function App() {
               <Route path="eventos" element={<Explore />} />
               <Route path="eventos/:id" element={<EventDetail />} />
               <Route path="inscricao/:campaignId" element={<Registration />} />
+              <Route
+                path="completar-inscricao/:invitationId"
+                element={<Registration />}
+              />
               <Route path="resposta/:noticeId" element={<DecisionResponse />} />
               <Route path="r" element={<ShortDecisionResponse />} />
               <Route
@@ -259,6 +268,10 @@ export function App() {
                   element={<CamperFormSetup />}
                 />
                 <Route path="inscricoes" element={<ReviewRegistrations />} />
+                <Route
+                  path="inscricoes-avulsas"
+                  element={<RegistrationInvitations />}
+                />
                 <Route path="mensagens" element={<EventMessages />} />
                 <Route path="reunioes" element={<Meetings />} />
                 <Route path="reunioes/:meetingId" element={<MeetingDetail />} />

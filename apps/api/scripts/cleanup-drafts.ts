@@ -3,8 +3,15 @@ import { PrismaClient } from "@prisma/client";
 import { privateStorage } from "../src/core/supabase.js";
 const db = new PrismaClient();
 try {
+  const [invitations] = await db.$queryRaw<
+    { ready: boolean }[]
+  >`SELECT to_regclass('inscricoes.convites_inscricao') IS NOT NULL AS ready`;
   const expired = await db.draft.findMany({
-    where: { expiresAt: { lt: new Date() }, registration: null },
+    where: {
+      expiresAt: { lt: new Date() },
+      registration: null,
+      ...(invitations?.ready ? { invitation: null } : {}),
+    },
     include: { assets: true },
     take: 500,
   });

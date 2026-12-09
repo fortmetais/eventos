@@ -14,6 +14,45 @@ const operations: Operation[] = [
   { method: "get", path: "/config", summary: "Configuração pública do Auth" },
   {
     method: "get",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations",
+    security: "account",
+    summary: "Listar pré-inscrições avulsas sem respostas privadas ou tokens",
+    query: ["page", "pageSize", "q"],
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations",
+    security: "account",
+    summary: "Criar pré-inscrição avulsa com nome e destino, sem reservar vaga",
+    body: "name, teamId e phone opcional; somente administrador/organizador",
+  },
+  {
+    method: "patch",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}",
+    security: "account",
+    summary: "Alterar o destino antes da conclusão com controle de revisão",
+    body: "teamId e revision",
+  },
+  ...["renew", "revoke", "share"].map((action) => ({
+    method: "post",
+    path: `/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}/${action}`,
+    security: "account" as const,
+    summary:
+      action === "share"
+        ? "Obter link pessoal e mensagem, sem enviar"
+        : action === "renew"
+          ? "Renovar link por 15 dias e invalidar o anterior"
+          : "Revogar link e credencial de preenchimento",
+    body: action === "share" ? undefined : "revision",
+  })),
+  {
+    method: "post",
+    path: "/public/registration-invitations/{invitationId}/open",
+    summary: "Abrir ou retomar ficha por convite individual, sem exigir conta",
+    body: "token pessoal recebido no fragmento do link; não utilizar token de presença ou de responsável",
+  },
+  {
+    method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/meeting-options",
     security: "account",
     summary: "Grupos de reuniões autorizados para o gestor atual",

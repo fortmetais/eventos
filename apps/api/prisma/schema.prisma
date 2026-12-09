@@ -88,6 +88,7 @@ model Account {
   meetingsUpdated EventMeeting[] @relation("MeetingUpdater")
   meetingAttendances MeetingAttendee[] @relation("MeetingAccount")
   meetingMarks MeetingAttendee[] @relation("MeetingMarker")
+  registrationInvitations RegistrationInvitation[]
 
   @@map("contas")
   @@schema("acesso")
@@ -271,6 +272,7 @@ model Campaign {
   participantImports ParticipantImport[]
   camperTeams   CamperTeam[]
   camperAcceptMessage CamperAcceptMessage?
+  registrationInvitations RegistrationInvitation[]
 
   @@unique([eventId, kind], map: "campanhas_evento_publico_uk")
   @@map("campanhas")
@@ -308,6 +310,7 @@ model Draft {
   health        DraftHealth?
   assets        MediaAsset[]
   registration  Registration?
+  invitation    RegistrationInvitation?
 
   @@map("rascunhos")
   @@schema("inscricoes")
@@ -455,6 +458,7 @@ model Registration {
   decisionNotices       DecisionNotice[]
   importRows            ParticipantImportRow[] @relation("ImportedRegistration")
   replacementImportRows ParticipantImportRow[] @relation("ReplacementRegistration")
+  invitation RegistrationInvitation?
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
   meetingAttendances MeetingAttendee[]
@@ -464,6 +468,39 @@ model Registration {
   @@index([accountId])
   @@index([camperTeamId], map: "inscricoes_equipe_campista_idx")
   @@map("inscricoes")
+  @@schema("inscricoes")
+}
+
+model RegistrationInvitation {
+  id             String @id @default(uuid()) @map("convite_inscricao_id") @db.Uuid
+  organizationId String @map("organizacao_id") @db.Uuid
+  campaignId     String @map("campanha_id") @db.Uuid
+  draftId        String @unique @map("rascunho_id") @db.Uuid
+  name           String @map("nome")
+  phone          String? @map("telefone")
+  departmentId   String? @map("departamento_id") @db.Uuid
+  camperTeamId   String? @map("equipe_campista_id") @db.Uuid
+  tokenHash      String @unique @map("hash_token")
+  linkVersion    Int @default(0) @map("versao_link")
+  expiresAt      DateTime @map("expira_em") @db.Timestamptz(3)
+  openedAt       DateTime? @map("aberto_em") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revogado_em") @db.Timestamptz(3)
+  completedAt    DateTime? @map("concluido_em") @db.Timestamptz(3)
+  revision       Int @default(0) @map("revisao")
+  createdById    String @map("criado_por") @db.Uuid
+  registrationId String? @unique @map("inscricao_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  campaign       Campaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  draft          Draft @relation(fields: [draftId], references: [id], onDelete: Restrict)
+  creator        Account @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, campaignId, createdAt], map: "convites_inscricao_destino_data_idx")
+  @@index([departmentId], map: "convites_inscricao_departamento_idx")
+  @@index([camperTeamId], map: "convites_inscricao_equipe_idx")
+  @@index([createdById], map: "convites_inscricao_autor_idx")
+  @@map("convites_inscricao")
   @@schema("inscricoes")
 }
 

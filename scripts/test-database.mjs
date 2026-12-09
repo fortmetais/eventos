@@ -130,6 +130,7 @@ try {
     TEST_SCOPED_ACCESS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_scoped_access_tests?schema=acesso`,
     TEST_ACCESS_MANAGEMENT_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_scoped_access_tests?schema=acesso`,
     TEST_MEETINGS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_meetings_tests?schema=acesso`,
+    TEST_REGISTRATION_INVITATIONS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_registration_invitations_tests?schema=acesso`,
   };
   run(binary("psql"), [
     "-h",
@@ -435,6 +436,7 @@ try {
       "22_gestao_campistas_por_campanha.sql",
       "23_gestao_acessos_hierarquicos.sql",
       "24_reunioes_presencas.sql",
+      "25_inscricoes_avulsas.sql",
     ])
       run(binary("psql"), [
         "-h",
@@ -494,6 +496,7 @@ try {
       "19_respostas_espiritualidade.sql",
       "22_gestao_campistas_por_campanha.sql",
       "24_reunioes_presencas.sql",
+      "25_inscricoes_avulsas.sql",
     ])
       run(binary("psql"), [
         "-h",
@@ -607,6 +610,18 @@ try {
     "postgres",
     "-c",
     "CREATE DATABASE fac_meetings_tests TEMPLATE fac_event_import_tests",
+  ]);
+  run(binary("psql"), [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    String(port),
+    "-U",
+    "fac_test",
+    "-d",
+    "postgres",
+    "-c",
+    "CREATE DATABASE fac_registration_invitations_tests TEMPLATE fac_event_import_tests",
   ]);
   run(
     process.execPath,

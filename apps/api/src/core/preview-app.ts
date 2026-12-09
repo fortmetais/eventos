@@ -84,6 +84,7 @@ export function createPreviewApp(
         "/organizacao",
         "/eventos",
         "/inscricao",
+        "/completar-inscricao",
         "/resposta",
         "/autorizacao",
       ].some((prefix) => within(path, prefix)) ||

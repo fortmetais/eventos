@@ -207,6 +207,17 @@ transação manual, executar ROLLBACK antes de revisar e repetir o script.
 Para retornar, desligar a variável e usar o código anterior; manter tabelas,
 presenças e auditoria. Guia completo: docs/reunioes.md.
 
+INSCRIÇÕES AVULSAS — ETAPA 25
+
+Após a estrutura atual, executar inteiro 25_inscricoes_avulsas.sql antes
+de publicar a aplicação compatível. Acrescenta convites privados e amplia
+a origem de inscrição para ADMIN_INVITE, sem converter inscrições existentes.
+REGISTRATION_LINK_SECRET deve continuar configurada; conferir
+registrationInvitationsReady:true em readiness. Não cria contas nem envia
+mensagens. Retorno preserva tabelas, inscrições e auditoria.
+Guia: deploy/supabase/ATUALIZACAO_25_INSCRICOES_AVULSAS.txt e
+docs/inscricoes-avulsas.md.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data

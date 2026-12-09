@@ -16,6 +16,7 @@ describe("configuração do login", () => {
     const response = await request(app).get("/api/v1/config").expect(200);
     expect(response.body.volunteerRegistrationsEnabled).toBe(true);
     expect(response.body.volunteerRegistrationsReady).toBe(false);
+    expect(response.body.registrationInvitationsReady).toBe(false);
     expect(Object.keys(response.body).sort()).toEqual(
       [
         "supabaseUrl",
@@ -31,6 +32,7 @@ describe("configuração do login", () => {
         "camperRegistrationsEnabled",
         "camperRegistrationsReady",
         "registrationPrefillEnabled",
+        "registrationInvitationsReady",
       ].sort(),
     );
   });

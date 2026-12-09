@@ -77,6 +77,8 @@ import {
 import { organizationThumbnail } from "./core/image-thumbnails.js";
 import { meetingsRoutes } from "./modules/meetings/meetings.routes.js";
 import { MeetingsService } from "./modules/meetings/meetings.service.js";
+import { RegistrationInvitationsService } from "./modules/registrations/registration-invitations.service.js";
+import { registrationInvitationsRoutes } from "./modules/registrations/registration-invitations.routes.js";
 
 export function createApp(
   dependencies: {
@@ -148,6 +150,13 @@ export function createApp(
     dependencies.decisionEmail ?? decisionEmailSender,
     dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET,
     config.WEB_URL,
+  );
+  const registrationInvitations = new RegistrationInvitationsService(
+    db,
+    dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+    config.WEB_URL,
+    volunteersOnly,
+    guardians,
   );
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY);
@@ -342,6 +351,7 @@ export function createApp(
           : false,
         decisionNoticesReady: await notices.ready(),
         guardianAuthorizationsReady: await guardians.ready(),
+        registrationInvitationsReady: await registrationInvitations.ready(),
         departmentsReady: await new DepartmentsRepository(db).ready(),
         scopedAccessEnabled: accessOptions.enabled,
         meetingsEnabled,
@@ -373,6 +383,9 @@ export function createApp(
         : false,
       volunteerRegistrationsEnabled,
       camperRegistrationsEnabled,
+      registrationInvitationsReady: await registrationInvitations
+        .ready()
+        .catch(() => false),
       camperRegistrationsReady: camperRegistrationsEnabled
         ? await registrationStage.ready().catch(() => false)
         : false,
@@ -436,6 +449,7 @@ export function createApp(
         /^\/public\/(events|campaigns|drafts)(\/|$)/.test(req.path) ||
         /^\/public\/decision-responses(\/|$)/.test(req.path) ||
         /^\/public\/guardian-authorizations(\/|$)/.test(req.path) ||
+        /^\/public\/registration-invitations(\/|$)/.test(req.path) ||
         /^\/organizations\/[^/]+\/(events|campaigns|registrations)(\/|$)/.test(
           req.path,
         ) ||
@@ -459,6 +473,15 @@ export function createApp(
     );
     registrations.use(
       guardianRoutes(guardians, db, auth, limit, accessOptions),
+    );
+    registrations.use(
+      registrationInvitationsRoutes(
+        registrationInvitations,
+        db,
+        auth,
+        limit,
+        accessOptions,
+      ),
     );
     registrations.use(
       eventsRoutes(
@@ -491,6 +514,7 @@ export function createApp(
             notices,
             guardians,
             accessManagement,
+            registrationInvitations,
           ),
         ),
         db,

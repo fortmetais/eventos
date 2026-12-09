@@ -15,7 +15,7 @@ export type RegistrationFilters = {
   campaignId?: string;
   teamId?: string | "NONE";
   status?: RegistrationStatus;
-  origin?: "PUBLIC_FORM" | "IMPORT";
+  origin?: "PUBLIC_FORM" | "IMPORT" | "ADMIN_INVITE";
   completeness?: "PENDING" | "COMPLETE";
   presence?: "VOU" | "NAO_IREI" | "SEM_RESPOSTA";
   spirituality?: "SIM" | "NAO" | "SEM_RESPOSTA";
@@ -172,7 +172,7 @@ export class RegistrationsRepository {
           WHERE a.inscricao_id = r.inscricao_id AND a.aceito = true))`);
     if (filters.completeness === "COMPLETE")
       clauses.push(Prisma.sql`
-      (r.origem = 'PUBLIC_FORM' OR (r.origem = 'IMPORT'
+      (r.origem IN ('PUBLIC_FORM','ADMIN_INVITE') OR (r.origem = 'IMPORT'
         AND (r.dados_importacao -> 'pending') = '[]'::jsonb
         AND EXISTS (SELECT 1 FROM inscricoes.aceites a
           WHERE a.inscricao_id = r.inscricao_id AND a.aceito = true)))`);

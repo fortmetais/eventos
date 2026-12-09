@@ -7,7 +7,7 @@ const filters = z.object({
   eventId: id.optional(),
   campaignId: id.optional(),
   teamId: z.union([id, z.literal("NONE")]).optional(),
-  origin: z.enum(["PUBLIC_FORM", "IMPORT"]).optional(),
+  origin: z.enum(["PUBLIC_FORM", "IMPORT", "ADMIN_INVITE"]).optional(),
   completeness: z.enum(["PENDING", "COMPLETE"]).optional(),
   presence: z.enum(["VOU", "NAO_IREI", "SEM_RESPOSTA"]).optional(),
   spirituality: z.enum(["SIM", "NAO", "SEM_RESPOSTA"]).optional(),

@@ -57,6 +57,7 @@ import {
   basicCamperTeam,
   normalizeRegistrationTeam,
 } from "./registration-team.js";
+import type { RegistrationInvitationsService } from "./registration-invitations.service.js";
 
 type PendingInformationRecord = {
   id: string;
@@ -75,6 +76,7 @@ export class RegistrationsService {
     private notices?: DecisionNoticesService,
     private guardians?: GuardianService,
     private accessManagement?: AccessManagementService,
+    private invitations?: RegistrationInvitationsService,
   ) {}
   summary(
     organizationId: string,
@@ -203,23 +205,45 @@ export class RegistrationsService {
       404,
       "Inscrição indisponível.",
     );
+    const invitation = await this.invitations?.forDraft(this.repo.db, draftId);
+    if (invitation) this.invitations!.assertUsable(invitation, token);
     return draft;
   }
   async getDraft(draftId: string, token: string) {
     const draft = await this.authorizedDraft(draftId, token);
-    if (draft.registration)
+    if (draft.registration) {
+      const invitation = await this.invitations?.forDraft(
+        this.repo.db,
+        draftId,
+      );
+      const allocated = invitation
+        ? await this.repo.db.registration.findUnique({
+            where: { id: draft.registration.id },
+            select: {
+              teamId: true,
+              team: { select: basicTeam },
+              camperTeamId: true,
+              camperTeam: { select: basicCamperTeam },
+              campaign: { select: { kind: true } },
+            },
+          })
+        : null;
       return {
         id: draft.id,
         campaignId: draft.campaignId,
         form: draft.form,
         submitted: true,
-        registration: draft.registration,
+        registration: {
+          ...draft.registration,
+          ...(allocated ? normalizeRegistrationTeam(allocated) : {}),
+        },
         guardian:
           this.guardians && (await this.guardians.ready())
             ? await this.guardians.forRegistration(draft.registration.id)
             : null,
         email: (draft.payload as Record<string, unknown>).email ?? "",
       };
+    }
     const clean = sanitizeHidden(
       draft.form.config as unknown as FormConfig,
       draft.campaign.kind,
@@ -253,6 +277,8 @@ export class RegistrationsService {
         },
       });
       assert(draft, 401, "Credencial inválida ou expirada.");
+      const invitation = await this.invitations?.forDraft(tx, draftId);
+      if (invitation) this.invitations!.assertUsable(invitation, token);
       assert(
         !this.volunteersOnly || draft.campaign.kind === "VOLUNTEER",
         404,
@@ -290,6 +316,7 @@ export class RegistrationsService {
     });
   }
   async submit(draftId: string, token: string) {
+    let administrative = false;
     const result = await this.repo.db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT rascunho_id FROM inscricoes.rascunhos WHERE rascunho_id = ${draftId}::uuid FOR UPDATE`;
@@ -316,14 +343,22 @@ export class RegistrationsService {
           404,
           "Inscrição indisponível.",
         );
-        if (draft.registration) return draft.registration;
+        if (draft.registration) {
+          administrative = Boolean(
+            await this.invitations?.forDraft(tx, draftId),
+          );
+          return draft.registration;
+        }
         await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id = ${draft.campaignId}::uuid FOR UPDATE`;
         const campaign = await tx.campaign.findUniqueOrThrow({
           where: { id: draft.campaignId },
           include: { event: { include: { organization: true } } },
         });
+        const invitation = await this.invitations?.forDraft(tx, draftId);
+        if (invitation) this.invitations!.assertUsable(invitation, token);
+        administrative = Boolean(invitation);
         assert(
-          campaignIsOpen(campaign),
+          Boolean(invitation) || campaignIsOpen(campaign),
           409,
           "A campanha encerrou ou foi pausada. Seu rascunho foi preservado.",
           "CAMPAIGN_CLOSED",
@@ -336,7 +371,8 @@ export class RegistrationsService {
           campaign.kind,
         );
         // Camper groups are assigned by the organization, never by the public form.
-        if (campaign.kind === "CAMPER") delete payload.preferredTeamId;
+        if (campaign.kind === "CAMPER" || invitation)
+          delete payload.preferredTeamId;
         const minor = requiresGuardian(
           payload.birthDate,
           campaign.event.startsAt,
@@ -409,14 +445,37 @@ export class RegistrationsService {
           },
         });
         const protocol = `INS-${new Date().getUTCFullYear()}-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+        const registrationId = randomUUID();
+        const allocation = invitation
+          ? await this.invitations!.allocate(tx, invitation, registrationId)
+          : {};
+        const historyId = randomUUID();
         const registration = await tx.registration.create({
           data: {
+            id: registrationId,
             protocol,
             draftId,
             personId: person.id,
             campaignId: campaign.id,
             formVersionId: draft.formVersionId,
             snapshot: json(payload),
+            ...(invitation
+              ? {
+                  origin: "ADMIN_INVITE",
+                  status: "APPROVED" as const,
+                  ...allocation,
+                  history: {
+                    create: {
+                      id: historyId,
+                      actorId: invitation.createdById,
+                      fromStatus: "RECEIVED" as const,
+                      toStatus: "APPROVED" as const,
+                      reason:
+                        "Aprovação autorizada na criação da inscrição avulsa e aplicada após o preenchimento pelo participante.",
+                    },
+                  },
+                }
+              : {}),
             health: { create: { data: json(health) } },
             consent: {
               create: {
@@ -440,6 +499,25 @@ export class RegistrationsService {
             (draft.form.config as unknown as FormConfig).terms,
             health,
           );
+        if (invitation) {
+          await this.invitations!.completed(tx, invitation, registration.id);
+          const eventStart = new Date(
+            `${campaign.event.startsAt.toISOString().slice(0, 10)}T00:00:00-03:00`,
+          );
+          if (
+            eventStart > new Date() &&
+            this.notices &&
+            (await this.notices.ready())
+          )
+            await this.notices.prepare(
+              tx,
+              registration.id,
+              historyId,
+              invitation.createdById,
+              "APPROVED",
+              campaign.event.startsAt,
+            );
+        }
         await tx.draftHealth.deleteMany({ where: { draftId } });
         return registration;
       },
@@ -451,7 +529,8 @@ export class RegistrationsService {
       if (
         guardian &&
         !guardian.signedAt &&
-        guardian.emailStatus === "PENDENTE"
+        guardian.emailStatus === "PENDENTE" &&
+        !administrative
       ) {
         try {
           await this.guardians.deliver(result.id);
@@ -461,7 +540,23 @@ export class RegistrationsService {
         guardian = await this.guardians.forRegistration(result.id);
       }
     }
-    return { ...result, guardian };
+    const allocated = administrative
+      ? await this.repo.db.registration.findUnique({
+          where: { id: result.id },
+          select: {
+            teamId: true,
+            team: { select: basicTeam },
+            camperTeamId: true,
+            camperTeam: { select: basicCamperTeam },
+            campaign: { select: { kind: true } },
+          },
+        })
+      : null;
+    return {
+      ...result,
+      ...(allocated ? normalizeRegistrationTeam(allocated) : {}),
+      guardian,
+    };
   }
   async list(
     organizationId: string,
@@ -493,7 +588,7 @@ export class RegistrationsService {
         : filters.completeness === "COMPLETE"
           ? {
               OR: [
-                { origin: "PUBLIC_FORM" },
+                { origin: { in: ["PUBLIC_FORM", "ADMIN_INVITE"] } },
                 {
                   origin: "IMPORT",
                   importData: { path: ["pending"], equals: [] },

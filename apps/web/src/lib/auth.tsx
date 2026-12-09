@@ -28,6 +28,7 @@ interface AuthState {
   scopedAccessEnabled?: boolean;
   meetingsEnabled?: boolean;
   meetingsReady?: boolean;
+  registrationInvitationsReady?: boolean;
   temporaryHome?: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -56,6 +57,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [scopedAccessEnabled, setScopedAccessEnabled] = useState(false);
   const [meetingsEnabled, setMeetingsEnabled] = useState(false);
   const [meetingsReady, setMeetingsReady] = useState(false);
+  const [registrationInvitationsReady, setRegistrationInvitationsReady] =
+    useState(false);
   async function refresh() {
     try {
       setAccess(await api<Access>("/me/access"));
@@ -83,12 +86,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           scopedAccessEnabled?: boolean;
           meetingsEnabled?: boolean;
           meetingsReady?: boolean;
+          registrationInvitationsReady?: boolean;
         }>("/config");
         if (!active) return;
         setEventsEnabled(settings.eventsEnabled ?? true);
         setScopedAccessEnabled(settings.scopedAccessEnabled ?? false);
         setMeetingsEnabled(settings.meetingsEnabled ?? false);
         setMeetingsReady(settings.meetingsReady ?? false);
+        setRegistrationInvitationsReady(
+          settings.registrationInvitationsReady ?? false,
+        );
         setVolunteerRegistrationsEnabled(
           settings.volunteerRegistrationsEnabled ?? false,
         );
@@ -171,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         scopedAccessEnabled,
         meetingsEnabled,
         meetingsReady,
+        registrationInvitationsReady,
         temporaryHome,
         refresh,
         logout,

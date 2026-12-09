@@ -270,7 +270,7 @@ export interface Registration {
   decisionSummary?: RegistrationDecisionSummary;
   pendingInformation?: string[];
   updatedAt?: string;
-  origin?: "PUBLIC_FORM" | "IMPORT";
+  origin?: "PUBLIC_FORM" | "IMPORT" | "ADMIN_INVITE";
   importData?: {
     pending?: string[];
     source?: {

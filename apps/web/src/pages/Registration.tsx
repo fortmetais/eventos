@@ -5,6 +5,7 @@ import { ArrowRight, Check, CheckCircle2, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useRemote } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
+import { useRegistrationInvitation } from "../lib/useRegistrationInvitation";
 import type {
   Draft,
   DraftCredential,
@@ -12,7 +13,7 @@ import type {
   Payload,
   PublicCampaign,
 } from "../lib/types";
-import { date } from "../lib/types";
+import { date, statusLabels } from "../lib/types";
 import { formatBrazilianPhone } from "../lib/phone";
 import { publicEventPath } from "../lib/event-presentation";
 import { BackLink, Field, Loading, Notice } from "../components/ui";
@@ -56,8 +57,18 @@ const healthQuestions = [
   ["hasNeeds", "needs", "Precisa de algum apoio ou adaptação?"],
 ] as const;
 export function Registration() {
-  const { campaignId } = useParams();
-  const campaign = useRemote<PublicCampaign>(`/public/campaigns/${campaignId}`);
+  const { campaignId, invitationId } = useParams();
+  const invitation = useRegistrationInvitation(invitationId);
+  const publicCampaign = useRemote<PublicCampaign>(
+    invitationId ? null : `/public/campaigns/${campaignId}`,
+  );
+  const campaign = invitationId
+    ? {
+        data: invitation.data?.campaign ?? null,
+        loading: invitation.loading,
+        error: invitation.error,
+      }
+    : publicCampaign;
   const auth = useAuth();
   const [credential, setCredential] = useState<DraftCredential | null>(null);
   const [payload, setPayload] = useState<Payload>({});
@@ -69,7 +80,9 @@ export function Registration() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [validationAttempt, setValidationAttempt] = useState(0);
   const [saved, setSaved] = useState("");
-  const [result, setResult] = useState<Draft["registration"]>();
+  const [result, setResult] = useState<
+    Draft["registration"] & { team?: { id: string; name: string } | null }
+  >();
   const [guardian, setGuardian] = useState<GuardianSummary | null>(null);
   const [showIntroduction, setShowIntroduction] = useState(true);
   const [resuming, setResuming] = useState(true);
@@ -79,7 +92,10 @@ export function Registration() {
   current.current = { payload, health };
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const sending = useRef(false);
-  const storageKey = `fac:draft:${campaignId}`;
+  const storageKey = invitationId
+    ? `fac:invitation-draft:${invitationId}`
+    : `fac:draft:${campaignId}`;
+  const invitationData = invitation.data;
   useEffect(() => {
     let active = true;
     setResuming(true);
@@ -95,8 +111,32 @@ export function Registration() {
     setErrors({});
     setSaved("");
     setPrefilled(false);
+    function restore(draft: Draft, stored: DraftCredential) {
+      setCredential(stored);
+      setForm(draft.form);
+      if (draft.submitted) {
+        setResult(draft.registration);
+        setGuardian(draft.guardian ?? null);
+        setPayload({ email: draft.email });
+        return;
+      }
+      const clean = sanitizeHidden(
+        draft.form.config,
+        campaign.data?.kind ?? draft.form.config.layout?.kind ?? "VOLUNTEER",
+        draft.payload ?? {},
+        draft.health ?? {},
+      );
+      setPayload(clean.payload);
+      setHealth(clean.health);
+      setSaved("Rascunho retomado");
+    }
     async function resume() {
       try {
+        if (invitationId) {
+          if (invitationData)
+            restore(invitationData.draft, invitationData.credential);
+          return;
+        }
         const raw = localStorage.getItem(storageKey);
         if (!raw) return;
         const stored = JSON.parse(raw) as DraftCredential;
@@ -105,23 +145,7 @@ export function Registration() {
           draftToken: stored.token,
         });
         if (!active) return;
-        setCredential(stored);
-        setForm(draft.form);
-        if (draft.submitted) {
-          setResult(draft.registration);
-          setGuardian(draft.guardian ?? null);
-          setPayload({ email: draft.email });
-          return;
-        }
-        const clean = sanitizeHidden(
-          draft.form.config,
-          campaign.data?.kind ?? draft.form.config.layout?.kind ?? "VOLUNTEER",
-          draft.payload ?? {},
-          draft.health ?? {},
-        );
-        setPayload(clean.payload);
-        setHealth(clean.health);
-        setSaved("Rascunho retomado");
+        restore(draft, stored);
       } catch {
         if (active) {
           localStorage.removeItem(storageKey);
@@ -137,7 +161,7 @@ export function Registration() {
     return () => {
       active = false;
     };
-  }, [storageKey]);
+  }, [storageKey, invitationData]);
   async function start() {
     setBusy(true);
     setError("");
@@ -189,15 +213,20 @@ export function Registration() {
     setSaved("Salvando…");
     const timer = setTimeout(() => {
       if (!sending.current)
-        void persist().catch(() =>
-          setSaved("Sem conexão. Tente salvar novamente."),
+        void persist().catch((error: Error) =>
+          setSaved(
+            invitationId
+              ? error.message
+              : "Sem conexão. Tente salvar novamente.",
+          ),
         );
     }, 800);
     return () => clearTimeout(timer);
-  }, [payload, health, credential, result, showIntroduction]);
+  }, [payload, health, credential, result, showIntroduction, invitationId]);
   useEffect(() => {
     if (
       !auth.registrationPrefillEnabled ||
+      invitationId ||
       !credential ||
       !form ||
       !campaign.data ||
@@ -250,6 +279,7 @@ export function Registration() {
     form,
     campaign.data,
     auth.registrationPrefillEnabled,
+    invitationId,
     resuming,
     showIntroduction,
     result,
@@ -259,6 +289,11 @@ export function Registration() {
     setErrors((e) => ({ ...e, [key]: "" }));
   }
   const data = campaign.data;
+  const invitationTeam = invitationData?.invitation.team.name;
+  const teamLabel = data?.kind === "CAMPER" ? "Equipe" : "Departamento";
+  const returnPath = invitationId
+    ? `/completar-inscricao/${invitationId}`
+    : `/inscricao/${campaignId}`;
   const config = form?.config;
   const visible = (key: string) =>
     !config || fieldVisible(config, data?.kind ?? "VOLUNTEER", key);
@@ -507,7 +542,18 @@ export function Registration() {
       setSaved("");
       window.scrollTo({ top: 0 });
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      const fullGroup =
+        invitationId &&
+        e instanceof ApiError &&
+        ["DEPARTMENT_FULL", "CAMPER_TEAM_FULL", "CAPACITY_REACHED"].includes(
+          e.code ?? "",
+        );
+      setError(
+        fullGroup
+          ? `${message} Suas respostas foram preservadas. Tente novamente mais tarde ou procure a organização.`
+          : message,
+      );
       if (e instanceof ApiError && e.fields?.fieldErrors)
         setErrors(
           Object.fromEntries(
@@ -542,7 +588,19 @@ export function Registration() {
     return (
       <div className="narrow-shell">
         <BackLink to="/eventos">Eventos</BackLink>
+        {invitationId && <h1>Completar minha inscrição</h1>}
         <Notice>{campaign.error}</Notice>
+        {invitationId && (
+          <>
+            <p>
+              Se o link expirou ou foi cancelado, procure a organização para
+              conferir ou renovar o convite.
+            </p>
+            <button className="button outline" onClick={invitation.retry}>
+              Tentar novamente
+            </button>
+          </>
+        )}
       </div>
     );
   if (!data) return null;
@@ -552,19 +610,46 @@ export function Registration() {
         <div className="success-icon">
           <CheckCircle2 size={42} />
         </div>
-        <span className="eyebrow">PRIMEIRO PASSO CONCLUÍDO</span>
+        <span className="eyebrow">
+          {invitationId
+            ? "PREENCHIMENTO CONCLUÍDO"
+            : "PRIMEIRO PASSO CONCLUÍDO"}
+        </span>
         <h1>Recebemos sua inscrição!</h1>
         <p>{data.event.name}</p>
         <section className="panel">
           <span className="muted">Seu protocolo</span>
           <strong className="protocol">{result.protocol}</strong>
-          <p>
-            A organização irá analisar sua{" "}
-            {data.kind === "VOLUNTEER"
-              ? "candidatura para servir"
-              : "inscrição"}
-            . O envio ainda não confirma sua participação.
-          </p>
+          {invitationId ? (
+            <>
+              <p>
+                Situação:{" "}
+                <strong>
+                  {result.status === "APPROVED" && data.kind === "VOLUNTEER"
+                    ? "Aceita"
+                    : statusLabels[result.status]}
+                </strong>
+                .
+              </p>
+              <p>
+                {teamLabel}:{" "}
+                <strong>{result.team?.name ?? invitationTeam}</strong>.
+              </p>
+              <p>
+                A confirmação final da vaga continua sob responsabilidade da
+                organização. A autorização do responsável, quando necessária,
+                permanece separada.
+              </p>
+            </>
+          ) : (
+            <p>
+              A organização irá analisar sua{" "}
+              {data.kind === "VOLUNTEER"
+                ? "candidatura para servir"
+                : "inscrição"}
+              . O envio ainda não confirma sua participação.
+            </p>
+          )}
           {error && <Notice>{error}</Notice>}
           {saved && <Notice kind="success">{saved}</Notice>}
           {guardian && (
@@ -644,7 +729,7 @@ export function Registration() {
               ) : (
                 <Link
                   className="button primary full"
-                  to={`/entrar?email=${encodeURIComponent(payload.email)}&next=${encodeURIComponent(`/inscricao/${campaignId}`)}`}
+                  to={`/entrar?email=${encodeURIComponent(payload.email)}&next=${encodeURIComponent(returnPath)}`}
                 >
                   Criar meu perfil ou entrar <ArrowRight size={17} />
                 </Link>
@@ -686,11 +771,25 @@ export function Registration() {
           {data.event.organization.name} · {date(data.event.startsAt)}
         </p>
         <section className="panel">
-          <h2>Queremos conhecer você.</h2>
+          <h2>
+            {invitationId
+              ? "Complete sua inscrição."
+              : "Queremos conhecer você."}
+          </h2>
           <p>Leia as orientações antes de preencher a ficha.</p>
           <p className="safe-note">
             <ShieldCheck size={17} /> Você não precisa criar uma conta.
           </p>
+          {invitationId && invitationData && (
+            <Notice kind="info">
+              Destino definido pela organização — {teamLabel}:{" "}
+              <strong>{invitationTeam}</strong>. Ao concluir a ficha, sua
+              inscrição será aprovada e alocada nesse grupo, se houver vaga. As
+              respostas sobre preferências não alteram esse destino. Este link
+              pessoal de preenchimento é válido até{" "}
+              {date(invitationData.invitation.expiresAt)}.
+            </Notice>
+          )}
           {credential && form && (
             <Notice kind="info">
               Você tem uma inscrição em andamento na versão {form.version}.
@@ -707,10 +806,12 @@ export function Registration() {
           )}
           {introConfig.volunteer && (
             <>
-              <Notice kind="info">
-                Esta é uma ficha de intenção. O envio não garante vaga nem
-                aprovação para servir.
-              </Notice>
+              {!invitationId && (
+                <Notice kind="info">
+                  Esta é uma ficha de intenção. O envio não garante vaga nem
+                  aprovação para servir.
+                </Notice>
+              )}
               {introConfig.volunteer.description?.trim() && (
                 <>
                   <h3>Descrição</h3>
@@ -729,10 +830,12 @@ export function Registration() {
           )}
           {introConfig.camper && (
             <>
-              <Notice kind="info">
-                O envio da inscrição não garante uma vaga. Aguarde a análise e a
-                confirmação da organização.
-              </Notice>
+              {!invitationId && (
+                <Notice kind="info">
+                  O envio da inscrição não garante uma vaga. Aguarde a análise e
+                  a confirmação da organização.
+                </Notice>
+              )}
               {introConfig.camper.description?.trim() && (
                 <>
                   <h3>Descrição</h3>
@@ -842,6 +945,13 @@ export function Registration() {
         <h1>{data.event.name}</h1>
         <p>{data.event.organization.name}</p>
       </div>
+      {invitationId && (
+        <Notice kind="info">
+          Destino definido pela organização — {teamLabel}:{" "}
+          <strong>{invitationTeam}</strong>. As respostas sobre preferências não
+          alteram esse destino.
+        </Notice>
+      )}
       <ol className="steps">
         {activeSteps.map((i, position) => (
           <li
@@ -1280,8 +1390,9 @@ export function Registration() {
                   />
                 )}
                 <p>
-                  Preferência de equipe não representa alocação definitiva.
-                  Aguarde a avaliação da organização.
+                  {invitationId
+                    ? `Seu destino indicado é ${invitationTeam}. As preferências respondidas não alteram esse destino.`
+                    : "Preferência de equipe não representa alocação definitiva. Aguarde a avaliação da organização."}
                 </p>
               </>
             )}
@@ -1343,8 +1454,10 @@ export function Registration() {
               </>
             )}
             <p className="safe-note">
-              <ShieldCheck size={16} /> Enviar esta ficha não garante uma vaga.
-              Aguarde a análise da organização.
+              <ShieldCheck size={16} />{" "}
+              {invitationId
+                ? "Ao concluir, sua inscrição será aprovada e alocada no grupo indicado, conforme disponibilidade. A confirmação final da vaga permanece com a organização."
+                : "Enviar esta ficha não garante uma vaga. Aguarde a análise da organização."}
             </p>
           </>
         )}
@@ -1366,14 +1479,21 @@ export function Registration() {
             {saved}
           </span>
           <button className="button primary" disabled={busy}>
-            {busy ? "Aguarde…" : step === 4 ? "Enviar inscrição" : "Continuar"}
+            {busy
+              ? "Aguarde…"
+              : step === 4
+                ? invitationId
+                  ? "Concluir inscrição"
+                  : "Enviar inscrição"
+                : "Continuar"}
             <ArrowRight size={17} />
           </button>
         </div>
       </form>
       <p className="wizard-footnote">
-        Você pode voltar a este link no mesmo navegador para continuar seu
-        rascunho.
+        {invitationId
+          ? "Você pode reabrir o link pessoal enviado pela organização, dentro da validade, para continuar sua ficha. Não compartilhe esse link com outras pessoas."
+          : "Você pode voltar a este link no mesmo navegador para continuar seu rascunho."}
       </p>
     </div>
   );

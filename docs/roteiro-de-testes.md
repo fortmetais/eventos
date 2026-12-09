@@ -515,6 +515,8 @@ Para encerrar a homologação, todos os P0 aplicáveis à entrega devem passar n
 
 ## Referências do projeto
 
+- [Inscrições avulsas e preenchimento por link pessoal](inscricoes-avulsas.md)
+
 - [Gestão de acessos: matriz, testes por escopo, implantação e retorno](gestao-de-acessos.md)
 
 - [Histórico agregado de visitas e cliques no cartaz](historico-acessos-site.md)
@@ -528,3 +530,20 @@ Para encerrar a homologação, todos os P0 aplicáveis à entrega devem passar n
 - [Contratos da API](api.md)
 
 Os guias anteriores ainda contêm instruções para a instalação gradual local. Eles não autorizam repetir scripts já aplicados nem representam, sozinhos, o estado do ambiente publicado.
+
+## Inscrições avulsas — verificação adicional
+
+| Caso | Ação                                                                                               | Resultado esperado                                                                                             |
+| ---- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| AV01 | Administrador/organizador: abrir a campanha, criar avulsa com nome e destino; repetir sem telefone | Pré-inscrição criada, sem vaga ocupada; link pessoal e compartilhamento disponíveis.                           |
+| AV02 | Tentar criar/renovar/listar com coordenador, Secretaria, Saúde ou outra organização                | Operação bloqueada no servidor, sem dados de terceiros.                                                        |
+| AV03 | Abrir link no computador e celular, corrigir dados, salvar, atualizar e retomar                    | Mesma ficha e versão, destino fixo, progresso preservado; rascunho público independente.                       |
+| AV04 | Concluir avulsa de servo e campista; repetir e enviar concorrentemente                             | Uma inscrição Aceita e alocada no público correto; capacidade ocupada uma vez.                                 |
+| AV05 | Lotar o destino após gerar link; depois alterar destino administrativamente                        | Envio bloqueado sem perder preenchimento; nova tentativa usa destino atualizado.                               |
+| AV06 | Renovar, usar link/credencial antigos e novo link; revogar com ficha aberta                        | Credenciais anteriores bloqueadas; renovação preserva respostas; revogação impede salvar/enviar.               |
+| AV07 | Pausar campanha/encerrar período; cancelar/concluir evento; tentar entrada pública normal          | Avulsa válida funciona na pausa/período; evento encerrado bloqueia; público normal mantém bloqueios.           |
+| AV08 | Preencher menor, saúde, foto, campos obrigatórios/ocultos e termos                                 | Evidências reais protegidas; autorização preparada sem envio automático; confirmação final mantém requisitos.  |
+| AV09 | Concluir dados que correspondem a inscrição ativa; tentar trocar destino/status pela API pública   | Sem duplicação ou união automática de pessoas; dados administrativos protegidos.                               |
+| AV10 | Conferir lista/grid, filtros de origem/completude, dashboard e limpeza de rascunhos                | Apenas concluídas contam como inscrição; origem Avulsa e completude corretas; convites renováveis preservados. |
+
+Esses casos complementam o roteiro anterior. Executar automação local com serviços fictícios e banco descartável; registrar aparelhos físicos separadamente.

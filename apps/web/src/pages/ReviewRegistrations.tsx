@@ -710,6 +710,7 @@ export function ReviewRegistrations() {
           <small className="review-person-campaign">
             {registration.campaign.kind === "VOLUNTEER" ? "Servo" : "Campista"}
             {registration.origin === "IMPORT" ? " · Importada" : ""}
+            {registration.origin === "ADMIN_INVITE" ? " · Avulsa" : ""}
           </small>
           {feedback?.busy && <small role="status">Salvando…</small>}
           {feedback?.error && (
@@ -1018,6 +1019,7 @@ export function ReviewRegistrations() {
           <option value="">Todas</option>
           <option value="PUBLIC_FORM">Ficha da aplicação</option>
           <option value="IMPORT">Importada</option>
+          <option value="ADMIN_INVITE">Avulsa</option>
         </select>
       </Field>
       <Field label="Complementação">
@@ -1242,6 +1244,20 @@ export function ReviewRegistrations() {
                   eventId={eventId}
                 />
               )}
+              {campaign &&
+                auth.registrationInvitationsReady === true &&
+                canOrganizationAction(
+                  organizationContext,
+                  "organization.manage",
+                ) && (
+                  <Link
+                    className="button outline"
+                    to={`/organizacao/${organizationId}/inscricoes-avulsas?evento=${eventId}&campaign=${campaignId}`}
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    Inscrição avulsa
+                  </Link>
+                )}
             </div>
           </header>
           {events.error && <Notice>{events.error}</Notice>}

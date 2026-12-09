@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   role: "ORGANIZER",
   eventsEnabled: true,
   scopedAccessEnabled: false,
+  registrationInvitationsReady: false,
   authorization: undefined as OrganizationAuthorization | undefined,
 }));
 vi.mock("../lib/api", async (importOriginal) => ({
@@ -29,6 +30,7 @@ vi.mock("../lib/auth", () => ({
   useAuth: () => ({
     eventsEnabled: mocks.eventsEnabled,
     scopedAccessEnabled: mocks.scopedAccessEnabled,
+    registrationInvitationsReady: mocks.registrationInvitationsReady,
   }),
 }));
 vi.mock("./Organization", () => ({
@@ -164,6 +166,43 @@ function Location() {
     </>
   );
 }
+
+describe("Entrada de inscrições avulsas", () => {
+  it("oferece a página no cabeçalho somente quando o serviço está pronto", async () => {
+    mocks.registrationInvitationsReady = true;
+    show();
+    await ready();
+    expect(
+      screen.getByRole("link", { name: "Inscrição avulsa" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org/inscricoes-avulsas?evento=event&campaign=campaign",
+    );
+  });
+
+  it("não oferece criação a Secretaria nem amplia suas ações", async () => {
+    mocks.registrationInvitationsReady = true;
+    mocks.role = "SECRETARY";
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("link", { name: "Inscrição avulsa" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("identifica origem avulsa sem classificar como importação e permite filtrar", async () => {
+    items[0].origin = "ADMIN_INVITE";
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&origin=ADMIN_INVITE",
+    );
+    await ready();
+    expect(screen.getByText(/Servo · Avulsa/)).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Avulsa" })).toHaveValue(
+      "ADMIN_INVITE",
+    );
+    expect(queries().at(-1)?.[0]).toContain("origin=ADMIN_INVITE");
+  });
+});
 function show(
   url = "/organizacao/org/inscricoes?evento=event&campaign=campaign",
 ) {
@@ -210,6 +249,7 @@ beforeEach(() => {
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = true;
   mocks.scopedAccessEnabled = false;
+  mocks.registrationInvitationsReady = false;
   mocks.authorization = undefined;
   mocks.api.mockReset();
   mocks.api.mockImplementation(

@@ -1,0 +1,11 @@
+INSCRIÇÕES AVULSAS — ATUALIZAÇÃO 25
+
+1. Abra database/manual/25_inscricoes_avulsas.sql e execute o arquivo completo no SQL Editor do projeto correto. A atualização é aditiva e pressupõe a estrutura gradual atual. Não execute migrações históricas para atualizar a base de produção.
+2. Execute sem selecionar somente um trecho. Se houver erro dentro de uma transação, faça ROLLBACK antes de tentar novamente e confira a primeira mensagem de erro.
+3. Publique somente depois de conferir o SQL. Preserve todas as variáveis existentes; REGISTRATION_LINK_SECRET precisa continuar configurada. Não é necessária nova variável.
+4. Confira /api/v1/readiness: registrationInvitationsReady deve ser true. Os módulos existentes precisam continuar disponíveis.
+5. Administrador/organizador: selecione evento e campanha, abra Inscrição avulsa. Verifique inicialmente sem criar registros de teste na produção.
+
+RETORNO: mantenha tag e versão anterior disponíveis. Antes de restaurar um código que desconheça convites avulsos, revogue os convites não concluídos na gestão atual, invalidando também as credenciais dos rascunhos. Restaurar o código interrompe a emissão pelo recurso novo; não exclua as tabelas, rascunhos, inscrições ou auditoria. Os novos dados devem permanecer preservados.
+
+Guia de uso, regras e contratos: docs/inscricoes-avulsas.md.
