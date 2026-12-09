@@ -15,7 +15,10 @@ if (!npmCli)
 function run(file, args, env = process.env) {
   const result = spawnSync(file, args, {
     cwd: root,
-    env,
+    // Os arquivos SQL são UTF-8. No Windows, psql pode usar WIN1252 por
+    // padrão e gravar acentos corrompidos nas funções do banco descartável.
+    // Os testes e seus subprocessos também precisam herdar esta codificação.
+    env: { ...env, PGCLIENTENCODING: "UTF8" },
     stdio: "inherit",
   });
   if (result.error) throw result.error;
