@@ -11,6 +11,7 @@ import {
   scopedAccessReady,
   type AccessDatabase,
   type ScopedAction,
+  type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { supabaseAdmin } from "../../core/supabase.js";
 import {
@@ -24,6 +25,7 @@ import {
   platformAccessSchema,
   revisionSchema,
   updateGrantSchema,
+  departmentCoordinationSchema,
 } from "./access-management.validation.js";
 import type {
   AccessManagementResponse,
@@ -32,12 +34,24 @@ import type {
   GrantStatus,
   ManagedGrant,
   AccessManagerKind,
+  DepartmentCoordinationSummary,
 } from "./access-management.types.js";
 
 export interface AccessManagementOptions {
   enabled: boolean;
   restrictedDecisions?: boolean;
   verifyAccount?: (accountId: string) => Promise<boolean>;
+}
+export interface DepartmentCoordinationRegistration {
+  id: string;
+  accountId: string | null;
+  teamId: string | null;
+  status: string;
+  campaign: {
+    eventId: string;
+    kind: string;
+    event?: { organizationId?: string };
+  };
 }
 const unique = (values: string[]) => [...new Set(values)];
 function accountName(value: { email: string; profile: Prisma.JsonValue }) {
@@ -84,6 +98,54 @@ const grantInclude = {
 type GrantRecord = Prisma.EventAccessGrantGetPayload<{
   include: typeof grantInclude;
 }>;
+function coordinationChecked(grant: GrantRecord) {
+  return (
+    (grant.status === "ACTIVE" || grant.status === "PENDING_ACCOUNT") &&
+    grantIneligibilityReason(grant, grant.status === "ACTIVE") === null
+  );
+}
+function coordinationCandidates(
+  grants: GrantRecord[],
+  registration: DepartmentCoordinationRegistration,
+) {
+  return grants
+    .filter(
+      (grant) =>
+        grant.role === "DEPARTMENT_COORDINATOR" &&
+        grant.eventId === registration.campaign.eventId &&
+        grant.departmentId === registration.teamId &&
+        (grant.sourceRegistrationId === registration.id ||
+          (registration.accountId !== null &&
+            (grant.accountId === registration.accountId ||
+              grant.sourceRegistration?.accountId === registration.accountId))),
+    )
+    .sort(
+      (a, b) =>
+        Number(coordinationChecked(b)) - Number(coordinationChecked(a)) ||
+        Number(b.status === "ACTIVE") - Number(a.status === "ACTIVE") ||
+        b.updatedAt.getTime() - a.updatedAt.getTime() ||
+        a.id.localeCompare(b.id),
+    );
+}
+function coordinationSummary(
+  registration: DepartmentCoordinationRegistration,
+  grants: GrantRecord[],
+  authorization?: OrganizationAuthorization,
+): DepartmentCoordinationSummary {
+  const current = coordinationCandidates(grants, registration)[0];
+  return {
+    ready: true,
+    canManage: Boolean(
+      authorization &&
+      canAction(authorization, "access.manage", registration.campaign.eventId),
+    ),
+    checked: Boolean(current && coordinationChecked(current)),
+    status: current ? (current.status as GrantStatus) : null,
+    grantId: current?.id ?? null,
+    revision: current?.revision ?? null,
+    departmentId: registration.teamId,
+  };
+}
 function grantSnapshot(value: EventAccessGrant) {
   return {
     id: value.id,
@@ -436,6 +498,248 @@ export class AccessManagementService {
       email: value.account?.email ?? null,
       canEdit,
     };
+  }
+  private async coordinationGrants(
+    db: AccessDatabase,
+    organizationId: string,
+    registrations: DepartmentCoordinationRegistration[],
+  ) {
+    const withDepartment = registrations.filter((value) => value.teamId);
+    if (!withDepartment.length) return [];
+    const accountIds = unique(
+      withDepartment.flatMap((value) =>
+        value.accountId ? [value.accountId] : [],
+      ),
+    );
+    return db.eventAccessGrant.findMany({
+      where: {
+        organizationId,
+        role: "DEPARTMENT_COORDINATOR",
+        eventId: {
+          in: unique(withDepartment.map((value) => value.campaign.eventId)),
+        },
+        departmentId: {
+          in: unique(withDepartment.map((value) => value.teamId!)),
+        },
+        OR: [
+          {
+            sourceRegistrationId: {
+              in: withDepartment.map((value) => value.id),
+            },
+          },
+          ...(accountIds.length
+            ? [
+                { accountId: { in: accountIds } },
+                { sourceRegistration: { accountId: { in: accountIds } } },
+              ]
+            : []),
+        ],
+      },
+      include: grantInclude,
+    });
+  }
+  /** One batch per page. Never exposes personal links, answers or other roles. */
+  async departmentCoordinationSummaries(
+    organizationId: string,
+    registrations: DepartmentCoordinationRegistration[],
+    authorization?: OrganizationAuthorization,
+  ): Promise<Map<string, DepartmentCoordinationSummary>> {
+    const result = new Map<string, DepartmentCoordinationSummary>();
+    const volunteers = registrations.filter(
+      (value) => value.campaign.kind === "VOLUNTEER",
+    );
+    if (!this.options.enabled || !volunteers.length) return result;
+    await this.ready();
+    const grants = await this.coordinationGrants(
+      this.db,
+      organizationId,
+      volunteers,
+    );
+    for (const registration of volunteers)
+      result.set(
+        registration.id,
+        coordinationSummary(registration, grants, authorization),
+      );
+    return result;
+  }
+  /** The checkbox changes only this department coordination, within one transaction. */
+  async setDepartmentCoordination(
+    actorId: string,
+    organizationId: string,
+    registrationId: string,
+    input: unknown,
+  ): Promise<DepartmentCoordinationSummary> {
+    await this.ready();
+    const data = departmentCoordinationSchema.parse(input);
+    return this.db.$transaction(
+      async (tx) => {
+        // Same lock order as all access/registration writes. Resolve again after lock.
+        await tx.$queryRaw`SELECT organizacao_id FROM organizacoes.organizacoes WHERE organizacao_id=${organizationId}::uuid FOR UPDATE`;
+        const authorization = await resolveOrganizationAuthorization(
+          tx,
+          actorId,
+          organizationId,
+          {
+            enabled: true,
+            restrictedDecisions: this.options.restrictedDecisions,
+          },
+        );
+        const source = await tx.registration.findFirst({
+          where: {
+            id: registrationId,
+            campaign: { event: { organizationId } },
+          },
+          include: { campaign: true },
+        });
+        assert(source, 404, "Inscrição não encontrada.");
+        const eventId = source.campaign.eventId;
+        assert(
+          canAction(authorization, "access.manage", eventId),
+          403,
+          "Você não pode gerenciar acessos deste evento.",
+          "SCOPED_ACCESS_DENIED",
+        );
+        await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id=${eventId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id=${registrationId}::uuid FOR UPDATE`;
+        const registration = await tx.registration.findFirst({
+          where: {
+            id: registrationId,
+            campaign: { eventId, event: { organizationId } },
+          },
+          include: { campaign: true },
+        });
+        assert(
+          registration,
+          409,
+          "A inscrição mudou. Atualize a listagem antes de continuar.",
+          "ACCESS_REVISION_CONFLICT",
+        );
+        assert(
+          registration.campaign.kind === "VOLUNTEER",
+          422,
+          "Somente inscrições de servos podem receber coordenação de departamento.",
+          "ACCESS_VOLUNTEER_REQUIRED",
+        );
+        assert(
+          registration.teamId === data.departmentId,
+          409,
+          "O departamento foi alterado. Atualize a listagem antes de definir a coordenação.",
+          "ACCESS_DEPARTMENT_CHANGED",
+        );
+        assert(
+          registration.teamId,
+          422,
+          "Selecione o departamento do servo antes de atribuir a coordenação.",
+          "ACCESS_DEPARTMENT_REQUIRED",
+        );
+        const grants = await this.coordinationGrants(tx, organizationId, [
+          registration,
+        ]);
+        const currentSummary = coordinationSummary(
+          registration,
+          grants,
+          authorization,
+        );
+        assert(
+          currentSummary.grantId === data.grantId &&
+            currentSummary.revision === data.revision,
+          409,
+          "A coordenação foi alterada por outra pessoa. Atualize a listagem antes de salvar.",
+          "ACCESS_REVISION_CONFLICT",
+        );
+        const candidates = coordinationCandidates(grants, registration);
+        if (!data.enabled) {
+          for (const current of candidates.filter(
+            (value) => value.status !== "REVOKED",
+          )) {
+            const value = await tx.eventAccessGrant.update({
+              where: { id: current.id },
+              data: {
+                status: "REVOKED",
+                revision: { increment: 1 },
+                revokedAt: new Date(),
+                updatedBy: actorId,
+              },
+              include: grantInclude,
+            });
+            await writeAccessAudit(tx, {
+              organizationId,
+              eventId,
+              grantId: value.id,
+              actorId,
+              targetAccountId: value.accountId,
+              sourceRegistrationId: value.sourceRegistrationId,
+              action: "GRANT_REVOKED",
+              before: grantSnapshot(current),
+              after: grantSnapshot(value),
+            });
+          }
+        } else if (!currentSummary.checked) {
+          const status = registration.accountId ? "ACTIVE" : "PENDING_ACCOUNT";
+          const records = await this.recordsForInput(
+            tx,
+            actorId,
+            organizationId,
+            eventId,
+            {
+              role: "DEPARTMENT_COORDINATOR",
+              status,
+              accountId: registration.accountId,
+              sourceRegistrationId: registration.id,
+              departmentId: registration.teamId,
+            },
+          );
+          const current =
+            candidates.find(
+              (value) => value.subjectKey === records.subjectKey,
+            ) ?? candidates[0];
+          const value = current
+            ? await tx.eventAccessGrant.update({
+                where: { id: current.id },
+                data: {
+                  ...records,
+                  status,
+                  revision: { increment: 1 },
+                  revokedAt: null,
+                  updatedBy: actorId,
+                },
+                include: grantInclude,
+              })
+            : await tx.eventAccessGrant.create({
+                data: {
+                  ...records,
+                  organizationId,
+                  eventId,
+                  role: "DEPARTMENT_COORDINATOR",
+                  status,
+                  createdBy: actorId,
+                  updatedBy: actorId,
+                },
+                include: grantInclude,
+              });
+          await writeAccessAudit(tx, {
+            organizationId,
+            eventId,
+            grantId: value.id,
+            actorId,
+            targetAccountId: value.accountId,
+            sourceRegistrationId: value.sourceRegistrationId,
+            action: current
+              ? status === "ACTIVE"
+                ? "GRANT_ACTIVATED"
+                : "GRANT_UPDATED"
+              : "GRANT_CREATED",
+            ...(current ? { before: grantSnapshot(current) } : {}),
+            after: grantSnapshot(value),
+          });
+        }
+        const freshGrants = await this.coordinationGrants(tx, organizationId, [
+          registration,
+        ]);
+        return coordinationSummary(registration, freshGrants, authorization);
+      },
+      { timeout: 20000 },
+    );
   }
   async read(
     actorId: string,

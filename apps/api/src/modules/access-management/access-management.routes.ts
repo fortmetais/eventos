@@ -33,6 +33,20 @@ export function accessManagementRoutes(
       ),
   );
   const path = "/organizations/:organizationId/events/:eventId/access-grants";
+  router.put(
+    "/organizations/:organizationId/registrations/:registrationId/department-coordination",
+    auth,
+    limit,
+    async (req, res) =>
+      res.json(
+        await service.setDepartmentCoordination(
+          account(req).id,
+          param(req, "organizationId"),
+          param(req, "registrationId"),
+          req.body,
+        ),
+      ),
+  );
   router.post(path, auth, limit, async (req, res) =>
     res
       .status(201)

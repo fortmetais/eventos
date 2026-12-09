@@ -1,5 +1,6 @@
 import type { FormConfiguration as FormConfig } from "@fac/form-layout";
 import type { OrganizationAuthorization } from "./organization-permissions";
+import type { DepartmentCoordinationSummary } from "./access-management";
 export type {
   FormConfiguration as FormConfig,
   FormQuestion as Question,
@@ -250,6 +251,7 @@ export interface RegistrationDecisionSummary {
   };
 }
 export interface Registration {
+  departmentCoordination?: DepartmentCoordinationSummary;
   corrections?: {
     id: string;
     createdAt: string;

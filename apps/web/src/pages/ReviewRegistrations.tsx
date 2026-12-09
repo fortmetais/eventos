@@ -443,6 +443,79 @@ export function ReviewRegistrations() {
       if (currentContext.current === operationContext) refresh();
     }
   }
+  async function changeDepartmentCoordination(
+    registration: Registration,
+    enabled: boolean,
+  ) {
+    const coordination = registration.departmentCoordination;
+    if (
+      inFlight.current.has(registration.id) ||
+      !coordination?.ready ||
+      !coordination.canManage ||
+      !registration.team ||
+      registration.campaign.kind !== "VOLUNTEER" ||
+      (enabled &&
+        !pendingStates.includes(registration.status) &&
+        !allocatedStates.includes(registration.status))
+    )
+      return;
+    const operationContext = context;
+    inFlight.current.add(registration.id);
+    setRows((previous) => ({ ...previous, [registration.id]: { busy: true } }));
+    try {
+      const changed = await api<
+        NonNullable<Registration["departmentCoordination"]>
+      >(
+        `/organizations/${organizationId}/registrations/${registration.id}/department-coordination`,
+        {
+          method: "PUT",
+          body: {
+            enabled,
+            departmentId: registration.team.id,
+            grantId: coordination.grantId,
+            revision: coordination.revision,
+          },
+        },
+      );
+      if (currentContext.current !== operationContext) return;
+      list.setData((previous) =>
+        previous
+          ? {
+              ...previous,
+              items: previous.items.map((item) =>
+                item.id === registration.id
+                  ? { ...item, departmentCoordination: changed }
+                  : item,
+              ),
+            }
+          : previous,
+      );
+      direct.setData((previous) =>
+        previous?.id === registration.id
+          ? { ...previous, departmentCoordination: changed }
+          : previous,
+      );
+      setRows((previous) => ({
+        ...previous,
+        [registration.id]: {
+          info: !changed.checked
+            ? "Coordenação removida."
+            : changed.status === "PENDING_ACCOUNT"
+              ? "Cargo reservado. Acesso depende de conta vinculada e ativação."
+              : "Coordenação do departamento concedida.",
+        },
+      }));
+    } catch (error) {
+      if (currentContext.current === operationContext)
+        setRows((previous) => ({
+          ...previous,
+          [registration.id]: { error: (error as Error).message },
+        }));
+    } finally {
+      inFlight.current.delete(registration.id);
+      if (currentContext.current === operationContext) refresh();
+    }
+  }
   async function createTeam(event: FormEvent) {
     event.preventDefault();
     if (creatingTeam.current === context) return;
@@ -554,6 +627,29 @@ export function ReviewRegistrations() {
     const cellRole = cardLayout ? "presentation" : undefined;
     const feedback = rows[registration.id];
     const pending = pendingStates.includes(registration.status);
+    const coordination = registration.departmentCoordination;
+    const showCoordination =
+      !camper &&
+      registration.campaign.kind === "VOLUNTEER" &&
+      coordination?.ready;
+    const coordinatorAllowed = Boolean(
+      coordination?.canManage &&
+      registration.team &&
+      (coordination.checked ||
+        pending ||
+        allocatedStates.includes(registration.status)),
+    );
+    const coordinationHint = !registration.team
+      ? "Selecione um departamento para atribuir coordenação."
+      : !coordination?.canManage
+        ? "Seu vínculo não permite gerenciar esta coordenação."
+        : !coordinatorAllowed
+          ? "A candidatura precisa estar ativa para receber coordenação."
+          : "Coordenação somente do departamento atribuído.";
+    const coordinationHintId = `department-coordination-${registration.id}`;
+    const reservedCoordinationHint = registration.accountId
+      ? "Cargo reservado — ativação pendente"
+      : "Cargo reservado — conta pendente";
     const teamAllowed =
       editable &&
       !teams.loading &&
@@ -671,6 +767,43 @@ export function ReviewRegistrations() {
               )}
               {pending && registration.team && (
                 <small className="muted">Indicado — sem reserva</small>
+              )}
+              {showCoordination && (
+                <div className="review-department-coordination">
+                  <label
+                    className={`review-coordinator-checkbox${!coordinatorAllowed ? " is-disabled" : ""}`}
+                    title={coordinationHint}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Coordenador do departamento de ${registration.person.name}`}
+                      aria-describedby={
+                        coordination.status === "PENDING_ACCOUNT" &&
+                        coordination.checked
+                          ? coordinationHintId
+                          : undefined
+                      }
+                      checked={coordination.checked}
+                      disabled={!coordinatorAllowed || feedback?.busy}
+                      onChange={(event) =>
+                        void changeDepartmentCoordination(
+                          registration,
+                          event.target.checked,
+                        )
+                      }
+                    />
+                    <span>Coordenador?</span>
+                  </label>
+                  {coordination.checked &&
+                    coordination.status === "PENDING_ACCOUNT" && (
+                      <small
+                        id={coordinationHintId}
+                        className="review-coordination-pending"
+                      >
+                        {reservedCoordinationHint}
+                      </small>
+                    )}
+                </div>
               )}
             </>
           }

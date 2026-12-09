@@ -17,6 +17,8 @@ A coordenação geral não altera períodos, configuração da organização, fi
 
 Os perfis legados Secretaria e Saúde continuam válidos. Uma autorização de saúde previamente concedida continua restrita aos eventos indicados. As permissões de vínculos simultâneos se somam; revogar um cargo não apaga outro vínculo independente. No modo de preparação, as restrições preexistentes da Secretaria sobre decisões são mantidas.
 
+Na listagem de **Servos**, o checkbox **Coordenador?**, abaixo do departamento, permite atribuir a coordenação desse departamento sem abrir a árvore. Administração, Organizador e Coordenação Geral do evento podem utilizar a ação; os demais perfis apenas consultam o estado. É preciso indicar um departamento e manter a inscrição em situação ativa. A seleção reserva o cargo quando falta conta vinculada; com conta verificada, concede o acesso. Uma reserva continua exigindo ativação explícita depois do vínculo com a conta. Desmarcar revoga somente a coordenação daquele departamento, preservando outros cargos e o histórico. Trocar o departamento não transfere o cargo automaticamente: o vínculo incompatível é suspenso e a nova atribuição exige outra ação explícita. O atalho não altera vagas, decisões ou presença e não envia mensagens.
+
 O administrador é identificado pela flag persistida `Account.platformAdmin`, verificada pelo servidor. Não há promoção por comparação de e-mail. A conta informada, `douglas@fortmetais.com.br`, deve ser conferida antes de qualquer mudança administrativa. Nenhuma conta recebe cargo automaticamente pela atualização.
 
 ## ANJOS, reservas e ativação
@@ -42,20 +44,23 @@ Os modelos-base não recebem novos campos escalares. O código anterior continua
 
 Endpoints autenticados sob `/api/v1`:
 
-| Método e caminho                                                    | Uso                                                                |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `GET /access-management`                                            | Árvore paginada, filtrada pelo escopo antes da paginação           |
-| `GET /access-management/subjects/:kind/:subjectId`                  | Vínculos, permissões e histórico; `kind=ACCOUNT` ou `REGISTRATION` |
-| `GET /organizations/:organizationId/authorization-context`          | Capacidades efetivas do usuário no contexto                        |
-| `POST /organizations/:organizationId/events/:eventId/access-grants` | Criar vínculo ativo ou reserva                                     |
-| `PATCH .../access-grants/:grantId`                                  | Alterar cargo/escopo com `revision`                                |
-| `POST .../access-grants/:grantId/activate`                          | Ativar explicitamente com `revision`                               |
-| `POST .../access-grants/:grantId/suspend`                           | Suspender com `revision`                                           |
-| `DELETE .../access-grants/:grantId`                                 | Revogar com `revision`; mantém histórico                           |
-| `PUT .../access-settings`                                           | Configurar ANJOS com `{angelsDepartmentId, revision}`              |
-| `PATCH /admin/accounts/:accountId/platform-access`                  | Administração global, revisão e confirmação explícita              |
+| Método e caminho                                                                           | Uso                                                                     |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `GET /access-management`                                                                   | Árvore paginada, filtrada pelo escopo antes da paginação                |
+| `GET /access-management/subjects/:kind/:subjectId`                                         | Vínculos, permissões e histórico; `kind=ACCOUNT` ou `REGISTRATION`      |
+| `GET /organizations/:organizationId/authorization-context`                                 | Capacidades efetivas do usuário no contexto                             |
+| `PUT /organizations/:organizationId/registrations/:registrationId/department-coordination` | Marcar/desmarcar coordenação do departamento atual pela lista de servos |
+| `POST /organizations/:organizationId/events/:eventId/access-grants`                        | Criar vínculo ativo ou reserva                                          |
+| `PATCH .../access-grants/:grantId`                                                         | Alterar cargo/escopo com `revision`                                     |
+| `POST .../access-grants/:grantId/activate`                                                 | Ativar explicitamente com `revision`                                    |
+| `POST .../access-grants/:grantId/suspend`                                                  | Suspender com `revision`                                                |
+| `DELETE .../access-grants/:grantId`                                                        | Revogar com `revision`; mantém histórico                                |
+| `PUT .../access-settings`                                                                  | Configurar ANJOS com `{angelsDepartmentId, revision}`                   |
+| `PATCH /admin/accounts/:accountId/platform-access`                                         | Administração global, revisão e confirmação explícita                   |
 
 A listagem aceita `organizationId`, `eventId`, `q`, `page` e `pageSize` (máximo 100). Não retorna saúde, tokens ou links pessoais. As escritas revalidam a autoridade dentro da transação, após bloquear a organização; alteração concorrente da revisão retorna 409. O último administrador e o último organizador ativo são protegidos.
+
+O atalho recebe `{enabled, departmentId, grantId, revision}`; vínculo e revisão são ambos `null` quando ainda não existe cargo. Retorna `DepartmentCoordinationSummary={ready,canManage,checked,status,grantId,revision,departmentId}`. O departamento é revalidado contra a inscrição dentro da transação e uma tela desatualizada recebe 409 antes de qualquer concessão. Os resumos são carregados em lote na listagem e no detalhe, sem consultas por linha. A interface não exibe o atalho para campistas ou instalações com Gestão de acessos desabilitada. Não há tabela, coluna ou migração adicional além do SQL 23.
 
 As telas usam capacidades enviadas pelo servidor, sem simular um vínculo de Organizador para coordenadores. Todas as operações de recursos continuam autorizadas no servidor; modificar uma URL não amplia o escopo. Revogação tem efeito nas próximas requisições. Uma URL de foto já emitida pode permanecer válida pelo prazo curto existente, de até 120 segundos.
 
@@ -83,8 +88,12 @@ Referência anterior desta implementação: `01133232b295095142ff45b35b4405c6b35
 - Mudança de origem/ANJOS, desativação, revogação, requisição repetida e revisão concorrente; histórico transacional sem tokens ou respostas de saúde.
 - Perfis legados, saúde independente, múltiplos vínculos, isolamento por URL/IDs, flag desligada e estrutura indisponível.
 - Computador/celular: recolher árvore, pesquisar, selecionar pessoa, voltar sem perder contexto, foco, Escape, fechamento de edição pendente e ausência de rolagem horizontal. Preservar a lista/grid de inscrições e o WhatsApp.
+- Checkbox na listagem de servos: marcar com conta verificada concede somente o departamento atual; sem conta reserva o cargo e exige ativação posterior. Desmarcar preserva os outros cargos e registra a revogação. Sem departamento, sem permissão ou na campanha de campistas, a ação não fica disponível.
+- Dois gestores ou troca de departamento durante o salvamento: rejeitar revisão desatualizada, atualizar a linha e não indicar sucesso. Conta vinculada depois da reserva não ativa o acesso automaticamente.
 
 Automação: `npm run test:database`, `npm run typecheck`, `npm run build`, `node scripts/check-hostinger-startup.mjs` e `node scripts/browser-access-management-check.mjs` com Vite local e APIs fictícias. A suíte do banco cria um PostgreSQL isolado, valida instalação e reaplicação do SQL e executa testes de API/interface. As capturas ficam em `.local/screenshots/access-*`. Aparelhos físicos continuam exigindo homologação própria.
+
+O atalho de coordenação também é validado por `node scripts/browser-department-coordination-check.mjs`, com Vite em `http://127.0.0.1:5174` (ou `PREVIEW_URL` local), Chromium e APIs fictícias. O percurso confere lista/cards em computador, 390 e 320 pixels, concessão, reserva, revogação, conflito, troca de contexto e ausência da opção em campistas. As imagens ficam em `.local/screenshots/department-coordinator-*`.
 
 ### Execução local em 08/12/2026
 
@@ -94,3 +103,12 @@ Automação: `npm run test:database`, `npm run typecheck`, `npm run build`, `nod
 - Navegador: **6 percursos aprovados** (Administração, Organizador e Coordenação Geral, cada um em 1440 e 390 pixels), com APIs e pessoas fictícias. Incluem recolhimento, vínculos simultâneos, reserva, revogação, conflito ANJOS, pesquisa, foco, Escape e ausência de rolagem horizontal.
 - Verificação de tipos, compilação, segurança das versões instaladas e inicialização pelo carregador da Hostinger aprovadas. A compilação mantém um aviso de tamanho do pacote principal, sem impedir o build.
 - Safari/iPhone e Android físicos não foram utilizados nesta rodada. Não houve concessão de acessos, execução do SQL em produção ou publicação nesta validação local.
+
+### Checkbox de departamento — execução local em 09/12/2026
+
+- Banco descartável e API: **697 testes aprovados em 53 arquivos**; instalação e reaplicação das estruturas aprovadas. Nenhuma base existente utilizada.
+- Interface: **596 testes aprovados em 61 arquivos**, incluindo **73 testes da listagem de inscrições**.
+- Chromium com APIs fictícias: lista e cards no computador, 390 e 320 pixels aprovados. Concessão, reserva, revogação, conflito de revisão, proteção de contexto e isolamento da campanha de campistas conferidos.
+- Alinhamento na lista do computador: bordas superiores de Departamento, Decisão e botões com diferença máxima de 1 pixel, inclusive quando há reserva pendente. Cards e celular preservados.
+- Verificação de tipos e compilação aprovadas. Permanece o aviso já existente de pacote principal acima de 500 kB. Não há nova migração e esta validação não publica nem concede cargos reais.
+- Safari/iPhone e Android físicos permanecem pendentes de homologação.

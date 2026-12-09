@@ -42,6 +42,8 @@ import { departmentCapacitySchema } from "../events/departments.validation.js";
 import type { GuardianService } from "./guardian.service.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { assertNoAccessResourceReferences } from "../access-management/access-resource-integrity.js";
+import type { AccessManagementService } from "../access-management/access-management.service.js";
+import type { DepartmentCoordinationSummary } from "../access-management/access-management.types.js";
 import { requiresGuardian } from "./guardian.validation.js";
 import { sanitizeHidden } from "@fac/form-layout";
 import { readRegistrationCorrections } from "./registration-corrections-history.js";
@@ -72,6 +74,7 @@ export class RegistrationsService {
     private volunteersOnly = false,
     private notices?: DecisionNoticesService,
     private guardians?: GuardianService,
+    private accessManagement?: AccessManagementService,
   ) {}
   summary(
     organizationId: string,
@@ -527,14 +530,23 @@ export class RegistrationsService {
             authorization,
           )
         : await this.repo.list(where, (page - 1) * pageSize, pageSize);
-    const summaries = this.notices
-      ? await this.notices.summaries(
-          organizationId,
-          items.map((item) => item.id),
-        )
-      : new Map();
-    const itemsWithPendingInformation =
-      await this.withPendingInformation(items);
+    const [summaries, itemsWithPendingInformation, departmentCoordinations] =
+      await Promise.all([
+        this.notices
+          ? this.notices.summaries(
+              organizationId,
+              items.map((item) => item.id),
+            )
+          : Promise.resolve(new Map()),
+        this.withPendingInformation(items),
+        this.accessManagement
+          ? this.accessManagement.departmentCoordinationSummaries(
+              organizationId,
+              items,
+              authorization,
+            )
+          : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
+      ]);
     return {
       items: itemsWithPendingInformation.map((item) =>
         scopedRegistrationView(authorization, {
@@ -543,6 +555,9 @@ export class RegistrationsService {
             ready: false,
             notice: null,
           },
+          ...(departmentCoordinations.get(item.id)?.ready
+            ? { departmentCoordination: departmentCoordinations.get(item.id) }
+            : {}),
         }),
       ),
       total,
@@ -566,20 +581,28 @@ export class RegistrationsService {
       404,
       "Inscrição indisponível.",
     );
-    const [items, summaries, corrections] = await Promise.all([
-      this.withPendingInformation([result]),
-      this.notices
-        ? this.notices.summaries(organizationId, [registrationId])
-        : Promise.resolve(new Map()),
-      hasFullRegistrationRead(authorization, result.campaign.eventId)
-        ? readRegistrationCorrections(
-            this.repo.db,
-            organizationId,
-            registrationId,
-            result.form.config as unknown as FormConfig,
-          )
-        : Promise.resolve(null),
-    ]);
+    const [items, summaries, corrections, departmentCoordinations] =
+      await Promise.all([
+        this.withPendingInformation([result]),
+        this.notices
+          ? this.notices.summaries(organizationId, [registrationId])
+          : Promise.resolve(new Map()),
+        hasFullRegistrationRead(authorization, result.campaign.eventId)
+          ? readRegistrationCorrections(
+              this.repo.db,
+              organizationId,
+              registrationId,
+              result.form.config as unknown as FormConfig,
+            )
+          : Promise.resolve(null),
+        this.accessManagement
+          ? this.accessManagement.departmentCoordinationSummaries(
+              organizationId,
+              [result],
+              authorization,
+            )
+          : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
+      ]);
     const detail = {
       ...normalizeRegistrationTeam(items[0]),
       corrections,
@@ -587,6 +610,11 @@ export class RegistrationsService {
         ready: false,
         notice: null,
       },
+      ...(departmentCoordinations.get(registrationId)?.ready
+        ? {
+            departmentCoordination: departmentCoordinations.get(registrationId),
+          }
+        : {}),
     };
     return scopedRegistrationView(authorization, detail);
   }

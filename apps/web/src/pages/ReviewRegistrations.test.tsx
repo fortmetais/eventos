@@ -228,6 +228,23 @@ beforeEach(() => {
         items[0].status = options!.body!.status as Registration["status"];
         return items[0];
       }
+      if (path.endsWith("/department-coordination")) {
+        const previous = items[0].departmentCoordination!;
+        const enabled = options!.body!.enabled;
+        const changed = {
+          ...previous,
+          checked: Boolean(enabled),
+          status: enabled
+            ? items[0].accountId
+              ? ("ACTIVE" as const)
+              : ("PENDING_ACCOUNT" as const)
+            : ("REVOKED" as const),
+          grantId: previous.grantId ?? "department-grant",
+          revision: (previous.revision ?? 0) + 1,
+        };
+        items[0].departmentCoordination = changed;
+        return structuredClone(changed);
+      }
       if (path.endsWith("/team")) {
         const optionsForCampaign =
           items[0].campaign.kind === "CAMPER" ? camperTeams : events[0].teams;
@@ -251,6 +268,340 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+
+function prepareCoordination(
+  overrides: Partial<NonNullable<Registration["departmentCoordination"]>> = {},
+) {
+  items[0].accountId = "participant-account";
+  items[0].team = structuredClone(events[0].teams[0]);
+  items[0].departmentCoordination = {
+    ready: true,
+    canManage: true,
+    checked: false,
+    status: null,
+    grantId: null,
+    revision: null,
+    departmentId: "team",
+    ...overrides,
+  };
+}
+const coordinatorName = "Coordenador do departamento de Maria Teste";
+const coordinationPath =
+  "/organizations/org/registrations/registration/department-coordination";
+
+describe("Coordenação do departamento na listagem de servos", () => {
+  it("mantém a lista sem o novo controle quando a Gestão de acessos está indisponível", async () => {
+    prepareCoordination({ ready: false });
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("checkbox", { name: coordinatorName }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("adiciona o checkbox junto ao departamento sem alterar as seis colunas nem os outros controles", async () => {
+    prepareCoordination();
+    show();
+    await ready();
+    const checkbox = screen.getByRole("checkbox", { name: coordinatorName });
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeEnabled();
+    expect(checkbox.closest("td")).toBe(
+      screen
+        .getByRole("combobox", { name: "Departamento de Maria Teste" })
+        .closest("td"),
+    );
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(
+      screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+    ).toBeVisible();
+  });
+
+  it("concede coordenação no departamento atual com os identificadores e revisão esperados", async () => {
+    prepareCoordination();
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole("checkbox", { name: coordinatorName }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: coordinatorName }),
+      ).toBeChecked(),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(coordinationPath, {
+      method: "PUT",
+      body: {
+        enabled: true,
+        departmentId: "team",
+        grantId: null,
+        revision: null,
+      },
+    });
+    expect(
+      screen.getByText("Coordenação do departamento concedida."),
+    ).toBeVisible();
+    expect(
+      mocks.api.mock.calls.filter(([, options]) => options?.method === "PUT"),
+    ).toHaveLength(1);
+  });
+
+  it("reserva o cargo sem conta e informa que a marcação ainda não concede acesso", async () => {
+    prepareCoordination();
+    items[0].accountId = null;
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole("checkbox", { name: coordinatorName }));
+    expect(
+      await screen.findByText("Cargo reservado — conta pendente"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).toHaveAccessibleDescription("Cargo reservado — conta pendente");
+    expect(
+      mocks.api.mock.calls.some(([path]) =>
+        /invitations|accounts|email|whatsapp/.test(path),
+      ),
+    ).toBe(false);
+  });
+
+  it("desmarca somente a coordenação do departamento, enviando a revisão do vínculo", async () => {
+    prepareCoordination({
+      checked: true,
+      status: "ACTIVE",
+      grantId: "department-grant",
+      revision: 4,
+    });
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole("checkbox", { name: coordinatorName }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: coordinatorName }),
+      ).not.toBeChecked(),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(coordinationPath, {
+      method: "PUT",
+      body: {
+        enabled: false,
+        departmentId: "team",
+        grantId: "department-grant",
+        revision: 4,
+      },
+    });
+    expect(screen.getByText("Coordenação removida.")).toBeVisible();
+    expect(
+      mocks.api.mock.calls.some(([path]) =>
+        /access-grants|platform-access/.test(path),
+      ),
+    ).toBe(false);
+  });
+
+  it("exibe a reserva já salva como marcada", async () => {
+    prepareCoordination({
+      checked: true,
+      status: "PENDING_ACCOUNT",
+      grantId: "reservation",
+      revision: 2,
+    });
+    items[0].accountId = null;
+    show();
+    await ready();
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).toBeChecked();
+    expect(screen.getByText("Cargo reservado — conta pendente")).toBeVisible();
+  });
+
+  it("mantém a reserva após vincular conta, aguardando ativação explícita", async () => {
+    prepareCoordination({
+      checked: true,
+      status: "PENDING_ACCOUNT",
+      grantId: "reservation",
+      revision: 2,
+    });
+    show();
+    await ready();
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).toBeChecked();
+    expect(
+      screen.getByText("Cargo reservado — ativação pendente"),
+    ).toBeVisible();
+    expect(
+      mocks.api.mock.calls.some(([path]) => path === coordinationPath),
+    ).toBe(false);
+  });
+
+  it.each(["REJECTED", "CANCELLED"] as const)(
+    "não permite nova marcação em inscrição %s",
+    async (status) => {
+      prepareCoordination();
+      items[0].status = status;
+      show();
+      await ready();
+      expect(
+        screen.getByRole("checkbox", { name: coordinatorName }),
+      ).toBeDisabled();
+    },
+  );
+
+  it("exige departamento e autoridade de gestão, mesmo quando a lista pode ser consultada", async () => {
+    prepareCoordination();
+    items[0].team = null;
+    show();
+    await ready();
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).toBeDisabled();
+    cleanup();
+    prepareCoordination({ checked: true, status: "ACTIVE", canManage: false });
+    show();
+    await ready();
+    const checkbox = screen.getByRole("checkbox", { name: coordinatorName });
+    expect(checkbox).toBeChecked();
+    expect(checkbox).toBeDisabled();
+    fireEvent.click(checkbox);
+    expect(
+      mocks.api.mock.calls.some(([path]) => path === coordinationPath),
+    ).toBe(false);
+  });
+
+  it("não altera visualmente o cargo antes da resposta e bloqueia cliques simultâneos na linha", async () => {
+    prepareCoordination();
+    const original = mocks.api.getMockImplementation()!;
+    let finish!: () => void;
+    mocks.api.mockImplementation((path, options) =>
+      path === coordinationPath
+        ? new Promise((resolve) => {
+            finish = () => resolve(original(path, options));
+          })
+        : original(path, options),
+    );
+    show();
+    await ready();
+    const checkbox = screen.getByRole("checkbox", { name: coordinatorName });
+    fireEvent.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    expect(checkbox).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "Departamento de Maria Teste" }),
+    ).toBeDisabled();
+    fireEvent.click(checkbox);
+    expect(
+      mocks.api.mock.calls.filter(([path]) => path === coordinationPath),
+    ).toHaveLength(1);
+    await act(async () => finish());
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: coordinatorName }),
+      ).toBeChecked(),
+    );
+  });
+
+  it("mantém o valor do servidor e mostra o conflito sem marcar o cargo falsamente", async () => {
+    prepareCoordination();
+    const original = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path, options) =>
+      path === coordinationPath
+        ? Promise.reject(
+            Object.assign(
+              new Error(
+                "Este vínculo foi alterado por outro gestor. Atualize e tente novamente.",
+              ),
+              { status: 409 },
+            ),
+          )
+        : original(path, options),
+    );
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole("checkbox", { name: coordinatorName }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Este vínculo foi alterado por outro gestor",
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: coordinatorName }),
+      ).toBeEnabled(),
+    );
+    expect(
+      screen.getByRole("checkbox", { name: coordinatorName }),
+    ).not.toBeChecked();
+  });
+
+  it("descarta o resultado da coordenação ao mudar para a campanha de campistas", async () => {
+    prepareCoordination();
+    const campaign = configureCampers();
+    const original = mocks.api.getMockImplementation()!;
+    let finish!: (
+      value: NonNullable<Registration["departmentCoordination"]>,
+    ) => void;
+    mocks.api.mockImplementation((path, options) =>
+      path === coordinationPath
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : original(path, options),
+    );
+    show();
+    await ready();
+    fireEvent.click(screen.getByRole("checkbox", { name: coordinatorName }));
+    fireEvent.click(screen.getByRole("button", { name: "Voltar aos eventos" }));
+    items[0].campaign = { ...items[0].campaign, ...campaign };
+    fireEvent.click(await screen.findByRole("button", { name: /Campistas —/ }));
+    await ready();
+    await act(async () =>
+      finish({
+        ...items[0].departmentCoordination!,
+        checked: true,
+        status: "ACTIVE",
+        grantId: "grant",
+        revision: 1,
+      }),
+    );
+    expect(
+      screen.queryByRole("checkbox", { name: coordinatorName }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Coordenação do departamento concedida."),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(["mobile", "desktop-cards"])(
+    "mantém o controle compacto nos cards de %s",
+    async (mode) => {
+      prepareCoordination();
+      mobileViewport = mode === "mobile";
+      wideLandscapeViewport = mode === "desktop-cards";
+      show(
+        `/organizacao/org/inscricoes?evento=event&campaign=campaign${mode === "desktop-cards" ? "&exibicao=cards" : ""}`,
+      );
+      await ready();
+      const cards = screen.getByRole("list", { name: "Inscrições em cards" });
+      expect(
+        within(cards).getByRole("checkbox", { name: coordinatorName }),
+      ).toBeVisible();
+      expect(
+        within(cards).getByRole("button", {
+          name: "Abrir ficha de Maria Teste",
+        }),
+      ).toBeVisible();
+    },
+  );
+
+  it("não apresenta checkbox na campanha de campistas", async () => {
+    prepareCoordination();
+    const campaign = configureCampers();
+    items[0].campaign = { ...items[0].campaign, ...campaign };
+    show("/organizacao/org/inscricoes?evento=event&campaign=camper-campaign");
+    await ready();
+    expect(
+      screen.queryByRole("checkbox", { name: coordinatorName }),
+    ).not.toBeInTheDocument();
+  });
+});
 
 describe("Gestão de inscrições por evento", () => {
   it("preserva os controles da lista e bloqueia mutações para coordenação de departamento somente leitura", async () => {

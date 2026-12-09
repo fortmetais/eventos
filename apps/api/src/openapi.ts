@@ -13,6 +13,13 @@ const operations: Operation[] = [
   { method: "get", path: "/readiness", summary: "Verificar banco" },
   { method: "get", path: "/config", summary: "Configuração pública do Auth" },
   {
+    method: "put",
+    path: "/organizations/{organizationId}/registrations/{registrationId}/department-coordination",
+    security: "account",
+    summary:
+      "Marcar ou desmarcar coordenação do departamento atual com revisão; somente gestores do evento",
+  },
+  {
     method: "get",
     path: "/access-management",
     security: "account",

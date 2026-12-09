@@ -474,6 +474,7 @@ export function createApp(
             volunteersOnly,
             notices,
             guardians,
+            accessManagement,
           ),
         ),
         db,

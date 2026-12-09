@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import request from "supertest";
@@ -6,6 +6,7 @@ import { PrismaClient } from "@prisma/client";
 import { authentication } from "../src/core/auth.js";
 import { errorHandler } from "../src/core/errors.js";
 import { accessManagementRoutes } from "../src/modules/access-management/access-management.routes.js";
+import { AccessManagementService } from "../src/modules/access-management/access-management.service.js";
 import { camperTemplate } from "../src/modules/events/camper-template.js";
 import { RegistrationsService } from "../src/modules/registrations/registrations.service.js";
 import { RegistrationsRepository } from "../src/modules/registrations/registrations.repository.js";
@@ -75,6 +76,8 @@ const url = process.env.TEST_ACCESS_MANAGEMENT_DATABASE_URL;
     const grants = (eventId = event, organizationId = org) =>
       `/api/v1/organizations/${organizationId}/events/${eventId}/access-grants`;
     const query = () => `?organizationId=${org}&eventId=${event}`;
+    const coordination = (registrationId = departmentRegistration) =>
+      `/api/v1/organizations/${org}/registrations/${registrationId}/department-coordination`;
     async function registration(
       name: string,
       accountId: string | null,
@@ -989,6 +992,408 @@ const url = process.env.TEST_ACCESS_MANAGEMENT_DATABASE_URL;
           where: { grantId: general.id, action: "GRANT_REVOKED" },
         }),
       ).toBe(1);
+    });
+    describe("checkbox de coordenação na inscrição de servo", () => {
+      const initial = () => ({
+        enabled: true,
+        departmentId: kitchen,
+        grantId: null,
+        revision: null,
+      });
+      it("concede e revoga pelo departamento atual, auditando sem alterar inscrição ou criar conta", async () => {
+        const before = await db.registration.findUniqueOrThrow({
+          where: { id: departmentRegistration },
+        });
+        const accounts = await db.account.count();
+        const granted = (
+          await request(app)
+            .put(coordination())
+            .set(as())
+            .send(initial())
+            .expect(200)
+        ).body;
+        expect(granted).toMatchObject({
+          ready: true,
+          canManage: true,
+          checked: true,
+          status: "ACTIVE",
+          departmentId: kitchen,
+          revision: 0,
+        });
+        const stored = await db.eventAccessGrant.findUniqueOrThrow({
+          where: { id: granted.grantId },
+        });
+        expect(stored).toMatchObject({
+          accountId: users.department.id,
+          sourceRegistrationId: departmentRegistration,
+          departmentId: kitchen,
+          role: "DEPARTMENT_COORDINATOR",
+        });
+        const revoked = (
+          await request(app)
+            .put(coordination())
+            .set(as())
+            .send({
+              ...initial(),
+              enabled: false,
+              grantId: granted.grantId,
+              revision: granted.revision,
+            })
+            .expect(200)
+        ).body;
+        expect(revoked).toMatchObject({
+          checked: false,
+          status: "REVOKED",
+          revision: 1,
+          grantId: granted.grantId,
+        });
+        expect(
+          await db.accessAudit.count({ where: { grantId: granted.grantId } }),
+        ).toBe(2);
+        expect(
+          await db.registration.findUniqueOrThrow({
+            where: { id: departmentRegistration },
+          }),
+        ).toEqual(before);
+        expect(await db.account.count()).toBe(accounts);
+      });
+      it("reserva sem conta e reutiliza o mesmo vínculo revogado no próximo clique", async () => {
+        const reserved = (
+          await request(app)
+            .put(coordination(pendingRegistration))
+            .set(as())
+            .send(initial())
+            .expect(200)
+        ).body;
+        expect(reserved).toMatchObject({
+          checked: true,
+          status: "PENDING_ACCOUNT",
+        });
+        expect(
+          await db.eventAccessGrant.findUniqueOrThrow({
+            where: { id: reserved.grantId },
+          }),
+        ).toMatchObject({ accountId: null });
+        const revoked = (
+          await request(app)
+            .put(coordination(pendingRegistration))
+            .set(as())
+            .send({
+              ...initial(),
+              enabled: false,
+              grantId: reserved.grantId,
+              revision: reserved.revision,
+            })
+            .expect(200)
+        ).body;
+        const again = (
+          await request(app)
+            .put(coordination(pendingRegistration))
+            .set(as())
+            .send({
+              ...initial(),
+              grantId: revoked.grantId,
+              revision: revoked.revision,
+            })
+            .expect(200)
+        ).body;
+        expect(again).toMatchObject({
+          grantId: reserved.grantId,
+          checked: true,
+          status: "PENDING_ACCOUNT",
+          revision: 2,
+        });
+        expect(
+          await db.eventAccessGrant.count({
+            where: {
+              sourceRegistrationId: pendingRegistration,
+              role: "DEPARTMENT_COORDINATOR",
+            },
+          }),
+        ).toBe(1);
+      });
+      it("desmarcar preserva a coordenação geral e de equipe da mesma pessoa", async () => {
+        const general = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "GENERAL_COORDINATOR",
+              sourceRegistrationId: angelRegistration,
+            })
+            .expect(201)
+        ).body;
+        const team = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "TEAM_COORDINATOR",
+              sourceRegistrationId: angelRegistration,
+              camperTeamId: blue,
+            })
+            .expect(201)
+        ).body;
+        const payload = { ...initial(), departmentId: angels };
+        const department = (
+          await request(app)
+            .put(coordination(angelRegistration))
+            .set(as())
+            .send(payload)
+            .expect(200)
+        ).body;
+        await request(app)
+          .put(coordination(angelRegistration))
+          .set(as())
+          .send({
+            ...payload,
+            enabled: false,
+            grantId: department.grantId,
+            revision: department.revision,
+          })
+          .expect(200);
+        expect(
+          await db.eventAccessGrant.findUniqueOrThrow({
+            where: { id: general.id },
+          }),
+        ).toMatchObject({ status: "ACTIVE", revision: 0 });
+        expect(
+          await db.eventAccessGrant.findUniqueOrThrow({
+            where: { id: team.id },
+          }),
+        ).toMatchObject({ status: "ACTIVE", revision: 0 });
+      });
+      it("nega escopo de outra organização, coordenação de outro evento e leitura de departamento", async () => {
+        await request(app)
+          .put(coordination())
+          .set(as("other"))
+          .send(initial())
+          .expect(403);
+        await request(app)
+          .post(grants(otherEvent))
+          .set(as("admin"))
+          .send({ role: "GENERAL_COORDINATOR", accountId: users.general.id })
+          .expect(201);
+        await request(app)
+          .put(coordination())
+          .set(as("general"))
+          .send(initial())
+          .expect(403);
+        await request(app)
+          .put(coordination())
+          .set(as())
+          .send(initial())
+          .expect(200);
+        await request(app)
+          .put(coordination(pendingRegistration))
+          .set(as("department"))
+          .send(initial())
+          .expect(403);
+      });
+      it("coordenação geral pode conceder no seu evento e perde a ação após revogação", async () => {
+        const general = await createGeneral();
+        await request(app)
+          .put(coordination())
+          .set(as("general"))
+          .send(initial())
+          .expect(200);
+        await request(app)
+          .delete(`${grants()}/${general.id}`)
+          .set(as())
+          .send({ revision: 0 })
+          .expect(200);
+        await request(app)
+          .put(coordination(pendingRegistration))
+          .set(as("general"))
+          .send(initial())
+          .expect(403);
+      });
+      it("detecta mudança de departamento, criação concorrente e revisão obsoleta sem duplicar", async () => {
+        const first = (
+          await request(app)
+            .put(coordination())
+            .set(as())
+            .send(initial())
+            .expect(200)
+        ).body;
+        await request(app)
+          .put(coordination())
+          .set(as())
+          .send(initial())
+          .expect(409);
+        const current = {
+          ...initial(),
+          grantId: first.grantId,
+          revision: first.revision,
+        };
+        await request(app)
+          .put(coordination())
+          .set(as())
+          .send(current)
+          .expect(200);
+        expect(
+          await db.accessAudit.count({ where: { grantId: first.grantId } }),
+        ).toBe(1);
+        await db.registration.update({
+          where: { id: departmentRegistration },
+          data: { teamId: angels },
+        });
+        const changed = await request(app)
+          .put(coordination())
+          .set(as())
+          .send(current)
+          .expect(409);
+        expect(changed.body.error.code).toBe("ACCESS_DEPARTMENT_CHANGED");
+        expect(
+          await db.eventAccessGrant.findUniqueOrThrow({
+            where: { id: first.grantId },
+          }),
+        ).toMatchObject({ status: "SUSPENDED" });
+      });
+      it("não concede em campista ou servo recusado e não aceita campos extras", async () => {
+        await request(app)
+          .put(coordination(camperRegistration))
+          .set(as())
+          .send(initial())
+          .expect(422);
+        await db.registration.update({
+          where: { id: departmentRegistration },
+          data: { status: "REJECTED" },
+        });
+        await request(app)
+          .put(coordination())
+          .set(as())
+          .send(initial())
+          .expect(422);
+        await request(app)
+          .put(coordination(pendingRegistration))
+          .set(as())
+          .send({ ...initial(), role: "GENERAL_COORDINATOR" })
+          .expect(422);
+        expect(
+          await db.eventAccessGrant.count({ where: { organizationId: org } }),
+        ).toBe(0);
+      });
+      it("revoga mesmo se o provedor de verificação de conta estiver indisponível", async () => {
+        const granted = (
+          await request(app)
+            .put(coordination())
+            .set(as())
+            .send(initial())
+            .expect(200)
+        ).body;
+        const verifyAccount = vi.fn(async () => false);
+        const service = new AccessManagementService(db, {
+          enabled: true,
+          verifyAccount,
+        });
+        const revoked = await service.setDepartmentCoordination(
+          users.organizer.id,
+          org,
+          departmentRegistration,
+          {
+            ...initial(),
+            enabled: false,
+            grantId: granted.grantId,
+            revision: granted.revision,
+          },
+        );
+        expect(revoked).toMatchObject({ checked: false, status: "REVOKED" });
+        expect(verifyAccount).not.toHaveBeenCalled();
+        await expect(
+          service.setDepartmentCoordination(
+            users.organizer.id,
+            org,
+            departmentRegistration,
+            {
+              ...initial(),
+              grantId: revoked.grantId,
+              revision: revoked.revision,
+            },
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          code: "ACCESS_ACCOUNT_NOT_VERIFIED",
+        });
+        expect(
+          await db.eventAccessGrant.findUniqueOrThrow({
+            where: { id: granted.grantId },
+          }),
+        ).toMatchObject({ status: "REVOKED", revision: revoked.revision });
+      });
+      it("dois gestores marcando o mesmo estado criam um só vínculo e uma só auditoria", async () => {
+        const results = await Promise.all([
+          request(app).put(coordination()).set(as()).send(initial()),
+          request(app).put(coordination()).set(as("admin")).send(initial()),
+        ]);
+        expect(results.map((value) => value.status).sort()).toEqual([200, 409]);
+        expect(
+          await db.eventAccessGrant.count({
+            where: {
+              organizationId: org,
+              departmentId: kitchen,
+              role: "DEPARTMENT_COORDINATOR",
+            },
+          }),
+        ).toBe(1);
+        expect(
+          await db.accessAudit.count({
+            where: { organizationId: org, action: "GRANT_CREATED" },
+          }),
+        ).toBe(1);
+      });
+      it("desmarca reservas e vínculo ativo da mesma conta no departamento sem deixar acesso residual", async () => {
+        const reservation = (
+          await request(app)
+            .put(coordination(pendingRegistration))
+            .set(as())
+            .send(initial())
+            .expect(200)
+        ).body;
+        await db.registration.update({
+          where: { id: pendingRegistration },
+          data: { accountId: users.department.id },
+        });
+        const active = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "DEPARTMENT_COORDINATOR",
+              sourceRegistrationId: departmentRegistration,
+              departmentId: kitchen,
+              status: "ACTIVE",
+            })
+            .expect(201)
+        ).body;
+        await request(app)
+          .put(coordination())
+          .set(as())
+          .send({
+            ...initial(),
+            enabled: false,
+            grantId: active.id,
+            revision: active.revision,
+          })
+          .expect(200);
+        expect(
+          await db.eventAccessGrant.count({
+            where: {
+              id: { in: [reservation.grantId, active.id] },
+              status: "REVOKED",
+            },
+          }),
+        ).toBe(2);
+        expect(
+          await db.eventAccessGrant.count({
+            where: {
+              organizationId: org,
+              departmentId: kitchen,
+              status: { in: ["ACTIVE", "PENDING_ACCOUNT"] },
+            },
+          }),
+        ).toBe(0);
+      });
     });
   },
 );

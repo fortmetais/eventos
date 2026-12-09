@@ -7,6 +7,15 @@ export type CoordinationRole = (typeof coordinationRoles)[number];
 export type GrantStatus =
   "PENDING_ACCOUNT" | "ACTIVE" | "SUSPENDED" | "REVOKED";
 export type AccessManagerKind = "ADMIN" | "ORGANIZER" | "GENERAL_COORDINATOR";
+export interface DepartmentCoordinationSummary {
+  ready: boolean;
+  canManage: boolean;
+  checked: boolean;
+  status: GrantStatus | null;
+  grantId: string | null;
+  revision: number | null;
+  departmentId: string | null;
+}
 export interface ManagedOrganization {
   id: string;
   name: string;

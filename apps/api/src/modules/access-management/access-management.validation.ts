@@ -13,6 +13,18 @@ export const accessQuerySchema = z.object({
 export const revisionSchema = z
   .object({ revision: z.number().int().min(0) })
   .strict();
+export const departmentCoordinationSchema = z
+  .object({
+    enabled: z.boolean(),
+    departmentId: id,
+    grantId: id.nullable(),
+    revision: z.number().int().min(0).nullable(),
+  })
+  .strict()
+  .refine(
+    (value) => (value.grantId === null) === (value.revision === null),
+    "Informe o vínculo e a revisão atuais, ou ambos vazios.",
+  );
 export const createGrantSchema = z
   .object({
     role,
