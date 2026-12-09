@@ -2412,6 +2412,10 @@ td strong {
 .department-capacity .notice {
   grid-column: 1 / -1;
 }
+.department-coordination-content {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
 .department-summary {
   overflow-wrap: anywhere;
 }

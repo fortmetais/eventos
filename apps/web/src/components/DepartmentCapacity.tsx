@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Team } from "../lib/types";
@@ -10,6 +10,7 @@ export function DepartmentCapacity({
   refresh,
   campaignId,
   kind = team.kind ?? "VOLUNTEER",
+  children,
 }: {
   team: Team;
   organizationId: string;
@@ -17,6 +18,7 @@ export function DepartmentCapacity({
   refresh: () => void;
   campaignId?: string;
   kind?: "CAMPER" | "VOLUNTEER";
+  children?: ReactNode;
 }) {
   const [capacity, setCapacity] = useState(
     team.capacity == null ? "" : String(team.capacity),
@@ -145,6 +147,9 @@ export function DepartmentCapacity({
         </div>
       )}
       {error && <Notice>{error}</Notice>}
+      {children && (
+        <div className="department-coordination-content">{children}</div>
+      )}
     </div>
   );
 }

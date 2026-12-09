@@ -10,6 +10,19 @@ export const accessQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(50),
 });
+export const coordinationOptionsSchema = z
+  .object({
+    role: z.enum(["GENERAL_COORDINATOR", "TEAM_COORDINATOR"]),
+    camperTeamId: id.optional(),
+    q: z.string().trim().max(120).optional(),
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict()
+  .refine(
+    (value) => value.role === "TEAM_COORDINATOR" || !value.camperTeamId,
+    "A coordenação geral pertence ao evento, sem equipe.",
+  );
 export const revisionSchema = z
   .object({ revision: z.number().int().min(0) })
   .strict();

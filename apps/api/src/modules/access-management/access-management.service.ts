@@ -26,6 +26,7 @@ import {
   revisionSchema,
   updateGrantSchema,
   departmentCoordinationSchema,
+  coordinationOptionsSchema,
 } from "./access-management.validation.js";
 import type {
   AccessManagementResponse,
@@ -35,7 +36,9 @@ import type {
   ManagedGrant,
   AccessManagerKind,
   DepartmentCoordinationSummary,
+  CoordinationOptionsResponse,
 } from "./access-management.types.js";
+import { coordinationCandidatesPage } from "./coordination-candidates.js";
 
 export interface AccessManagementOptions {
   enabled: boolean;
@@ -54,7 +57,10 @@ export interface DepartmentCoordinationRegistration {
   };
 }
 const unique = (values: string[]) => [...new Set(values)];
-function accountName(value: { email: string; profile: Prisma.JsonValue }) {
+function accountName(
+  value: { email: string; profile: Prisma.JsonValue },
+  fallback = value.email,
+) {
   const profile = value.profile;
   return profile &&
     typeof profile === "object" &&
@@ -62,7 +68,7 @@ function accountName(value: { email: string; profile: Prisma.JsonValue }) {
     typeof profile.name === "string" &&
     profile.name.trim()
     ? profile.name.trim()
-    : value.email;
+    : fallback;
 }
 const grantInclude = {
   ...effectiveGrantInclude,
@@ -952,6 +958,105 @@ export class AccessManagementService {
             ? ["DEPARTMENT_COORDINATOR", "TEAM_COORDINATOR"]
             : [],
       },
+    };
+  }
+  async coordinationOptions(
+    actorId: string,
+    organizationId: string,
+    eventId: string,
+    input: unknown,
+  ): Promise<CoordinationOptionsResponse> {
+    const query = coordinationOptionsSchema.parse(input);
+    const manager = await this.manager(actorId);
+    const managesOrganization =
+      manager.actor.platformAdmin ||
+      manager.organizerIds.includes(organizationId);
+    assert(
+      managesOrganization ||
+        (manager.organizationIds.includes(organizationId) &&
+          manager.eventIds.includes(eventId)),
+      403,
+      "Você não pode gerenciar acessos deste evento.",
+      "SCOPED_ACCESS_DENIED",
+    );
+    const event = await this.db.event.findFirst({
+      where: { id: eventId, organizationId },
+      select: {
+        accessSettings: {
+          select: { angelsDepartmentId: true, revision: true },
+        },
+      },
+    });
+    assert(event, 404, "Evento não encontrado.");
+    if (query.camperTeamId)
+      assert(
+        await this.db.camperTeam.findFirst({
+          where: {
+            id: query.camperTeamId,
+            campaign: { eventId, kind: "CAMPER", event: { organizationId } },
+          },
+          select: { id: true },
+        }),
+        404,
+        "Equipe não encontrada neste evento.",
+      );
+    const canManage = managesOrganization || query.role === "TEAM_COORDINATOR";
+    const angelsDepartmentId = event.accessSettings?.angelsDepartmentId ?? null;
+    const [candidatesPage, grants, departments] = await Promise.all([
+      canManage
+        ? coordinationCandidatesPage(
+            this.db,
+            organizationId,
+            eventId,
+            angelsDepartmentId,
+            query,
+          )
+        : Promise.resolve({
+            items: [],
+            total: 0,
+            page: query.page,
+            pageSize: query.pageSize,
+          }),
+      this.db.eventAccessGrant.findMany({
+        where: {
+          organizationId,
+          eventId,
+          role: query.role,
+          ...(query.role === "TEAM_COORDINATOR"
+            ? {
+                ...(query.camperTeamId
+                  ? { camperTeamId: query.camperTeamId }
+                  : {}),
+                camperTeam: { campaign: { eventId, kind: "CAMPER" } },
+              }
+            : {}),
+        },
+        include: grantInclude,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      }),
+      this.db.team.findMany({
+        where: { eventId },
+        select: { id: true, name: true },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+      }),
+    ]);
+    return {
+      ready: true,
+      canManage,
+      canConfigureAngelsDepartment: managesOrganization,
+      angelsDepartmentId,
+      accessSettingsRevision: event.accessSettings?.revision ?? 0,
+      departments,
+      candidatesPage,
+      grants: grants.map((value) => ({
+        ...this.managedGrant(value, canManage),
+        name:
+          value.sourceRegistration?.person.name ??
+          (value.account
+            ? accountName(value.account, "Conta sem nome")
+            : "Conta pendente"),
+        email: null,
+      })),
     };
   }
   async create(

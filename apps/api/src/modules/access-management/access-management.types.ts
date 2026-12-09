@@ -16,6 +16,29 @@ export interface DepartmentCoordinationSummary {
   revision: number | null;
   departmentId: string | null;
 }
+export interface CoordinationCandidate {
+  kind: "ACCOUNT" | "REGISTRATION";
+  id: string;
+  name: string;
+  protocol: string | null;
+  accountLinked: boolean;
+  accountId: string | null;
+}
+export interface CoordinationOptionsResponse {
+  ready: boolean;
+  canManage: boolean;
+  canConfigureAngelsDepartment: boolean;
+  angelsDepartmentId: string | null;
+  accessSettingsRevision: number;
+  departments: { id: string; name: string }[];
+  candidatesPage: {
+    items: CoordinationCandidate[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  grants: ManagedGrant[];
+}
 export interface ManagedOrganization {
   id: string;
   name: string;

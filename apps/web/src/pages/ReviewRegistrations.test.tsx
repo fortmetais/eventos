@@ -18,11 +18,18 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   role: "ORGANIZER",
   eventsEnabled: true,
+  scopedAccessEnabled: false,
   authorization: undefined as OrganizationAuthorization | undefined,
 }));
-vi.mock("../lib/api", () => ({ api: mocks.api }));
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  api: mocks.api,
+}));
 vi.mock("../lib/auth", () => ({
-  useAuth: () => ({ eventsEnabled: mocks.eventsEnabled }),
+  useAuth: () => ({
+    eventsEnabled: mocks.eventsEnabled,
+    scopedAccessEnabled: mocks.scopedAccessEnabled,
+  }),
 }));
 vi.mock("./Organization", () => ({
   useOrganization: () => ({
@@ -202,6 +209,7 @@ beforeEach(() => {
   total = 1;
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = true;
+  mocks.scopedAccessEnabled = false;
   mocks.authorization = undefined;
   mocks.api.mockReset();
   mocks.api.mockImplementation(
@@ -1965,4 +1973,124 @@ it("mantém o botão acionador e a listagem montados enquanto resolve o contexto
   expect(
     screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
   ).toBe(trigger);
+});
+
+describe("Atalhos de coordenação no contexto da campanha", () => {
+  function enableCoordinationOptions() {
+    mocks.scopedAccessEnabled = true;
+    const original = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path: string, options) => {
+      if (path.includes("/coordination-options?"))
+        return Promise.resolve({
+          ready: true,
+          canManage: true,
+          canConfigureAngelsDepartment: true,
+          angelsDepartmentId: "angels",
+          accessSettingsRevision: 0,
+          departments: [{ id: "angels", name: "ANJOS" }],
+          candidatesPage: { items: [], total: 0, page: 1, pageSize: 20 },
+          grants: [],
+        });
+      return original(path, options);
+    });
+  }
+
+  it("abre a coordenação geral do evento selecionado sem mudar a tabela ou consultar antes da abertura", async () => {
+    enableCoordinationOptions();
+    show();
+    await ready();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(
+      mocks.api.mock.calls.some(([path]) =>
+        path.includes("coordination-options"),
+      ),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Coordenação geral" }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Coordenação geral do evento",
+      }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        mocks.api.mock.calls.some(
+          ([path]) =>
+            path.startsWith(
+              "/organizations/org/events/event/coordination-options?",
+            ) && path.includes("role=GENERAL_COORDINATOR"),
+        ),
+      ).toBe(true),
+    );
+    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+  });
+
+  it("mantém as opções ocultas sem a funcionalidade habilitada ou para coordenação de departamento", async () => {
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: "Coordenação geral" }),
+    ).not.toBeInTheDocument();
+    cleanup();
+    mocks.scopedAccessEnabled = true;
+    mocks.authorization = {
+      roleLabel: "Coordenação de departamento",
+      scopedRole: "DEPARTMENT_COORDINATOR",
+      permissions: [],
+      eventPermissions: { event: ["event.read", "registration.read"] },
+      visibleEventIds: ["event"],
+      departmentIds: ["team"],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: "Coordenação geral" }),
+    ).not.toBeInTheDocument();
+    expect(
+      mocks.api.mock.calls.some(([path]) =>
+        path.includes("coordination-options"),
+      ),
+    ).toBe(false);
+  });
+
+  it("carrega coordenações de todas as equipes em lote e abre somente a equipe selecionada", async () => {
+    enableCoordinationOptions();
+    configureCampers();
+    camperTeams.push({
+      ...camperTeams[0],
+      id: "green-team",
+      name: "EQUIPE VERDE",
+    });
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=camper-campaign&aba=departamentos",
+    );
+    const blue = await screen.findByRole("button", {
+      name: "Gerenciar coordenadores da equipe EQUIPE AZUL",
+    });
+    expect(
+      screen.getByRole("button", {
+        name: "Gerenciar coordenadores da equipe EQUIPE VERDE",
+      }),
+    ).toBeVisible();
+    const initial = mocks.api.mock.calls.filter(([path]) =>
+      path.includes("coordination-options"),
+    );
+    expect(initial).toHaveLength(1);
+    expect(initial[0][0]).toContain("role=TEAM_COORDINATOR");
+    expect(initial[0][0]).not.toContain("camperTeamId=");
+    fireEvent.click(blue);
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Coordenadores — EQUIPE AZUL",
+      }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        mocks.api.mock.calls.some(([path]) =>
+          path.includes("camperTeamId=camper-team"),
+        ),
+      ).toBe(true),
+    );
+  });
 });

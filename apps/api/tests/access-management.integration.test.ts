@@ -993,6 +993,559 @@ const url = process.env.TEST_ACCESS_MANAGEMENT_DATABASE_URL;
         }),
       ).toBe(1);
     });
+    describe("opções de coordenação por evento", () => {
+      const options = (
+        role = "GENERAL_COORDINATOR",
+        eventId = event,
+        organizationId = org,
+      ) =>
+        `/api/v1/organizations/${organizationId}/events/${eventId}/coordination-options?role=${role}`;
+      it("combina membros e servos ativos, deduplica por conta antes da paginação e minimiza dados", async () => {
+        await db.membership.create({
+          data: {
+            organizationId: org,
+            accountId: users.angel.id,
+            role: "SECRETARY",
+          },
+        });
+        await db.account.update({
+          where: { id: users.organizer.id },
+          data: {
+            profile: {
+              name: "Zelia Membro",
+              privateSentinel: "NAO_EXPOR_PERFIL",
+            },
+          },
+        });
+        await db.registration.update({
+          where: { id: departmentRegistration },
+          data: { status: "REJECTED" },
+        });
+        const result = (
+          await request(app)
+            .get(`${options()}&pageSize=2`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(result).toMatchObject({
+          ready: true,
+          canManage: true,
+          canConfigureAngelsDepartment: true,
+          angelsDepartmentId: angels,
+          accessSettingsRevision: 0,
+          candidatesPage: { total: 4, page: 1, pageSize: 2 },
+        });
+        expect(result.candidatesPage.items).toHaveLength(2);
+        const all = (
+          await request(app)
+            .get(`${options()}&pageSize=100`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(
+          all.candidatesPage.items.filter(
+            (value: { accountId: string }) =>
+              value.accountId === users.angel.id,
+          ),
+        ).toHaveLength(1);
+        expect(
+          all.candidatesPage.items.find(
+            (value: { accountId: string }) =>
+              value.accountId === users.angel.id,
+          ),
+        ).toMatchObject({
+          kind: "REGISTRATION",
+          id: angelRegistration,
+          accountLinked: true,
+        });
+        expect(
+          all.candidatesPage.items.find(
+            (value: { accountId: string }) =>
+              value.accountId === users.organizer.id,
+          ),
+        ).toMatchObject({
+          kind: "ACCOUNT",
+          id: users.organizer.id,
+          name: "Zelia Membro",
+          protocol: null,
+          accountLinked: true,
+        });
+        expect(
+          all.candidatesPage.items.some((value: { id: string }) =>
+            [camperRegistration, departmentRegistration].includes(value.id),
+          ),
+        ).toBe(false);
+        const second = (
+          await request(app)
+            .get(`${options()}&pageSize=2&page=2`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(second.candidatesPage.total).toBe(4);
+        expect(
+          new Set(
+            [
+              ...result.candidatesPage.items,
+              ...second.candidatesPage.items,
+            ].map((value: { id: string }) => value.id),
+          ).size,
+        ).toBe(4);
+        const serialized = JSON.stringify(all);
+        expect(serialized).not.toContain("NAO_EXPOR");
+        for (const user of Object.values(users))
+          expect(serialized).not.toContain(user.email);
+        expect(serialized).not.toMatch(
+          /token|snapshot|birthDate|phone|importData|health/i,
+        );
+      });
+      it("pesquisa antes da paginação, trata caracteres literalmente e mantém total fora da última página", async () => {
+        const joao = await registration("João Antunes", null, angels);
+        const nfd = await registration("Joa\u0303o Barros", null, angels);
+        const accented = (
+          await request(app)
+            .get(`${options()}&q=joao&pageSize=1`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(accented.candidatesPage).toMatchObject({
+          total: 2,
+          items: [expect.objectContaining({ id: joao })],
+        });
+        const accentedSecond = (
+          await request(app)
+            .get(`${options()}&q=JO%C3%83O&pageSize=1&page=2`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(accentedSecond.candidatesPage).toMatchObject({
+          total: 2,
+          items: [expect.objectContaining({ id: nfd })],
+        });
+        const result = (
+          await request(app)
+            .get(`${options()}&q=sem%20conta&pageSize=1`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(result.candidatesPage).toMatchObject({
+          total: 1,
+          page: 1,
+          pageSize: 1,
+        });
+        expect(result.candidatesPage.items).toEqual([
+          expect.objectContaining({
+            id: pendingRegistration,
+            kind: "REGISTRATION",
+            accountLinked: false,
+            accountId: null,
+          }),
+        ]);
+        const absent = (
+          await request(app).get(`${options()}&q=%25`).set(as()).expect(200)
+        ).body;
+        expect(absent.candidatesPage).toMatchObject({ total: 0, items: [] });
+        const beyond = (
+          await request(app)
+            .get(`${options()}&q=sem%20conta&pageSize=1&page=10`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(beyond.candidatesPage).toMatchObject({ total: 1, items: [] });
+      });
+      it("busca para equipe somente ANJOS ativo do mesmo evento, sem confundir guardiões ou outro público", async () => {
+        const guardian = await registration("Anjo guardião", null, guardians);
+        const cancelled = await registration("Anjo cancelado", null, angels);
+        await db.registration.update({
+          where: { id: cancelled },
+          data: { status: "CANCELLED" },
+        });
+        const otherCampaign = await db.campaign.create({
+          data: {
+            eventId: otherEvent,
+            kind: "VOLUNTEER",
+            opensAt: new Date("2026-01-01"),
+            closesAt: new Date("2027-01-01"),
+            capacity: 40,
+          },
+        });
+        const foreignForm = await db.formVersion.create({
+          data: {
+            campaignId: otherCampaign.id,
+            version: 1,
+            publishedAt: new Date(),
+            config: camperTemplate("FAC"),
+          },
+        });
+        const foreignAngels = await db.team.create({
+          data: { eventId: otherEvent, name: "ANJOS", capacity: 10 },
+        });
+        const foreignPerson = await db.person.create({
+          data: {
+            organizationId: org,
+            name: "Anjo outro evento",
+            birthDate: new Date("1990-01-01"),
+            phone: "44999999999",
+          },
+        });
+        const foreignSource = (
+          await db.registration.create({
+            data: {
+              protocol: `ACCESS-${randomUUID()}`,
+              personId: foreignPerson.id,
+              campaignId: otherCampaign.id,
+              formVersionId: foreignForm.id,
+              teamId: foreignAngels.id,
+              origin: "IMPORT",
+              importData: {
+                pending: ["Adicionar foto"],
+                original: {
+                  privateSentinel: "NAO_EXPOR_RESPOSTAS_TOKEN_SAUDE",
+                },
+              },
+              snapshot: {},
+              status: "RECEIVED",
+            },
+          })
+        ).id;
+        const response = (
+          await request(app)
+            .get(`${options("TEAM_COORDINATOR")}&camperTeamId=${blue}`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(response.candidatesPage).toMatchObject({
+          total: 1,
+          items: [expect.objectContaining({ id: angelRegistration })],
+        });
+        expect(JSON.stringify(response.candidatesPage)).not.toContain(guardian);
+        expect(JSON.stringify(response.candidatesPage)).not.toContain(
+          cancelled,
+        );
+        expect(JSON.stringify(response.candidatesPage)).not.toContain(
+          foreignSource,
+        );
+      });
+      it("carrega todos os vínculos de equipes em lote e restringe ao alvo quando informado", async () => {
+        const red = await db.camperTeam.create({
+          data: { campaignId: camperCampaign, name: "VERMELHA", capacity: 10 },
+        });
+        for (const camperTeamId of [blue, red.id])
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "TEAM_COORDINATOR",
+              sourceRegistrationId: angelRegistration,
+              camperTeamId,
+            })
+            .expect(201);
+        await createGeneral();
+        const all = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(all.grants).toHaveLength(2);
+        expect(
+          new Set(
+            all.grants.map(
+              (value: { camperTeamId: string }) => value.camperTeamId,
+            ),
+          ),
+        ).toEqual(new Set([blue, red.id]));
+        expect(
+          all.grants.every(
+            (value: { role: string; email: null }) =>
+              value.role === "TEAM_COORDINATOR" && value.email === null,
+          ),
+        ).toBe(true);
+        const selected = (
+          await request(app)
+            .get(`${options("TEAM_COORDINATOR")}&camperTeamId=${blue}`)
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(selected.grants).toHaveLength(1);
+        expect(selected.grants[0].camperTeamId).toBe(blue);
+        const general = (
+          await request(app).get(options()).set(as()).expect(200)
+        ).body;
+        expect(general.grants).toHaveLength(1);
+        expect(general.grants[0]).toMatchObject({
+          role: "GENERAL_COORDINATOR",
+          email: null,
+        });
+      });
+      it("não infere ANJOS pelo nome e conserva vínculos suspensos quando a configuração muda", async () => {
+        const grant = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "TEAM_COORDINATOR",
+              sourceRegistrationId: angelRegistration,
+              camperTeamId: blue,
+            })
+            .expect(201)
+        ).body;
+        await db.eventAccessSettings.update({
+          where: { eventId: event },
+          data: { angelsDepartmentId: null },
+        });
+        const result = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(result).toMatchObject({
+          angelsDepartmentId: null,
+          candidatesPage: { total: 0, items: [] },
+        });
+        expect(result.grants[0]).toMatchObject({
+          id: grant.id,
+          status: "SUSPENDED",
+          effective: false,
+        });
+        expect(result.grants[0].ineligibilityReason).toBeTruthy();
+        expect(result.departments).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: angels, name: "ANJOS" }),
+          ]),
+        );
+      });
+      it("coordenação geral consulta gerais sem poder gerir e administra apenas equipes do seu evento", async () => {
+        const current = await createGeneral();
+        const readonly = (
+          await request(app).get(options()).set(as("general")).expect(200)
+        ).body;
+        expect(readonly).toMatchObject({
+          canManage: false,
+          canConfigureAngelsDepartment: false,
+          candidatesPage: { items: [], total: 0 },
+        });
+        expect(readonly.grants).toEqual([
+          expect.objectContaining({
+            id: current.id,
+            canEdit: false,
+            email: null,
+          }),
+        ]);
+        await request(app)
+          .post(grants())
+          .set(as("general"))
+          .send({
+            role: "GENERAL_COORDINATOR",
+            sourceRegistrationId: pendingRegistration,
+          })
+          .expect(403);
+        await request(app)
+          .delete(`${grants()}/${current.id}`)
+          .set(as("general"))
+          .send({ revision: current.revision })
+          .expect(403);
+        const team = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as("general"))
+            .expect(200)
+        ).body;
+        expect(team).toMatchObject({
+          canManage: true,
+          canConfigureAngelsDepartment: false,
+        });
+        expect(team.candidatesPage.items).toHaveLength(1);
+        await request(app)
+          .get(options("TEAM_COORDINATOR", otherEvent))
+          .set(as("general"))
+          .expect(403);
+        await request(app)
+          .get(options("TEAM_COORDINATOR", event, otherOrg))
+          .set(as("general"))
+          .expect(403);
+        await request(app)
+          .get(options("TEAM_COORDINATOR"))
+          .set(as("department"))
+          .expect(403);
+        await request(app)
+          .get(options("TEAM_COORDINATOR"))
+          .set(as("camper"))
+          .expect(403);
+      });
+      it("valida alvo e query, bloqueia flags desligadas e rejeita equipe fora do evento", async () => {
+        const foreignCampaign = await db.campaign.create({
+          data: {
+            eventId: otherEvent,
+            kind: "CAMPER",
+            opensAt: new Date("2026-01-01"),
+            closesAt: new Date("2027-01-01"),
+            capacity: 40,
+          },
+        });
+        const foreign = await db.camperTeam.create({
+          data: { campaignId: foreignCampaign.id, name: "Outra", capacity: 10 },
+        });
+        await request(app)
+          .get(`${options("TEAM_COORDINATOR")}&camperTeamId=${foreign.id}`)
+          .set(as())
+          .expect(404);
+        await request(app)
+          .get(`${options("TEAM_COORDINATOR")}&camperTeamId=${kitchen}`)
+          .set(as())
+          .expect(404);
+        await request(app)
+          .get(`${options()}&camperTeamId=${blue}`)
+          .set(as())
+          .expect(422);
+        await request(app)
+          .get(`${options()}&pageSize=101`)
+          .set(as())
+          .expect(422);
+        await request(app)
+          .get(`${options()}&accountId=${users.other.id}`)
+          .set(as())
+          .expect(422);
+        const disabled = express();
+        disabled.use(
+          accessManagementRoutes(db, auth, (_req, _res, next) => next(), {
+            enabled: false,
+          }),
+        );
+        disabled.use(errorHandler);
+        await request(disabled)
+          .get(
+            `/organizations/${org}/events/${event}/coordination-options?role=GENERAL_COORDINATOR`,
+          )
+          .set(as())
+          .expect(503);
+      });
+      it("reutiliza reserva, ativação e revogação auditadas, sem retirar outros coordenadores ou cargos", async () => {
+        const pendingAngel = await registration("Anjo sem conta", null, angels);
+        const pending = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "TEAM_COORDINATOR",
+              sourceRegistrationId: pendingAngel,
+              camperTeamId: blue,
+            })
+            .expect(201)
+        ).body;
+        expect(pending.status).toBe("PENDING_ACCOUNT");
+        const beforeLink = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(beforeLink.candidatesPage.items).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: pendingAngel, accountLinked: false }),
+          ]),
+        );
+        await db.registration.update({
+          where: { id: pendingAngel },
+          data: { accountId: users.future.id },
+        });
+        const linked = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as())
+            .expect(200)
+        ).body.grants.find((value: { id: string }) => value.id === pending.id);
+        const active = (
+          await request(app)
+            .post(`${grants()}/${pending.id}/activate`)
+            .set(as())
+            .send({ revision: linked.revision })
+            .expect(200)
+        ).body;
+        expect(active).toMatchObject({
+          status: "ACTIVE",
+          accountId: users.future.id,
+        });
+        const second = (
+          await request(app)
+            .post(grants())
+            .set(as())
+            .send({
+              role: "TEAM_COORDINATOR",
+              sourceRegistrationId: angelRegistration,
+              camperTeamId: blue,
+            })
+            .expect(201)
+        ).body;
+        const general = await createGeneral();
+        const noVerifier = vi.fn(async () => false);
+        const service = new AccessManagementService(db, {
+          enabled: true,
+          verifyAccount: noVerifier,
+        });
+        await service.change(
+          users.organizer.id,
+          org,
+          event,
+          active.id,
+          { revision: active.revision },
+          "revoke",
+        );
+        expect(noVerifier).not.toHaveBeenCalled();
+        const result = (
+          await request(app)
+            .get(options("TEAM_COORDINATOR"))
+            .set(as())
+            .expect(200)
+        ).body;
+        expect(
+          result.grants.find((value: { id: string }) => value.id === active.id)
+            .status,
+        ).toBe("REVOKED");
+        expect(
+          result.grants.find((value: { id: string }) => value.id === second.id)
+            .status,
+        ).toBe("ACTIVE");
+        const revoked = result.grants.find(
+          (value: { id: string }) => value.id === active.id,
+        );
+        await expect(
+          service.change(
+            users.organizer.id,
+            org,
+            event,
+            revoked.id,
+            { revision: revoked.revision },
+            "activate",
+          ),
+        ).rejects.toMatchObject({ code: "ACCESS_ACCOUNT_NOT_VERIFIED" });
+        expect(
+          (
+            await db.eventAccessGrant.findUniqueOrThrow({
+              where: { id: revoked.id },
+            })
+          ).status,
+        ).toBe("REVOKED");
+        expect(
+          (
+            await db.eventAccessGrant.findUniqueOrThrow({
+              where: { id: general.id },
+            })
+          ).status,
+        ).toBe("ACTIVE");
+        const audit = await db.accessAudit.findMany({
+          where: { grantId: pending.id },
+          orderBy: { createdAt: "asc" },
+        });
+        expect(audit.map((value) => value.action)).toEqual(
+          expect.arrayContaining([
+            "GRANT_CREATED",
+            "GRANT_ACTIVATED",
+            "GRANT_REVOKED",
+          ]),
+        );
+      });
+    });
     describe("checkbox de coordenação na inscrição de servo", () => {
       const initial = () => ({
         enabled: true,

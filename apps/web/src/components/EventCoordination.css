@@ -1,0 +1,191 @@
+.review-modal:has(.event-coordination-editor) {
+  text-align: left;
+}
+.event-general-coordination {
+  min-height: 44px;
+  gap: 7px;
+  font-size: 12px;
+}
+.event-coordination-editor {
+  display: grid;
+  gap: 20px;
+}
+.event-coordination-description {
+  margin: 0;
+  line-height: 1.6;
+}
+.event-coordination-editor h3 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.event-coordination-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.event-coordination-section-heading h3 {
+  margin: 0;
+}
+.event-coordination-refresh {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.event-coordination-people {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0;
+  display: grid;
+  gap: 8px;
+}
+.event-coordination-people > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.event-coordination-person {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.event-coordination-person > small {
+  width: 100%;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.event-coordination-person-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.event-coordination-editor button {
+  min-height: 44px;
+}
+.event-coordination-status,
+.event-coordination-candidate-status {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.event-coordination-status {
+  border-radius: 5px;
+  padding: 4px 6px;
+  background: #f0f1f7;
+}
+.event-coordination-status.status-active {
+  color: #176546;
+  background: #e5f6ed;
+}
+.event-coordination-status.status-pending_account {
+  color: #805900;
+  background: #fff5d6;
+}
+.event-coordination-search {
+  position: relative;
+}
+.event-coordination-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 11px;
+  transform: translateY(-50%);
+  color: var(--muted);
+}
+.event-coordination-search input {
+  width: 100%;
+  padding-left: 36px;
+  min-height: 44px;
+}
+.event-coordination-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
+}
+.event-coordination-source summary {
+  cursor: pointer;
+  font-size: 13px;
+  padding-block: 10px;
+}
+.event-coordination-settings {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+.event-coordination-settings button {
+  justify-self: start;
+}
+.event-team-coordinators {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.event-team-coordinators-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.event-team-coordinators > ul {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.event-team-coordinators > ul > li {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.event-team-coordinators > ul small {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.event-team-coordinators > button {
+  min-height: 44px;
+  font-size: 12px;
+  gap: 6px;
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .event-coordination-people > li {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .event-coordination-person {
+    flex: 1 1 180px;
+  }
+  .event-coordination-person-actions {
+    width: 100%;
+  }
+  .event-coordination-candidates .event-coordination-person {
+    flex-basis: 150px;
+  }
+  .event-coordination-pagination {
+    gap: 8px;
+  }
+  .event-team-coordinators > ul {
+    width: 100%;
+  }
+  .event-team-coordinators > button {
+    margin-left: 0;
+  }
+}

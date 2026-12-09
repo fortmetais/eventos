@@ -25,6 +25,11 @@ import {
   UserRound,
 } from "lucide-react";
 import { DepartmentCapacity } from "../components/DepartmentCapacity";
+import {
+  EventGeneralCoordination,
+  CamperTeamCoordination,
+  TeamCoordinators,
+} from "../components/EventCoordination";
 import { Modal } from "../components/Modal";
 import { RegistrationDetail } from "../components/RegistrationDetail";
 import { RegistrationInvite } from "../components/RegistrationInvite";
@@ -244,6 +249,10 @@ export function ReviewRegistrations() {
   );
   const eventClosed =
     edition?.status === "CANCELLED" || edition?.status === "COMPLETED";
+  const canManageEventAccess = Boolean(
+    (auth.scopedAccessEnabled || auth.access?.scopedAccessEnabled) &&
+    canOrganizationAction(organizationContext, "access.manage", eventId),
+  );
   const changeSearch = useCallback(
     (values: Record<string, string | null>, replace = false) => {
       setSearch(
@@ -1226,6 +1235,13 @@ export function ReviewRegistrations() {
                   ? `${camper ? "Campistas" : "Servos"} · ${date(edition.startsAt)} · ${edition.city} · ${eventLabels[edition.status]}`
                   : "Organize as candidaturas e acompanhe cada participação."}
               </p>
+              {edition && canManageEventAccess && (
+                <EventGeneralCoordination
+                  key={`${organizationId}:${eventId}`}
+                  organizationId={organizationId}
+                  eventId={eventId}
+                />
+              )}
             </div>
           </header>
           {events.error && <Notice>{events.error}</Notice>}
@@ -1387,17 +1403,32 @@ export function ReviewRegistrations() {
                 ) : teams.error ? (
                   <Notice>{teams.error}</Notice>
                 ) : teams.data?.length ? (
-                  teams.data.map((team) => (
-                    <DepartmentCapacity
-                      key={`${team.id}:${team.capacity}:${team.occupied}`}
-                      team={team}
-                      organizationId={organizationId}
-                      campaignId={campaignId}
-                      kind={campaign!.kind}
-                      editable={editable && !eventClosed}
-                      refresh={refresh}
-                    />
-                  ))
+                  <CamperTeamCoordination
+                    key={context}
+                    organizationId={organizationId}
+                    eventId={eventId}
+                    campaignId={campaignId}
+                    enabled={Boolean(camper && canManageEventAccess)}
+                  >
+                    {teams.data.map((team) => (
+                      <DepartmentCapacity
+                        key={`${team.id}:${team.capacity}:${team.occupied}`}
+                        team={team}
+                        organizationId={organizationId}
+                        campaignId={campaignId}
+                        kind={campaign!.kind}
+                        editable={editable && !eventClosed}
+                        refresh={refresh}
+                      >
+                        {camper && canManageEventAccess && (
+                          <TeamCoordinators
+                            teamId={team.id}
+                            teamName={team.name}
+                          />
+                        )}
+                      </DepartmentCapacity>
+                    ))}
+                  </CamperTeamCoordination>
                 ) : (
                   <Empty
                     title={

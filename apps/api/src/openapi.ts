@@ -41,6 +41,14 @@ const operations: Operation[] = [
     summary: "Consultar capacidades efetivas do usuário na organização",
   },
   {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/coordination-options",
+    security: "account",
+    summary:
+      "Consultar coordenações e candidatos elegíveis do evento; equipes usam somente servos de ANJOS",
+    query: ["role", "camperTeamId", "q", "page", "pageSize"],
+  },
+  {
     method: "post",
     path: "/organizations/{organizationId}/events/{eventId}/access-grants",
     security: "account",

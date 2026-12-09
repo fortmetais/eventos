@@ -1,6 +1,8 @@
 import type {
   AccessManagementResponse,
   DepartmentCoordinationSummary,
+  CoordinationOptionsResponse,
+  CoordinationCandidate,
   AccessSubjectResponse,
   CoordinationRole,
   GrantStatus,
@@ -11,6 +13,8 @@ import type {
 export type {
   AccessManagementResponse,
   DepartmentCoordinationSummary,
+  CoordinationOptionsResponse,
+  CoordinationCandidate,
   AccessSubjectResponse,
   CoordinationRole,
   GrantStatus,
