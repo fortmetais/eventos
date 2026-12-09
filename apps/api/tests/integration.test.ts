@@ -1135,7 +1135,7 @@ integration(
       const tables = await db.$queryRaw<
         { tablename: string; rowsecurity: boolean }[]
       >`SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname IN ('public', 'acesso', 'organizacoes', 'pessoas', 'eventos', 'inscricoes', 'saude', 'arquivos') AND tablename <> '_prisma_migrations'`;
-      expect(tables.length).toBe(35);
+      expect(tables.length).toBe(37);
       expect(tables.map((table) => table.tablename)).toEqual(
         expect.arrayContaining([
           "concessoes_evento",
@@ -1144,6 +1144,8 @@ integration(
           "revisoes_permissoes_conta",
           "equipes_campistas",
           "mensagens_aceite_campistas",
+          "reunioes",
+          "participantes_reuniao",
         ]),
       );
       expect(tables.map((table) => table.tablename)).toContain(

@@ -1,5 +1,15 @@
 # Roteiro de testes da aplicação Encontro
 
+## Reuniões e chamada por grupo — 09/12/2026
+
+- Preparar o SQL 24 em PostgreSQL descartável e conferir instalação Prisma, instalação gradual, reaplicação, integridade entre grupos e ausência de privilégios diretos públicos. Nenhuma base existente deve ser utilizada pelo teste.
+- Conferir Administração/Organizador/Coordenação Geral, departamento e equipe. Negar outras organizações, eventos e grupos; participar da reunião ou ter cargo reservado sem conta não concede acesso. Secretaria e Saúde exigem cargo independente para usar o módulo.
+- Criar reuniões de departamento/equipe com aceitos/confirmados, incluindo importados sem conta, e reuniões da coordenação com todos ou alguns coordenadores. Pessoas com vários cargos aparecem uma vez.
+- Registrar presença e observações gerais/individuais; salvar presença imediatamente e proteger texto não salvo. Em conflito, manter o texto local sem trocar silenciosamente a revisão de origem. Revalidar acesso após revogação.
+- Mudar a equipe/cargo e usar atualização explícita da lista. Preservar marcações e observações; retiradas sem evidência continuam no histórico. Concluir com não marcados não cria ausências. Reabrir permite correção; cancelar preserva registros.
+- Conferir data e horário em Brasília mesmo com navegador em outro fuso, pesquisa, filtros e retorno com contexto. Não mudar RSVP, vagas, termos, autorizações, lista/grid de inscrições ou botões existentes.
+- Executar `npm run test:database`, `npm run typecheck`, `npm run build`, `node scripts/check-hostinger-startup.mjs` e `node scripts/browser-meetings-check.mjs`. O percurso usa Vite em 5174, APIs fictícias e larguras 1536/390/320; imagens em `.local/screenshots/meetings-*`. Complementar em Safari/iPhone e Android reais.
+
 ## Atualização de segurança das dependências — 25/11/2026
 
 - Após instalar pelo lockfile, conferir `react-router-dom` e `react-router` em **7.18.7** e `express-rate-limit` em **8.7.5**, inclusive as cópias transitivas. Executar `npm run dependencies:check` e `node --test scripts/check-dependency-security.test.mjs`; a verificação deve rejeitar versões antigas, cópias aninhadas vulneráveis e divergências entre o lockfile e os pacotes instalados. O resultado isolado do `npm audit` não substitui essa conferência.

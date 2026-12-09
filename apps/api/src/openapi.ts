@@ -13,6 +13,59 @@ const operations: Operation[] = [
   { method: "get", path: "/readiness", summary: "Verificar banco" },
   { method: "get", path: "/config", summary: "Configuração pública do Auth" },
   {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/meeting-options",
+    security: "account",
+    summary: "Grupos de reuniões autorizados para o gestor atual",
+  },
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/meeting-options/candidates",
+    security: "account",
+    summary: "Participantes elegíveis do grupo, incluindo importados sem conta",
+    query: ["groupKind", "departmentId", "camperTeamId"],
+  },
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings",
+    security: "account",
+    summary: "Listar reuniões no escopo antes de pesquisar, contar e paginar",
+    query: ["q", "status", "groupKey", "from", "to", "page", "pageSize"],
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings",
+    security: "account",
+    summary:
+      "Criar reunião e lista histórica de participantes na mesma transação",
+  },
+  ...["get", "patch"].map((method) => ({
+    method,
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}",
+    security: "account" as const,
+    summary:
+      method === "get"
+        ? "Consultar chamada, observações e histórico da reunião"
+        : "Editar título, horário ou observação com revisão concorrente",
+  })),
+  {
+    method: "patch",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}",
+    security: "account",
+    summary: "Marcar presença ou salvar observação individual com revisão",
+  },
+  ...["lifecycle", "roster-preview", "roster"].map((action) => ({
+    method: "post",
+    path: `/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/${action}`,
+    security: "account" as const,
+    summary:
+      action === "lifecycle"
+        ? "Concluir, reabrir ou cancelar sem apagar a chamada"
+        : action === "roster-preview"
+          ? "Conferir entradas e saídas sem alterar a lista"
+          : "Aplicar atualização explícita da lista preservando evidências",
+  })),
+  {
     method: "put",
     path: "/organizations/{organizationId}/registrations/{registrationId}/department-coordination",
     security: "account",

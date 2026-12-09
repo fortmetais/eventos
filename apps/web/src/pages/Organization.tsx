@@ -19,6 +19,7 @@ import {
   MessageSquare,
   Menu,
   ChevronDown,
+  CalendarCheck,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -241,6 +242,12 @@ export function OrganizationLayout() {
             <NavLink to={`${base}/funcoes`}>
               <UserCog size={18} />
               Funções
+            </NavLink>
+          )}
+          {auth.meetingsEnabled && canAny("meeting.read") && (
+            <NavLink to={`${base}/reunioes${campaignQuery}`}>
+              <CalendarCheck size={18} />
+              Reuniões
             </NavLink>
           )}
           {canOrganizationAction(permissions, "message.manage") && (

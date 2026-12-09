@@ -185,6 +185,33 @@ try {
   );
   if (process.env.SCOPED_ACCESS_ENABLED === "true" && !accessReady)
     process.exitCode = 1;
+  const meetingTables = ["eventos.reunioes", "eventos.participantes_reuniao"];
+  const meetingsReady = meetingTables.every((table) => found.has(table));
+  console.info(
+    meetingsReady
+      ? "Reuniões: duas tabelas da etapa 24 encontradas."
+      : "Reuniões pendentes: aplique database/manual/24_reunioes_presencas.sql após a etapa 23 antes de habilitar MEETINGS_ENABLED.",
+  );
+  if (meetingsReady) {
+    await Promise.all([db.eventMeeting.count(), db.meetingAttendee.count()]);
+    const [protection] = await db.$queryRaw<{ protected: boolean }[]>`
+      SELECT bool_and(c.relrowsecurity AND NOT EXISTS (
+        SELECT 1 FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+        LEFT JOIN pg_roles r ON r.oid = a.grantee
+        WHERE a.grantee = 0 OR r.rolname IN ('anon', 'authenticated')
+      )) AS protected
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao')
+    `;
+    console.info(
+      protection?.protected
+        ? "Reuniões: consultas Prisma, RLS e ausência de privilégios diretos públicos conferidas."
+        : "Reuniões: revisar RLS e privilégios de PUBLIC, anon e authenticated antes de ativar.",
+    );
+    if (!protection?.protected) process.exitCode = 1;
+  }
+  if (process.env.MEETINGS_ENABLED === "true" && !meetingsReady)
+    process.exitCode = 1;
 } catch (error) {
   const code =
     typeof error === "object" && error !== null && "errorCode" in error

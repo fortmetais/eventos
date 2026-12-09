@@ -18,6 +18,8 @@ export const scopedActions = [
   "organization.manage",
   "access.manage",
   "import.manage",
+  "meeting.read",
+  "meeting.manage",
 ] as const;
 export type ScopedAction = (typeof scopedActions)[number];
 export interface ScopedAccessOptions {
@@ -125,6 +127,8 @@ const generalActions = new Set<ScopedAction>([
   "notice.manage",
   "guardian.manage",
   "access.manage",
+  "meeting.read",
+  "meeting.manage",
 ]);
 const unique = (values: string[]) => [...new Set(values)];
 
@@ -229,6 +233,10 @@ export function canAction(
 ): boolean {
   if (auth.platformAdmin || auth.organizer) return true;
   const secretary = auth.membership?.role === "SECRETARY";
+  if (action === "meeting.read" || action === "meeting.manage")
+    return eventId
+      ? auth.grantEventIds.includes(eventId)
+      : auth.grantEventIds.length > 0;
   if (action === "health.read")
     return Boolean(eventId && auth.healthEventIds.includes(eventId));
   if (action === "event.read")
@@ -287,7 +295,13 @@ export function authorizationSummary(
 ): OrganizationAuthorizationSummary {
   // A legacy org-wide reader can also coordinate one event. That event grant
   // must not turn its write capabilities into organization-wide permissions.
-  const organizationScope = { ...auth, generalEventIds: [] };
+  const organizationScope = {
+    ...auth,
+    generalEventIds: [],
+    grantEventIds: [],
+    departmentScopes: [],
+    camperTeamScopes: [],
+  };
   const permissions =
     auth.fullRegistrationEventIds === null
       ? scopedActions.filter(

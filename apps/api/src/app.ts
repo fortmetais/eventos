@@ -75,6 +75,8 @@ import {
   type ScopedAccessOptions,
 } from "./core/access-policy.js";
 import { organizationThumbnail } from "./core/image-thumbnails.js";
+import { meetingsRoutes } from "./modules/meetings/meetings.routes.js";
+import { MeetingsService } from "./modules/meetings/meetings.service.js";
 
 export function createApp(
   dependencies: {
@@ -97,6 +99,7 @@ export function createApp(
     firstPasswordUpdater?: FirstPasswordUpdater;
     temporaryAccessAuth?: TemporaryAccessAuth;
     scopedAccessEnabled?: boolean;
+    meetingsEnabled?: boolean;
     accessAccountVerifier?: (accountId: string) => Promise<boolean>;
   } = {},
 ) {
@@ -111,6 +114,9 @@ export function createApp(
     restrictedDecisions: accessOptions.restrictedDecisions,
     verifyAccount: dependencies.accessAccountVerifier,
   });
+  const meetingsEnabled =
+    dependencies.meetingsEnabled ?? config.MEETINGS_ENABLED;
+  const meetings = new MeetingsService(db, accessOptions, meetingsEnabled);
   const eventManagementEnabled =
     dependencies.eventManagementEnabled ?? config.EVENT_MANAGEMENT_ENABLED;
   const setupsRepo = new EventSetupsRepository(db);
@@ -247,6 +253,10 @@ export function createApp(
       verifyAccount: dependencies.accessAccountVerifier,
     }),
   );
+  app.use(
+    "/api/v1",
+    meetingsRoutes(db, auth, limit, accessOptions, meetingsEnabled),
+  );
   app.get(
     "/api/v1/organizations/:organizationId/authorization-context",
     auth,
@@ -334,6 +344,8 @@ export function createApp(
         guardianAuthorizationsReady: await guardians.ready(),
         departmentsReady: await new DepartmentsRepository(db).ready(),
         scopedAccessEnabled: accessOptions.enabled,
+        meetingsEnabled,
+        meetingsReady: meetingsEnabled ? await meetings.ready() : false,
         scopedAccessReady: accessOptions.enabled
           ? await scopedAccessReady(db)
           : false,
@@ -355,6 +367,10 @@ export function createApp(
       eventsEnabled,
       eventManagementEnabled,
       scopedAccessEnabled: accessOptions.enabled,
+      meetingsEnabled,
+      meetingsReady: meetingsEnabled
+        ? await meetings.ready().catch(() => false)
+        : false,
       volunteerRegistrationsEnabled,
       camperRegistrationsEnabled,
       camperRegistrationsReady: camperRegistrationsEnabled

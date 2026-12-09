@@ -24,6 +24,8 @@ describe("configuração do login", () => {
         "eventsEnabled",
         "eventManagementEnabled",
         "scopedAccessEnabled",
+        "meetingsEnabled",
+        "meetingsReady",
         "volunteerRegistrationsEnabled",
         "volunteerRegistrationsReady",
         "camperRegistrationsEnabled",

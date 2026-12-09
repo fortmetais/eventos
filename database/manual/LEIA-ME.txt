@@ -193,6 +193,20 @@ Para recolher a liberação de campistas, usar EVENTS_ENABLED=false junto com
 CAMPER_REGISTRATIONS_ENABLED=false, reiniciar/reimplantar e manter tabelas,
 respostas, equipes, mensagens e auditoria. Não excluir a estrutura para retornar.
 
+REUNIÕES E LISTA DE PRESENÇA — ETAPA 24 (09/12/2026)
+
+Após a etapa 23, executar inteiro 24_reunioes_presencas.sql.
+Acrescenta eventos.reunioes e eventos.participantes_reuniao, com RLS,
+integridade e índices. Não altera inscrições, cargos, vagas ou respostas
+dos convites. Não envia mensagens nem habilita a funcionalidade sozinho.
+
+Publicar inicialmente com MEETINGS_ENABLED=false. Após conferir a estrutura,
+habilitar a variável, reiniciar e exigir meetingsReady:true em readiness.
+O código não aplica o SQL ao compilar ou iniciar. Em caso de erro numa
+transação manual, executar ROLLBACK antes de revisar e repetir o script.
+Para retornar, desligar a variável e usar o código anterior; manter tabelas,
+presenças e auditoria. Guia completo: docs/reunioes.md.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data

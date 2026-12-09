@@ -1,0 +1,55 @@
+ATIVAÇÃO DE REUNIÕES — SQL 24
+
+Pré-requisito: SQL 23 concluído no mesmo projeto Supabase da aplicação.
+Esta etapa acrescenta reuniões e participantes da reunião. Não altera
+cadastros, inscrições, cargos, equipes, termos ou respostas aos convites.
+
+1. No SQL Editor do Supabase ou DBeaver, conectado ao projeto correto,
+   abra database/manual/24_reunioes_presencas.sql e execute o ARQUIVO INTEIRO,
+   de BEGIN até COMMIT. Não execute apenas o trecho selecionado no editor.
+   Se houver transação anterior com erro, execute ROLLBACK primeiro.
+
+   O aviso genérico de operação destrutiva pode aparecer por DROP TRIGGER:
+   o script recria somente seus próprios gatilhos. Não contém DROP TABLE,
+   DELETE ou alteração de dados das inscrições existentes.
+
+2. Após Success, execute a consulta de conferência abaixo. Ela é somente
+   leitura e deve retornar duas linhas, ambas com rls_ativo=true e
+   sem_acesso_publico=true.
+
+SELECT n.nspname AS esquema, c.relname AS tabela,
+       c.relrowsecurity AS rls_ativo,
+       NOT EXISTS (
+         SELECT 1
+         FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
+         LEFT JOIN pg_roles r ON r.oid=a.grantee
+         WHERE a.grantee=0 OR r.rolname IN ('anon','authenticated')
+       ) AS sem_acesso_publico
+FROM pg_class c
+JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='eventos'
+  AND c.relname IN ('reunioes','participantes_reuniao')
+ORDER BY c.relname;
+
+3. Publicar o código compatível. Até a conferência do banco, manter
+   MEETINGS_ENABLED=false. Não modificar as outras variáveis de ambiente.
+
+4. Na Hostinger, definir MEETINGS_ENABLED=true e reiniciar/reimplantar.
+   Em /api/v1/readiness, conferir meetingsEnabled:true e meetingsReady:true.
+   O menu Minha organização > Reuniões aparece para os gestores autorizados.
+   Nenhum coordenador ou participante é criado automaticamente.
+
+5. Validar com uma reunião fictícia: título, data/horário de Brasília,
+   presença, observações e conclusão/reabertura. Conferir que um coordenador
+   de ramo não acessa outro departamento/equipe ou reuniões da coordenação
+   geral só por ser participante.
+
+RETORNO
+
+Desligar MEETINGS_ENABLED e restaurar o código anterior. Não excluir tabelas,
+chamadas ou auditoria. Referência anterior ao módulo:
+41336ed0f9430e3d8ec6216b93c658da6b88d63a.
+Cópia local: .local/rollback-reunioes-20261209-41336ed.zip.
+
+Os testes automatizados usam bancos descartáveis locais. Compilar ou iniciar
+a aplicação não aplica o SQL no Supabase. Guia técnico: docs/reunioes.md.

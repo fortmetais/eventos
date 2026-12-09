@@ -84,6 +84,10 @@ model Account {
   accessAuditTargets AccessAudit[] @relation("AccessAuditTarget")
   accessRevisionRecord AccessAccountRevision?
   eventAccessSettings EventAccessSettings[]
+  meetingsCreated EventMeeting[] @relation("MeetingCreator")
+  meetingsUpdated EventMeeting[] @relation("MeetingUpdater")
+  meetingAttendances MeetingAttendee[] @relation("MeetingAccount")
+  meetingMarks MeetingAttendee[] @relation("MeetingMarker")
 
   @@map("contas")
   @@schema("acesso")
@@ -122,6 +126,7 @@ model Organization {
   previousParticipants PreviousParticipant[]
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
+  meetings EventMeeting[]
 
   @@map("organizacoes")
   @@schema("organizacoes")
@@ -231,6 +236,7 @@ model Event {
   accessSettings EventAccessSettings?
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
+  meetings EventMeeting[]
 
   @@index([organizationId, status], map: "eventos_organizacao_situacao_idx")
   @@map("eventos")
@@ -327,6 +333,7 @@ model Person {
   createdAt      DateTime       @default(dbgenerated("timezone('UTC'::text, CURRENT_TIMESTAMP)")) @map("criado_em") @db.Timestamp(3)
   organization   Organization   @relation(fields: [organizationId], references: [id], map: "pessoas_organizacao_id_fk")
   registrations  Registration[]
+  meetingAttendances MeetingAttendee[]
 
   @@index([organizationId, cpf], map: "pessoas_organizacao_id_cpf_idx")
   @@index([organizationId, name], map: "pessoas_organizacao_id_nome_idx")
@@ -450,6 +457,7 @@ model Registration {
   replacementImportRows ParticipantImportRow[] @relation("ReplacementRegistration")
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
+  meetingAttendances MeetingAttendee[]
 
   @@index([campaignId, status])
   @@index([campaignId, origin], map: "inscricoes_campanha_origem_idx")
@@ -538,6 +546,7 @@ model Team {
   registrations Registration[]
   scopedGrants EventAccessGrant[]
   angelsForEvents EventAccessSettings[] @relation("AngelsDepartment")
+  meetings EventMeeting[]
 
   @@unique([eventId, name])
   @@map("equipes")
@@ -552,6 +561,7 @@ model CamperTeam {
   campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "equipes_campistas_campanha_fk")
   registrations Registration[]
   scopedGrants EventAccessGrant[]
+  meetings EventMeeting[]
 
   @@unique([campaignId, name], map: "equipes_campistas_campanha_nome_uk")
   @@unique([id, campaignId], map: "equipes_campistas_id_campanha_uk")
@@ -728,4 +738,73 @@ model AccessAudit {
   @@index([sourceRegistrationId], map: "historico_permissoes_inscricao_idx")
   @@map("historico_permissoes")
   @@schema("acesso")
+}
+
+model EventMeeting {
+  id String @id(map: "reunioes_pk") @default(uuid()) @map("reuniao_id") @db.Uuid
+  organizationId String @map("organizacao_id") @db.Uuid
+  eventId String @map("evento_id") @db.Uuid
+  groupKind String @map("tipo_grupo")
+  departmentId String? @map("departamento_id") @db.Uuid
+  camperTeamId String? @map("equipe_campista_id") @db.Uuid
+  title String @map("titulo")
+  startsAt DateTime @map("inicio_em") @db.Timestamptz(3)
+  timeZone String @default("America/Sao_Paulo") @map("fuso_horario")
+  notes String @default("") @map("observacao")
+  status String @default("OPEN") @map("situacao")
+  revision Int @default(0) @map("revisao")
+  createdBy String @map("criado_por") @db.Uuid
+  updatedBy String @map("atualizado_por") @db.Uuid
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_organizacao_fk")
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_evento_fk")
+  department Team? @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_departamento_fk")
+  camperTeam CamperTeam? @relation(fields: [camperTeamId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_equipe_campista_fk")
+  creator Account @relation("MeetingCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_criador_fk")
+  updater Account @relation("MeetingUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_atualizador_fk")
+  attendees MeetingAttendee[]
+
+  @@index([organizationId, eventId, startsAt], map: "reunioes_organizacao_evento_data_idx")
+  @@index([eventId, status, startsAt], map: "reunioes_evento_situacao_data_idx")
+  @@index([departmentId, startsAt], map: "reunioes_departamento_data_idx")
+  @@index([camperTeamId, startsAt], map: "reunioes_equipe_campista_data_idx")
+  @@index([createdBy], map: "reunioes_criador_idx")
+  @@index([updatedBy], map: "reunioes_atualizador_idx")
+  @@map("reunioes")
+  @@schema("eventos")
+}
+
+model MeetingAttendee {
+  id String @id(map: "participantes_reuniao_pk") @default(uuid()) @map("participante_reuniao_id") @db.Uuid
+  meetingId String @map("reuniao_id") @db.Uuid
+  identityKey String @map("identidade_chave")
+  personId String? @map("pessoa_id") @db.Uuid
+  registrationId String? @map("inscricao_id") @db.Uuid
+  accountId String? @map("conta_id") @db.Uuid
+  nameSnapshot String @map("nome_original")
+  protocolSnapshot String? @map("protocolo_original")
+  groupLabelSnapshot String? @map("grupo_original")
+  presence String @default("NOT_MARKED") @map("presenca")
+  notes String @default("") @map("observacao")
+  revision Int @default(0) @map("revisao")
+  markedBy String? @map("marcado_por") @db.Uuid
+  markedAt DateTime? @map("marcado_em") @db.Timestamptz(3)
+  excludedAt DateTime? @map("retirado_em") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  meeting EventMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_reuniao_fk")
+  person Person? @relation(fields: [personId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_pessoa_fk")
+  registration Registration? @relation(fields: [registrationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_inscricao_fk")
+  account Account? @relation("MeetingAccount", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_conta_fk")
+  marker Account? @relation("MeetingMarker", fields: [markedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_autor_fk")
+
+  @@unique([meetingId, identityKey], map: "participantes_reuniao_identidade_uk")
+  @@index([meetingId, excludedAt, presence], map: "participantes_reuniao_chamada_idx")
+  @@index([personId], map: "participantes_reuniao_pessoa_idx")
+  @@index([registrationId], map: "participantes_reuniao_inscricao_idx")
+  @@index([accountId], map: "participantes_reuniao_conta_idx")
+  @@index([markedBy], map: "participantes_reuniao_autor_idx")
+  @@map("participantes_reuniao")
+  @@schema("eventos")
 }

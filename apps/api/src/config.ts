@@ -20,6 +20,10 @@ const environment = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    MEETINGS_ENABLED: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     SITE_VISIT_TRACKING_ENABLED: z
       .enum(["true", "false"])
       .default("true")

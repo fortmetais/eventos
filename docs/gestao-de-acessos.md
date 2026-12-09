@@ -23,6 +23,8 @@ O administrador é identificado pela flag persistida `Account.platformAdmin`, ve
 
 ## Atalhos no evento e nas equipes
 
+O módulo opcional de [Reuniões](reunioes.md) acrescenta criação e chamada para coordenadores de ramo: cada um gerencia somente os próprios departamentos ou equipes. Coordenação Geral acessa reuniões do evento, incluindo as de seus coordenadores. Essa capacidade não libera decisões, saúde ou alteração das fichas dos participantes e depende do SQL 24 e de `MEETINGS_ENABLED=true`.
+
 O botão **Coordenação geral**, no cabeçalho da gestão de inscrições do evento, abre a consulta dos coordenadores e a busca de membros ativos da organização ou servos ativos desse evento. Administração e Organizadores podem atribuir, ativar e remover o cargo; a Coordenação Geral consulta essa lista sem gerenciar cargos equivalentes ao seu. Nenhuma dessas ações concede acesso a outros eventos ou à organização inteira.
 
 Em **Campistas → Equipes e vagas**, cada equipe apresenta **Coordenadores**. A seleção oferece somente inscrições ativas de servos do departamento explicitamente configurado como **ANJOS no mesmo evento**. A configuração de ANJOS continua reservada à Administração/Organizador; nomes parecidos de departamento não são usados como critério. Uma pessoa pode coordenar mais de uma equipe, e uma equipe pode ter mais de um coordenador.

@@ -32,6 +32,10 @@ Com `TEMPORARY_SITE=true` e `APPLICATION_TEST_ACCESS=true`, o cartaz permanece n
 
 ## Plataforma e organização
 
+### Reuniões e chamada por grupo
+
+`MEETINGS_ENABLED=true` ativa reuniões privadas por evento, departamento e equipe após o SQL 24. As capacidades `meeting.read` e `meeting.manage` respeitam os vínculos atuais e o grupo específico; Secretaria, Saúde e participantes sem cargo não ganham acesso por constarem na chamada. O módulo preserva a fotografia da lista, registra presença e observações com revisões e auditoria, e permite conclusão/reabertura. Não altera as respostas ao convite ou a situação da inscrição. Contratos, testes e implantação em [Reuniões e lista de presença](reunioes.md).
+
 ### Gestão de acessos por escopo
 
 A flag `SCOPED_ACCESS_ENABLED` habilita árvore e cargos de coordenação por evento/departamento/equipe, mantendo os perfis legados. Requer o SQL manual 23 antes da ativação. A autorização é revalidada pelo servidor, incluindo filtros anteriores à paginação e revisão transacional nas escritas. Consulte [Gestão de acessos](gestao-de-acessos.md) para contratos, matriz, migração e retorno. A interface recebe capacidades em `/me/access` e no contexto privado da organização; cargos reservados sem conta não concedem permissão.
