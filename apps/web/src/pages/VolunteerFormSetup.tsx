@@ -16,6 +16,7 @@ import { FormLayoutEditor } from "../components/FormLayoutEditor";
 import { FormLayoutPreview } from "../components/RegistrationFields";
 import { editableLayout } from "@fac/form-layout";
 import { RegistrationBanner } from "../components/RegistrationBanner";
+import { canOrganizationAction } from "../lib/organization-permissions";
 import {
   FormBannerEditor,
   formBannerBody,
@@ -41,10 +42,16 @@ export function CamperFormSetup() {
 }
 function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
   const { eventId } = useParams();
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
   const path = `/organizations/${organizationId}/events/${eventId}/${kind === "CAMPER" ? "camper" : "volunteer"}-form`;
-  const state = useRemote<Setup>(membership.role === "ORGANIZER" ? path : null);
-  if (membership.role !== "ORGANIZER")
+  const canPrepare = canOrganizationAction(
+    organizationContext,
+    "form.manage",
+    eventId,
+  );
+  const state = useRemote<Setup>(canPrepare ? path : null);
+  if (!canPrepare)
     return (
       <Notice>Somente organizadores podem preparar e publicar a ficha.</Notice>
     );

@@ -5,6 +5,12 @@ import {
   type CampaignKind,
 } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import {
+  assertEventAccess,
+  registrationSql,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
+import { campaignInRegistrationScope } from "./scoped-registration-access.js";
 
 const statuses: RegistrationStatus[] = [
   "RECEIVED",
@@ -67,7 +73,9 @@ export class EventRegistrationSummaryService {
   async read(
     organizationId: string,
     eventId: string,
+    authorization?: OrganizationAuthorization,
   ): Promise<EventRegistrationSummary> {
+    if (authorization) assertEventAccess(authorization, eventId);
     // Every metric is derived from the same snapshot; no participant records or links are loaded.
     return this.db.$transaction(
       async (tx) => {
@@ -87,6 +95,14 @@ export class EventRegistrationSummaryService {
           },
         });
         assert(event, 404, "Evento não encontrado.");
+        const limited =
+          authorization &&
+          authorization.fullRegistrationEventIds !== null &&
+          !authorization.fullRegistrationEventIds.includes(eventId);
+        if (limited)
+          event.campaigns = event.campaigns.filter((campaign) =>
+            campaignInRegistrationScope(authorization, eventId, campaign.kind),
+          );
         const [stage] = await tx.$queryRaw<
           {
             registrations: boolean;
@@ -144,6 +160,7 @@ export class EventRegistrationSummaryService {
               : Prisma.empty
           }
           WHERE e.organizacao_id=${organizationId}::uuid AND e.evento_id=${eventId}::uuid
+            ${authorization ? Prisma.sql`AND (${registrationSql(authorization, "r", "c")})` : Prisma.empty}
             AND r.campanha_id=ANY(${campaigns.map((campaign) => campaign.id)}::uuid[])
           GROUP BY r.campanha_id, r.situacao`);
           for (const row of rows) {
@@ -172,6 +189,7 @@ export class EventRegistrationSummaryService {
                 AND r.campanha_id=c.campanha_id
                 AND r.situacao::text IN ('APROVADA','CONFIRMADA')
               WHERE e.organizacao_id=${organizationId}::uuid AND e.evento_id=${eventId}::uuid
+                ${limited ? Prisma.sql`AND t.equipe_id=ANY(${authorization.departmentIds}::uuid[])` : Prisma.empty}
                 AND c.campanha_id=ANY(${campaignIds}::uuid[])
               GROUP BY t.equipe_id, t.nome, t.vagas, c.campanha_id`);
           if (campaigns.some((campaign) => campaign.kind === "CAMPER"))
@@ -186,6 +204,7 @@ export class EventRegistrationSummaryService {
                 AND r.campanha_id=c.campanha_id
                 AND r.situacao::text IN ('APROVADA','CONFIRMADA')
               WHERE e.organizacao_id=${organizationId}::uuid AND e.evento_id=${eventId}::uuid
+                ${limited ? Prisma.sql`AND t.equipe_campista_id=ANY(${authorization.camperTeamIds}::uuid[])` : Prisma.empty}
                 AND c.campanha_id=ANY(${campaignIds}::uuid[])
               GROUP BY t.equipe_campista_id, t.nome, t.vagas, c.campanha_id`);
           const rows = await tx.$queryRaw<

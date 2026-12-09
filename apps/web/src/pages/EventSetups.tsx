@@ -9,6 +9,7 @@ import { api, apiFieldErrorMessage } from "../lib/api";
 import { EventPresentationEditor } from "../components/EventPresentationEditor";
 import { normalizeEventSlug, publicEventPath } from "../lib/event-presentation";
 import { date, dateTime, type EventEdition } from "../lib/types";
+import { canOrganizationAction } from "../lib/organization-permissions";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import {
   DepartmentsEditor,
@@ -50,7 +51,8 @@ function localTime(value: string) {
 
 export function EventSetups() {
   const auth = useAuth();
-  const { organizationId, organization, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId, organization } = organizationContext;
   const state = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/event-setups`,
   );
@@ -74,14 +76,26 @@ export function EventSetups() {
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [editorVersion, setEditorVersion] = useState(0);
-  const editable = membership.role === "ORGANIZER";
+  const editable = canOrganizationAction(
+    organizationContext,
+    "event.configure",
+  );
   const initialDraft = useRef<string | null>(null);
-  const currentDraft = JSON.stringify({ values, range, periods, departments, removeMobileArtwork });
+  const currentDraft = JSON.stringify({
+    values,
+    range,
+    periods,
+    departments,
+    removeMobileArtwork,
+  });
   useEffect(() => {
     initialDraft.current = editor ? currentDraft : null;
   }, [editor, editorVersion]);
   const { run: discardDraft } = useUnsavedChanges(
-    editor && initialDraft.current !== null && (initialDraft.current !== currentDraft || Boolean(artwork || mobileArtwork)),
+    editor &&
+      initialDraft.current !== null &&
+      (initialDraft.current !== currentDraft ||
+        Boolean(artwork || mobileArtwork)),
     { busy },
   );
   function begin(event?: EventEdition) {
@@ -440,12 +454,14 @@ export function EventSetups() {
               <button
                 type="button"
                 className="button outline"
-                onClick={() => void discardDraft(() => {
-                  setEditor(false);
-                  setArtwork(null);
-                  setMobileArtwork(null);
-                  setError("");
-                })}
+                onClick={() =>
+                  void discardDraft(() => {
+                    setEditor(false);
+                    setArtwork(null);
+                    setMobileArtwork(null);
+                    setError("");
+                  })
+                }
               >
                 Cancelar edição
               </button>

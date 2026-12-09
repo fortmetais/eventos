@@ -7,6 +7,10 @@ import type { PrivateStorage } from "../../core/supabase.js";
 import { hashToken } from "../../core/security.js";
 import { MediaRepository } from "./media.repository.js";
 import { tryCleanupProfilePhoto } from "./profile-photo-cleanup.js";
+import {
+  registrationWhere,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import { fieldVisible } from "@fac/form-layout";
 import type { FormConfig } from "../events/events.validation.js";
 const cropSchema = z
@@ -213,10 +217,12 @@ export class MediaService {
   async registrationPhoto(
     registrationId: string,
     scope: { organizationId: string } | { accountId: string },
+    authorization?: OrganizationAuthorization,
   ) {
     const registration = await this.repo.db.registration.findFirst({
       where: {
         id: registrationId,
+        ...(authorization ? { AND: registrationWhere(authorization) } : {}),
         ...("organizationId" in scope
           ? { campaign: { event: { organizationId: scope.organizationId } } }
           : { accountId: scope.accountId }),

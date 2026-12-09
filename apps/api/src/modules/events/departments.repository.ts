@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import type { OrganizationAuthorization } from "../../core/access-policy.js";
 
 // Select explícito mantém a leitura compatível até o SQL 08 ser aplicado.
 export const basicTeam = { id: true, eventId: true, name: true } as const;
@@ -28,11 +29,26 @@ export class DepartmentsRepository {
       "DEPARTMENT_SETUP_REQUIRED",
     );
   }
-  async list(organizationId: string, eventIds: string[]) {
+  async list(
+    organizationId: string,
+    eventIds: string[],
+    authorization?: OrganizationAuthorization,
+  ) {
     if (!eventIds.length) return [];
     const configured = await this.ready();
     const teams = await this.db.team.findMany({
-      where: { eventId: { in: eventIds }, event: { organizationId } },
+      where: {
+        eventId: { in: eventIds },
+        event: { organizationId },
+        ...(authorization && authorization.fullRegistrationEventIds !== null
+          ? {
+              OR: [
+                { eventId: { in: authorization.fullRegistrationEventIds } },
+                { id: { in: authorization.departmentIds } },
+              ],
+            }
+          : {}),
+      },
       select: {
         ...basicTeam,
         ...(configured ? { capacity: true } : {}),

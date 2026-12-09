@@ -4,11 +4,13 @@ import { organizationAccess, platformAdmin } from "../../core/auth.js";
 import type { OrganizationsController } from "./organizations.controller.js";
 import multer from "multer";
 import { AppError } from "../../core/errors.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 export function organizationsRoutes(
   controller: OrganizationsController,
   db: PrismaClient,
   auth: RequestHandler,
   limit: RequestHandler,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const router = Router();
   router.get("/public/parishes", limit, controller.publicParishes);
@@ -50,7 +52,13 @@ export function organizationsRoutes(
     upload,
     controller.updateOrganization,
   );
-  const members = organizationAccess(db, ["ORGANIZER"], true);
+  const members = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "organization.manage",
+    accessOptions,
+  );
   router.put(
     "/organizations/:organizationId",
     auth,

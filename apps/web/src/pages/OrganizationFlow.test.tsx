@@ -258,7 +258,7 @@ describe("Entrada de organizadores", () => {
       .setup()
       .click(screen.getByRole("link", { name: "Continuar depois" }));
     expect(
-      await screen.findByRole("heading", { name: "Bem-vindo ao Encontro." }),
+      await screen.findByRole("heading", { name: "Bem-vindo ao FAC." }),
     ).toBeInTheDocument();
     expect(pendingInvitation()).toBeNull();
     expect(sessionStorage.getItem("encontro.pendingInvitation")).toBeNull();

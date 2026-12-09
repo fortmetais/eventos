@@ -1,6 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import type { OrganizationAuthorization } from "../../core/access-policy.js";
+import {
+  requireRegistrationAction,
+  scopedRegistrationMutation,
+} from "./scoped-registration-access.js";
 import { hashToken } from "../../core/security.js";
 import type { DecisionEmailSender } from "../../core/decision-mail.js";
 import {
@@ -257,7 +262,17 @@ export class DecisionNoticesService {
       })
     );
   }
-  async state(organizationId: string, registrationId: string) {
+  async state(
+    organizationId: string,
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    await requireRegistrationAction(
+      this.db,
+      authorization,
+      registrationId,
+      "notice.manage",
+    );
     if (!(await this.ready())) return { ready: false, notice: null };
     const notice = await this.latest(organizationId, registrationId);
     if (!notice) return { ready: true, notice: null };
@@ -388,46 +403,72 @@ export class DecisionNoticesService {
     }
     return result;
   }
-  async deliver(noticeId: string, retry = false) {
+  async deliver(
+    noticeId: string,
+    retry = false,
+    authorization?: OrganizationAuthorization,
+  ) {
     let notice = await this.db.decisionNotice.findUnique({
       where: { id: noticeId },
       include: noticeInclude,
     });
     if (!notice || !this.active(notice) || notice.expiresAt <= new Date())
       return;
+    const tokenHash = notice.tokenHash;
     let message = await this.messages(notice);
     if (!message.email) {
-      await this.db.decisionNotice.updateMany({
-        where: { id: notice.id, emailStatus: { not: "ENVIADA" } },
-        data: { emailStatus: "SEM_EMAIL" },
-      });
+      await scopedRegistrationMutation(
+        this.db,
+        authorization,
+        notice.registrationId,
+        "notice.manage",
+        (tx) =>
+          tx.decisionNotice.updateMany({
+            where: { id: noticeId, emailStatus: { not: "ENVIADA" } },
+            data: { emailStatus: "SEM_EMAIL" },
+          }),
+      );
       return;
     }
     if (retry)
-      await this.db.decisionNotice.updateMany({
-        where: {
-          id: noticeId,
-          emailStatus: "EM_ENVIO",
-          emailStartedAt: { lt: new Date(Date.now() - 120000) },
-        },
-        data: { emailStatus: "INCERTO" },
-      });
+      await scopedRegistrationMutation(
+        this.db,
+        authorization,
+        notice.registrationId,
+        "notice.manage",
+        (tx) =>
+          tx.decisionNotice.updateMany({
+            where: {
+              id: noticeId,
+              emailStatus: "EM_ENVIO",
+              emailStartedAt: { lt: new Date(Date.now() - 120000) },
+            },
+            data: { emailStatus: "INCERTO" },
+          }),
+      );
     const startedAt = new Date();
-    const claim = await this.db.decisionNotice.updateMany({
-      where: {
-        id: noticeId,
-        revokedAt: null,
-        tokenHash: notice.tokenHash,
-        emailStatus: {
-          in: ["PENDENTE", "FALHA", "SEM_CONFIGURACAO", "INCERTO"],
-        },
-      },
-      data: {
-        emailStatus: "EM_ENVIO",
-        emailStartedAt: startedAt,
-        emailAttempts: { increment: 1 },
-      },
-    });
+    const claim = await scopedRegistrationMutation(
+      this.db,
+      authorization,
+      notice.registrationId,
+      "notice.manage",
+      (tx) =>
+        tx.decisionNotice.updateMany({
+          where: {
+            id: noticeId,
+            revokedAt: null,
+            tokenHash,
+            emailStatus: {
+              in: ["PENDENTE", "FALHA", "SEM_CONFIGURACAO", "INCERTO"],
+            },
+          },
+          data: {
+            emailStatus: "EM_ENVIO",
+            emailStartedAt: startedAt,
+            emailAttempts: { increment: 1 },
+          },
+        }),
+    );
     if (!claim.count) return;
     // Confere novamente depois de obter a exclusividade do envio.
     notice = await this.db.decisionNotice.findUniqueOrThrow({
@@ -472,7 +513,17 @@ export class DecisionNoticesService {
       },
     });
   }
-  async sendEmail(organizationId: string, registrationId: string) {
+  async sendEmail(
+    organizationId: string,
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    await requireRegistrationAction(
+      this.db,
+      authorization,
+      registrationId,
+      "notice.manage",
+    );
     assert(
       await this.ready(),
       503,
@@ -489,13 +540,14 @@ export class DecisionNoticesService {
       409,
       "Renove o link expirado antes de enviar.",
     );
-    await this.deliver(notice.id, true);
-    return this.state(organizationId, registrationId);
+    await this.deliver(notice.id, true, authorization);
+    return this.state(organizationId, registrationId, authorization);
   }
   async whatsappSent(
     organizationId: string,
     registrationId: string,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     assert(
       await this.ready(),
@@ -509,6 +561,13 @@ export class DecisionNoticesService {
       "Não há aviso válido para registrar.",
     );
     await this.db.$transaction(async (tx) => {
+      await requireRegistrationAction(
+        tx,
+        authorization,
+        registrationId,
+        "notice.manage",
+        true,
+      );
       const updated = await tx.decisionNotice.updateMany({
         where: { id: notice.id, revokedAt: null, whatsappSentAt: null },
         data: { whatsappSentAt: new Date() },
@@ -523,9 +582,20 @@ export class DecisionNoticesService {
           },
         });
     });
-    return this.state(organizationId, registrationId);
+    return this.state(organizationId, registrationId, authorization);
   }
-  async renew(organizationId: string, registrationId: string, actorId: string) {
+  async renew(
+    organizationId: string,
+    registrationId: string,
+    actorId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    await requireRegistrationAction(
+      this.db,
+      authorization,
+      registrationId,
+      "notice.manage",
+    );
     assert(
       await this.ready(),
       503,
@@ -542,6 +612,13 @@ export class DecisionNoticesService {
       notice.kind,
     );
     await this.db.$transaction(async (tx) => {
+      await requireRegistrationAction(
+        tx,
+        authorization,
+        registrationId,
+        "notice.manage",
+        true,
+      );
       await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id=${registrationId}::uuid FOR UPDATE`;
       await tx.$queryRaw`SELECT aviso_id FROM inscricoes.avisos_decisao WHERE aviso_id=${notice.id}::uuid FOR UPDATE`;
       const current = await tx.decisionNotice.findUniqueOrThrow({
@@ -574,7 +651,7 @@ export class DecisionNoticesService {
         },
       });
     });
-    return this.state(organizationId, registrationId);
+    return this.state(organizationId, registrationId, authorization);
   }
   private async authorized(
     noticeId: string,

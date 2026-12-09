@@ -32,6 +32,10 @@ Com `TEMPORARY_SITE=true` e `APPLICATION_TEST_ACCESS=true`, o cartaz permanece n
 
 ## Plataforma e organização
 
+### Gestão de acessos por escopo
+
+A flag `SCOPED_ACCESS_ENABLED` habilita árvore e cargos de coordenação por evento/departamento/equipe, mantendo os perfis legados. Requer o SQL manual 23 antes da ativação. A autorização é revalidada pelo servidor, incluindo filtros anteriores à paginação e revisão transacional nas escritas. Consulte [Gestão de acessos](gestao-de-acessos.md) para contratos, matriz, migração e retorno. A interface recebe capacidades em `/me/access` e no contexto privado da organização; cargos reservados sem conta não concedem permissão.
+
 ### Gestão de inscrições por evento
 
 `GET /organizations/:organizationId/registrations` mantém os filtros existentes e aceita `q` (até 120 caracteres, trecho do nome sem distinção de maiúsculas/acentos), `sort` (`NAME_ASC`, `NAME_DESC`, `RECEIVED_ASC`, `ACCEPTED_FIRST`) e `includeClosed` (`true`/`false`). Pesquisa, ordenação e contagem são aplicadas antes da paginação. Sem os parâmetros novos, a ordenação e a inclusão de encerradas do contrato anterior são preservadas. `RECEIVED_ASC` usa o envio original válido em `importData.source.submittedAt` nas importadas, com fallback para criação na aplicação; não ordena pelo protocolo alfanumérico.

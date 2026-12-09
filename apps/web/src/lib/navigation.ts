@@ -17,9 +17,13 @@ export function localDestination(value: string | null): string | null {
 }
 
 export function organizationDestination(access: Access): string {
-  return access.organizations.length === 1
-    ? `/organizacao/${access.organizations[0].organizationId}`
-    : "/organizacao";
+  const ids = [
+    ...new Set([
+      ...access.organizations.map((value) => value.organizationId),
+      ...(access.scopeOrganizations ?? []).map((value) => value.organizationId),
+    ]),
+  ];
+  return ids.length === 1 ? `/organizacao/${ids[0]}` : "/organizacao";
 }
 
 export function loginDestination(
@@ -38,7 +42,11 @@ export function loginDestination(
       ? "/admin"
       : access.organizations.length
         ? organizationDestination(access)
-        : "/meu-perfil")
+        : access.accessManagement?.canManage && access.scopedAccessEnabled
+          ? "/acessos"
+          : access.scopeOrganizations?.length
+            ? organizationDestination(access)
+            : "/meu-perfil")
   );
 }
 

@@ -1,0 +1,96 @@
+# Gestão de acessos
+
+## Escopos e identidade
+
+A página `/acessos` (também `/admin/acessos` e `/organizacao/:organizationId/acessos`) mostra os vínculos reais da plataforma em árvore. Organização, evento, departamento e equipe são limites de autorização, não cargos globais da conta. A marca textual das telas passa a ser **FAC**; chaves de armazenamento, domínios e identificadores técnicos existentes foram preservados.
+
+| Vínculo                     | Consulta e operação                                                                                          | Gestão de permissões                                  |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Administrador               | Toda a plataforma, inclusive saúde                                                                           | Administração global, organizações e coordenação      |
+| Organizador                 | Suas organizações, inclusive saúde                                                                           | Membros da organização e coordenação dos seus eventos |
+| Coordenação geral           | Inscrições, correções cadastrais, decisões, alocações, avisos, autorizações e equipes dos eventos atribuídos | Coordenação de departamento/equipe desses eventos     |
+| Coordenação de departamento | Leitura das fichas administrativas dos servos dos departamentos atribuídos e dos próprios dados              | Sem gestão                                            |
+| Coordenação de equipe       | Leitura das fichas administrativas dos campistas das equipes atribuídas e dos próprios dados                 | Sem gestão                                            |
+| Servo/campista sem cargo    | Somente dados da própria conta/inscrição                                                                     | Sem gestão                                            |
+
+A coordenação geral não altera períodos, configuração da organização, fichas, modelos de mensagem, capacidade geral das campanhas, importações ou vínculos de conta. Pode gerir a capacidade de cada departamento/equipe. Coordenação de ramo não acessa saúde, links pessoais, originais de importação ou evidências privadas de auditoria por causa desse cargo.
+
+Os perfis legados Secretaria e Saúde continuam válidos. Uma autorização de saúde previamente concedida continua restrita aos eventos indicados. As permissões de vínculos simultâneos se somam; revogar um cargo não apaga outro vínculo independente. No modo de preparação, as restrições preexistentes da Secretaria sobre decisões são mantidas.
+
+O administrador é identificado pela flag persistida `Account.platformAdmin`, verificada pelo servidor. Não há promoção por comparação de e-mail. A conta informada, `douglas@fortmetais.com.br`, deve ser conferida antes de qualquer mudança administrativa. Nenhuma conta recebe cargo automaticamente pela atualização.
+
+## ANJOS, reservas e ativação
+
+Administração/Organizador seleciona explicitamente qual departamento do evento representa ANJOS. Não há inferência por parte do nome: ANJOS GUARDIÕES continua separado. Coordenar ANJOS não concede acesso aos campistas.
+
+Um coordenador de equipe de campistas precisa ter inscrição ativa de **servo do mesmo evento**, indicada/alocada no departamento ANJOS selecionado. A coordenação da equipe é um segundo vínculo explícito na mesma conta. A inscrição pode estar recebida, em análise, em espera, aceita ou confirmada; conceder um cargo não altera aprovação, vaga, presença ou respostas.
+
+Sem conta vinculada, é possível reservar o cargo em `PENDING_ACCOUNT`. Essa reserva não concede permissão. O vínculo da inscrição com a conta usa o processo existente de comprovação da organização. Depois disso, a ativação é explícita e exige conta existente com e-mail confirmado no Supabase. Não há criação de conta, convite ou mensagem automática.
+
+Mudanças incompatíveis na conta ou no evento da inscrição suspendem o cargo. Para coordenação de departamento/equipe, recusa, cancelamento ou mudança incompatível de departamento também suspendem o acesso. A coordenação geral é um vínculo com o evento e não depende da aprovação ou do departamento da candidatura de origem. Trocar o departamento configurado como ANJOS suspende as coordenações de equipe afetadas. Desativar o vínculo organizacional suspende os cargos dessa conta na organização. Voltar ao valor antigo não reativa o cargo automaticamente.
+
+## Persistência e API
+
+São quatro tabelas novas, com RLS habilitada e acesso direto revogado de `PUBLIC`, `anon` e `authenticated`:
+
+- `organizacoes.concessoes_evento`: sujeito, escopo, cargo, origem, situação e revisão.
+- `organizacoes.configuracoes_acesso_evento`: departamento ANJOS por evento.
+- `acesso.revisoes_permissoes_conta`: controle de concorrência da administração global.
+- `acesso.historico_permissoes`: autor/data/origem e valores anteriores/novos.
+
+Os modelos-base não recebem novos campos escalares. O código anterior continua compatível com o banco ampliado; a funcionalidade nova fica desligada por padrão. Requisições com `SCOPED_ACCESS_ENABLED=true` falham de forma fechada se faltar a estrutura.
+
+Endpoints autenticados sob `/api/v1`:
+
+| Método e caminho                                                    | Uso                                                                |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `GET /access-management`                                            | Árvore paginada, filtrada pelo escopo antes da paginação           |
+| `GET /access-management/subjects/:kind/:subjectId`                  | Vínculos, permissões e histórico; `kind=ACCOUNT` ou `REGISTRATION` |
+| `GET /organizations/:organizationId/authorization-context`          | Capacidades efetivas do usuário no contexto                        |
+| `POST /organizations/:organizationId/events/:eventId/access-grants` | Criar vínculo ativo ou reserva                                     |
+| `PATCH .../access-grants/:grantId`                                  | Alterar cargo/escopo com `revision`                                |
+| `POST .../access-grants/:grantId/activate`                          | Ativar explicitamente com `revision`                               |
+| `POST .../access-grants/:grantId/suspend`                           | Suspender com `revision`                                           |
+| `DELETE .../access-grants/:grantId`                                 | Revogar com `revision`; mantém histórico                           |
+| `PUT .../access-settings`                                           | Configurar ANJOS com `{angelsDepartmentId, revision}`              |
+| `PATCH /admin/accounts/:accountId/platform-access`                  | Administração global, revisão e confirmação explícita              |
+
+A listagem aceita `organizationId`, `eventId`, `q`, `page` e `pageSize` (máximo 100). Não retorna saúde, tokens ou links pessoais. As escritas revalidam a autoridade dentro da transação, após bloquear a organização; alteração concorrente da revisão retorna 409. O último administrador e o último organizador ativo são protegidos.
+
+As telas usam capacidades enviadas pelo servidor, sem simular um vínculo de Organizador para coordenadores. Todas as operações de recursos continuam autorizadas no servidor; modificar uma URL não amplia o escopo. Revogação tem efeito nas próximas requisições. Uma URL de foto já emitida pode permanecer válida pelo prazo curto existente, de até 120 segundos.
+
+## Implantação e retorno
+
+1. Guardar o commit/tag anterior, as flags atuais e contagens de contas, membros, inscrições e equipes. Não registrar credenciais na documentação.
+2. Em base Supabase instalada manualmente, executar **somente** `database/manual/23_gestao_acessos_hierarquicos.sql`, após a etapa 22. Não executar migrations antigas nessa base. Em instalação nova, usar a migration `202612080001_scoped_access` pelo processo Prisma existente.
+3. Confirmar as quatro tabelas, índices, gatilhos, RLS e ausência de concessões automáticas. `npm run db:check` é somente leitura e indica a estrutura pendente.
+4. Publicar o código com `SCOPED_ACCESS_ENABLED=false`. Conferir `/api/v1/health`, `/api/v1/readiness`, login e operações legadas, preservando as outras flags e a página inicial.
+5. Habilitar `SCOPED_ACCESS_ENABLED=true` e reiniciar. Exigir `scopedAccessReady:true` no readiness. Conferir acesso de Administração/Organizador e depois atribuir cargos somente por ação explícita na interface.
+6. Validar uma conta de teste em cada escopo, as negativas entre eventos e a revogação. O roteiro abaixo deve ser registrado antes de encerrar a implantação.
+
+Para retornar: desligar a flag, voltar ao commit anterior e verificar os perfis legados. **Manter as quatro tabelas e o histórico**; não executar exclusão ou reversão de dados. Cargos novos ficam sem efeito até retomar uma versão compatível e habilitar a flag. A migração não modifica campanhas, alocações, aceites, respostas ou contas existentes.
+
+Referência anterior desta implementação: `01133232b295095142ff45b35b4405c6b35cf3f0`. Cópia local do código anterior: `.local/gestao-acessos-before-0113323.zip`. A definição de uma tag de publicação pertence à implantação, depois de conferir o commit efetivamente publicado.
+
+## Roteiro de validação
+
+- Administração: árvore global, concessão/revogação explícita e proteção do último administrador.
+- Organizador: somente suas organizações; alteração de par e proteção do último organizador.
+- Coordenação geral: evento atribuído, operação e capacidade individual; nega outro evento, importação, fichas, períodos, modelos e promoção de coordenador geral.
+- Departamento: paginação, pesquisa, contagem, ficha e foto restritas ao ramo; nega alteração, saúde e links pessoais.
+- ANJOS/equipe: uma identidade com duas relações; somente campistas das equipes atribuídas e a própria inscrição; coordenador de ANJOS não herda todas as equipes.
+- Reserva: não concede acesso, não cria conta nem envia mensagem; ativação exige vínculo comprovado e conta verificada.
+- Mudança de origem/ANJOS, desativação, revogação, requisição repetida e revisão concorrente; histórico transacional sem tokens ou respostas de saúde.
+- Perfis legados, saúde independente, múltiplos vínculos, isolamento por URL/IDs, flag desligada e estrutura indisponível.
+- Computador/celular: recolher árvore, pesquisar, selecionar pessoa, voltar sem perder contexto, foco, Escape, fechamento de edição pendente e ausência de rolagem horizontal. Preservar a lista/grid de inscrições e o WhatsApp.
+
+Automação: `npm run test:database`, `npm run typecheck`, `npm run build`, `node scripts/check-hostinger-startup.mjs` e `node scripts/browser-access-management-check.mjs` com Vite local e APIs fictícias. A suíte do banco cria um PostgreSQL isolado, valida instalação e reaplicação do SQL e executa testes de API/interface. As capturas ficam em `.local/screenshots/access-*`. Aparelhos físicos continuam exigindo homologação própria.
+
+### Execução local em 08/12/2026
+
+- PostgreSQL descartável: instalação Prisma, instalação gradual/manual e reaplicação do SQL 23 aprovadas; nenhuma base existente foi utilizada.
+- API: 50 arquivos, **667 testes aprovados**, incluindo permissões combinadas Secretaria/Coordenação, recursos por ramo, reservas, ativação, gatilhos, concorrência e perfis legados.
+- Interface: 61 arquivos, **580 testes aprovados**, preservando os percursos de inscrições.
+- Navegador: **6 percursos aprovados** (Administração, Organizador e Coordenação Geral, cada um em 1440 e 390 pixels), com APIs e pessoas fictícias. Incluem recolhimento, vínculos simultâneos, reserva, revogação, conflito ANJOS, pesquisa, foco, Escape e ausência de rolagem horizontal.
+- Verificação de tipos, compilação, segurança das versões instaladas e inicialização pelo carregador da Hostinger aprovadas. A compilação mantém um aviso de tamanho do pacote principal, sem impedir o build.
+- Safari/iPhone e Android físicos não foram utilizados nesta rodada. Não houve concessão de acessos, execução do SQL em produção ou publicação nesta validação local.

@@ -10,7 +10,9 @@ const input = (req: Request) =>
 export class EventSetupsController {
   constructor(private service: EventSetupsService) {}
   list = async (req: Request, res: Response) => {
-    res.json(await this.service.list(param(req, "organizationId")));
+    res.json(
+      await this.service.list(param(req, "organizationId"), req.authorization),
+    );
   };
   create = async (req: Request, res: Response) => {
     res
@@ -23,6 +25,7 @@ export class EventSetupsController {
           eventArtworkFile(req, "artwork"),
           undefined,
           eventArtworkFile(req, "mobileArtwork"),
+          req.authorization,
         ),
       );
   };
@@ -35,6 +38,7 @@ export class EventSetupsController {
         eventArtworkFile(req, "artwork"),
         param(req, "eventId"),
         eventArtworkFile(req, "mobileArtwork"),
+        req.authorization,
       ),
     );
   };
@@ -47,6 +51,7 @@ export class EventSetupsController {
         input(req),
         eventArtworkFile(req, "artwork"),
         eventArtworkFile(req, "mobileArtwork"),
+        req.authorization,
       ),
     );
   };

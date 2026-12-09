@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { account, organizationAccess } from "../../core/auth.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { param } from "../../core/security.js";
 import type { RegistrationsController } from "./registrations.controller.js";
 import { RegistrationCorrectionsService } from "./registration-corrections.service.js";
@@ -12,20 +13,57 @@ export function registrationsRoutes(
   limit: RequestHandler,
   restrictedDecisionPermissions = false,
   volunteersOnly = restrictedDecisionPermissions,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const r = Router();
   r.post("/public/campaigns/:campaignId/drafts", limit, c.create);
   r.get("/public/drafts/:draftId", c.draft);
   r.put("/public/drafts/:draftId", limit, c.save);
   r.post("/public/drafts/:draftId/submit", limit, c.submit);
-  const read = organizationAccess(db, ["ORGANIZER", "SECRETARY"]);
+  const read = organizationAccess(
+    db,
+    ["ORGANIZER", "SECRETARY"],
+    false,
+    "registration.read",
+    accessOptions,
+  );
   const write = organizationAccess(
     db,
     restrictedDecisionPermissions ? ["ORGANIZER"] : ["ORGANIZER", "SECRETARY"],
+    false,
+    "registration.decide",
+    accessOptions,
   );
-  const organizer = organizationAccess(db, ["ORGANIZER"]);
+  const correct = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "registration.correct",
+    accessOptions,
+  );
+  const teams = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "team.manage",
+    accessOptions,
+  );
+  const assign = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "registration.assign",
+    accessOptions,
+  );
+  const organizer = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "organization.manage",
+    accessOptions,
+  );
   const corrections = new RegistrationCorrectionsService(db, volunteersOnly);
-  r.use(campaignTeamsRoutes(db, auth, limit, volunteersOnly));
+  r.use(campaignTeamsRoutes(db, auth, limit, volunteersOnly, accessOptions));
   r.get(
     "/organizations/:organizationId/events/:eventId/registration-summary",
     auth,
@@ -35,7 +73,7 @@ export function registrationsRoutes(
   r.patch(
     "/organizations/:organizationId/registrations/:registrationId/corrections",
     auth,
-    organizer,
+    correct,
     limit,
     async (req, res) =>
       res.json(
@@ -44,6 +82,8 @@ export function registrationsRoutes(
           param(req, "registrationId"),
           account(req).id,
           req.body,
+          false,
+          req.authorization,
         ),
       ),
   );
@@ -63,26 +103,26 @@ export function registrationsRoutes(
   r.post(
     "/organizations/:organizationId/events/:eventId/teams",
     auth,
-    organizer,
+    teams,
     c.team,
   );
   r.put(
     "/organizations/:organizationId/events/:eventId/teams/:teamId",
     auth,
-    organizer,
+    teams,
     c.departmentCapacity,
   );
   r.delete(
     "/organizations/:organizationId/events/:eventId/teams/:teamId",
     auth,
-    organizer,
+    teams,
     limit,
     c.deleteDepartment,
   );
   r.put(
     "/organizations/:organizationId/registrations/:registrationId/team",
     auth,
-    organizer,
+    assign,
     c.assign,
   );
   r.post(
@@ -94,13 +134,25 @@ export function registrationsRoutes(
   r.get(
     "/organizations/:organizationId/events/:eventId/health",
     auth,
-    organizationAccess(db, ["HEALTH", "ORGANIZER", "SECRETARY"]),
+    organizationAccess(
+      db,
+      ["HEALTH", "ORGANIZER", "SECRETARY"],
+      false,
+      "health.read",
+      accessOptions,
+    ),
     c.healthList,
   );
   r.get(
     "/organizations/:organizationId/registrations/:registrationId/health",
     auth,
-    organizationAccess(db, ["HEALTH", "ORGANIZER", "SECRETARY"]),
+    organizationAccess(
+      db,
+      ["HEALTH", "ORGANIZER", "SECRETARY"],
+      false,
+      "health.read",
+      accessOptions,
+    ),
     c.health,
   );
   return r;

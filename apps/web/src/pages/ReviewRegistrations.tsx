@@ -45,6 +45,7 @@ import { date, dateTime, statusLabels } from "../lib/types";
 import { registrationPendingInformation } from "../lib/registration-pending";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import "../components/RegistrationCards.css";
+import { canOrganizationAction } from "../lib/organization-permissions";
 
 const statusOptions: Record<RegistrationStatus, RegistrationStatus[]> = {
   RECEIVED: ["REVIEW", "APPROVED", "REJECTED", "CANCELLED"],
@@ -110,7 +111,8 @@ const defaultReasons: Record<RegistrationStatus, string> = {
 
 export function ReviewRegistrations() {
   const auth = useAuth();
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
   const [search, setSearch] = useSearchParams();
   const selectedQuery = search.get("inscricao");
   const [selected, setSelected] = useState(selectedQuery);
@@ -225,8 +227,21 @@ export function ReviewRegistrations() {
   const context = `${organizationId}:${eventId}:${campaignId}`;
   const currentContext = useRef(context);
   currentContext.current = context;
-  const editable = membership.role === "ORGANIZER";
-  const canDecide = auth.eventsEnabled || editable;
+  const editable = canOrganizationAction(
+    organizationContext,
+    "team.manage",
+    eventId,
+  );
+  const canPrepareCampaign = canOrganizationAction(
+    organizationContext,
+    "event.configure",
+  );
+  const canDecide = canOrganizationAction(
+    organizationContext,
+    "registration.decide",
+    eventId,
+    auth,
+  );
   const eventClosed =
     edition?.status === "CANCELLED" || edition?.status === "COMPLETED";
   const changeSearch = useCallback(
@@ -1012,14 +1027,16 @@ export function ReviewRegistrations() {
                           <span>
                             <ClipboardList size={16} />{" "}
                             {item?._count?.registrations ?? 0} inscrições
-                            {!item && editable && " · Preparar campanha"}
+                            {!item &&
+                              canPrepareCampaign &&
+                              " · Preparar campanha"}
                           </span>
                           <ChevronRight size={19} />
                         </div>
                       </div>
                     </>
                   );
-                  return item || !editable || !enabled ? (
+                  return item || !canPrepareCampaign || !enabled ? (
                     <button
                       type="button"
                       className="review-event-card"

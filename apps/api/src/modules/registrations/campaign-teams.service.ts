@@ -1,5 +1,10 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import {
+  assertEventAccess,
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import { DepartmentsRepository } from "../events/departments.repository.js";
 import { departmentCapacitySchema } from "../events/departments.validation.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
@@ -7,6 +12,7 @@ import { CamperTeamsRepository } from "./camper-teams.repository.js";
 import { RegistrationsRepository } from "./registrations.repository.js";
 import { RegistrationsService } from "./registrations.service.js";
 import { teamSchema } from "./registrations.validation.js";
+import { assertNoAccessResourceReferences } from "../access-management/access-resource-integrity.js";
 
 export class CampaignTeamsService {
   private campers: CamperTeamsRepository;
@@ -44,9 +50,13 @@ export class CampaignTeamsService {
     organizationId: string,
     campaignId: string,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
-    await requireOrganizationManager(tx, organizationId, actorId);
+    if (authorization) await reauthorize(tx, authorization, "team.manage");
+    else await requireOrganizationManager(tx, organizationId, actorId);
     const candidate = await this.campaign(organizationId, campaignId, tx);
+    if (authorization)
+      await reauthorize(tx, authorization, "team.manage", candidate.eventId);
     await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id=${candidate.eventId}::uuid AND organizacao_id=${organizationId}::uuid FOR UPDATE`;
     await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id=${campaignId}::uuid FOR UPDATE`;
     const campaign = await this.campaign(organizationId, campaignId, tx);
@@ -58,14 +68,29 @@ export class CampaignTeamsService {
     return campaign;
   }
 
-  async list(organizationId: string, campaignId: string) {
+  async list(
+    organizationId: string,
+    campaignId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     const campaign = await this.campaign(organizationId, campaignId);
+    if (authorization) assertEventAccess(authorization, campaign.eventId);
     if (campaign.kind === "CAMPER")
-      return this.campers.list(organizationId, campaignId);
+      return this.campers.list(
+        organizationId,
+        campaignId,
+        authorization &&
+          authorization.fullRegistrationEventIds !== null &&
+          !authorization.fullRegistrationEventIds.includes(campaign.eventId)
+          ? authorization.camperTeamIds
+          : undefined,
+      );
     return (
-      await new DepartmentsRepository(this.db).list(organizationId, [
-        campaign.eventId,
-      ])
+      await new DepartmentsRepository(this.db).list(
+        organizationId,
+        [campaign.eventId],
+        authorization,
+      )
     ).map((team) => ({ ...team, campaignId, kind: "VOLUNTEER" as const }));
   }
 
@@ -74,6 +99,7 @@ export class CampaignTeamsService {
     campaignId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const values = teamSchema.parse(input);
     const campaign = await this.campaign(organizationId, campaignId);
@@ -83,6 +109,7 @@ export class CampaignTeamsService {
         campaign.eventId,
         values,
         actorId,
+        authorization,
       );
       return {
         ...team,
@@ -99,6 +126,7 @@ export class CampaignTeamsService {
         organizationId,
         campaignId,
         actorId,
+        authorization,
       );
       assert(
         !(await tx.camperTeam.findUnique({
@@ -134,6 +162,7 @@ export class CampaignTeamsService {
     teamId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const { capacity } = departmentCapacitySchema.parse(input);
     const campaign = await this.campaign(organizationId, campaignId);
@@ -144,10 +173,11 @@ export class CampaignTeamsService {
         teamId,
         actorId,
         { capacity },
+        authorization,
       );
-      const team = (await this.list(organizationId, campaignId)).find(
-        (team) => team.id === teamId,
-      );
+      const team = (
+        await this.list(organizationId, campaignId, authorization)
+      ).find((team) => team.id === teamId);
       assert(team, 404, "Departamento não encontrado.");
       return team;
     }
@@ -158,6 +188,7 @@ export class CampaignTeamsService {
         organizationId,
         campaignId,
         actorId,
+        authorization,
       );
       const occupied = await this.campers.requireSpaceForCapacity(
         tx,
@@ -193,6 +224,7 @@ export class CampaignTeamsService {
     campaignId: string,
     teamId: string,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     const campaign = await this.campaign(organizationId, campaignId);
     if (campaign.kind === "VOLUNTEER")
@@ -201,10 +233,17 @@ export class CampaignTeamsService {
         campaign.eventId,
         teamId,
         actorId,
+        authorization,
       );
     await this.campers.requireReady();
     return this.db.$transaction(async (tx) => {
-      await this.lockCampaign(tx, organizationId, campaignId, actorId);
+      await this.lockCampaign(
+        tx,
+        organizationId,
+        campaignId,
+        actorId,
+        authorization,
+      );
       await this.campers.lock(tx, organizationId, campaignId, teamId);
       assert(
         (await tx.registration.count({ where: { camperTeamId: teamId } })) ===
@@ -213,6 +252,7 @@ export class CampaignTeamsService {
         "Uma equipe com participantes vinculados não pode ser excluída.",
         "CAMPER_TEAM_IN_USE",
       );
+      await assertNoAccessResourceReferences(tx, "CAMPER_TEAM", teamId);
       await tx.camperTeam.delete({ where: { id: teamId } });
       await tx.auditLog.create({
         data: {

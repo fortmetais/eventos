@@ -7,6 +7,7 @@ import { config } from "./config.js";
 import { database } from "./core/database.js";
 import { account, authentication, type IdentityResolver } from "./core/auth.js";
 import { assert, errorHandler } from "./core/errors.js";
+import { id } from "./core/security.js";
 import { z } from "zod";
 import {
   updateFirstPassword,
@@ -65,6 +66,15 @@ import {
 import { TemporaryAccessService } from "./modules/organizations/temporary-access.service.js";
 import { temporaryAccessRoutes } from "./modules/organizations/temporary-access.routes.js";
 import { requireResolvedTemporaryAccess } from "./core/temporary-access-operations.js";
+import { accessManagementRoutes } from "./modules/access-management/access-management.routes.js";
+import { AccessManagementService } from "./modules/access-management/access-management.service.js";
+import {
+  authorizationSummary,
+  resolveOrganizationAuthorization,
+  scopedAccessReady,
+  type ScopedAccessOptions,
+} from "./core/access-policy.js";
+import { organizationThumbnail } from "./core/image-thumbnails.js";
 
 export function createApp(
   dependencies: {
@@ -86,10 +96,21 @@ export function createApp(
     decisionNotificationsEnabled?: boolean;
     firstPasswordUpdater?: FirstPasswordUpdater;
     temporaryAccessAuth?: TemporaryAccessAuth;
+    scopedAccessEnabled?: boolean;
+    accessAccountVerifier?: (accountId: string) => Promise<boolean>;
   } = {},
 ) {
   const db = dependencies.db ?? database;
   const eventsEnabled = dependencies.eventsEnabled ?? config.EVENTS_ENABLED;
+  const accessOptions: ScopedAccessOptions = {
+    enabled: dependencies.scopedAccessEnabled ?? config.SCOPED_ACCESS_ENABLED,
+    restrictedDecisions: !eventsEnabled,
+  };
+  const accessManagement = new AccessManagementService(db, {
+    enabled: accessOptions.enabled,
+    restrictedDecisions: accessOptions.restrictedDecisions,
+    verifyAccount: dependencies.accessAccountVerifier,
+  });
   const eventManagementEnabled =
     dependencies.eventManagementEnabled ?? config.EVENT_MANAGEMENT_ENABLED;
   const setupsRepo = new EventSetupsRepository(db);
@@ -214,7 +235,40 @@ export function createApp(
       }),
     );
   }
-  app.use("/api/v1", organizationFunctionsRoutes(db, auth, limit));
+  app.use(
+    "/api/v1",
+    organizationFunctionsRoutes(db, auth, limit, accessOptions),
+  );
+  app.use(
+    "/api/v1",
+    accessManagementRoutes(db, auth, limit, {
+      enabled: accessOptions.enabled,
+      restrictedDecisions: accessOptions.restrictedDecisions,
+      verifyAccount: dependencies.accessAccountVerifier,
+    }),
+  );
+  app.get(
+    "/api/v1/organizations/:organizationId/authorization-context",
+    auth,
+    async (req, res) => {
+      assert(accessOptions.enabled, 404, "Recurso indisponível.");
+      const authorization = await resolveOrganizationAuthorization(
+        db,
+        account(req).id,
+        id.parse(req.params.organizationId),
+        accessOptions,
+      );
+      const organization = await db.organization.findUniqueOrThrow({
+        where: { id: authorization.organizationId },
+      });
+      res.json({
+        organizationId: organization.id,
+        organization: organizationThumbnail(organization),
+        membership: authorization.membership,
+        authorization: authorizationSummary(authorization),
+      });
+    },
+  );
   app.use(
     "/api/v1",
     temporaryAccessRoutes(
@@ -244,7 +298,14 @@ export function createApp(
         });
   app.use(
     "/api/v1",
-    participantImportsRoutes(participantImports, db, auth, limit, prefillLimit),
+    participantImportsRoutes(
+      participantImports,
+      db,
+      auth,
+      limit,
+      prefillLimit,
+      accessOptions,
+    ),
   );
   app.get("/api/v1/readiness", async (_req, res) => {
     try {
@@ -272,6 +333,10 @@ export function createApp(
         decisionNoticesReady: await notices.ready(),
         guardianAuthorizationsReady: await guardians.ready(),
         departmentsReady: await new DepartmentsRepository(db).ready(),
+        scopedAccessEnabled: accessOptions.enabled,
+        scopedAccessReady: accessOptions.enabled
+          ? await scopedAccessReady(db)
+          : false,
         authConfigured: Boolean(
           config.SUPABASE_URL &&
           config.SUPABASE_ANON_KEY &&
@@ -289,6 +354,7 @@ export function createApp(
       timeZone: "America/Sao_Paulo",
       eventsEnabled,
       eventManagementEnabled,
+      scopedAccessEnabled: accessOptions.enabled,
       volunteerRegistrationsEnabled,
       camperRegistrationsEnabled,
       camperRegistrationsReady: camperRegistrationsEnabled
@@ -316,11 +382,14 @@ export function createApp(
           dependencies.mail ?? mailer,
           dependencies.artworkStorage ?? artworkStorage,
           dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+          accessOptions.enabled,
         ),
+        { db, options: accessOptions, management: accessManagement },
       ),
       db,
       auth,
       limit,
+      accessOptions,
     ),
   );
   if (eventManagementEnabled) {
@@ -336,6 +405,7 @@ export function createApp(
         db,
         auth,
         limit,
+        accessOptions,
       ),
     );
   }
@@ -368,8 +438,12 @@ export function createApp(
         }
         next();
       });
-    registrations.use(decisionNoticesRoutes(notices, db, auth, limit));
-    registrations.use(guardianRoutes(guardians, db, auth, limit));
+    registrations.use(
+      decisionNoticesRoutes(notices, db, auth, limit, accessOptions),
+    );
+    registrations.use(
+      guardianRoutes(guardians, db, auth, limit, accessOptions),
+    );
     registrations.use(
       eventsRoutes(
         new EventsController(
@@ -384,6 +458,7 @@ export function createApp(
         !eventsEnabled,
         limit,
         eventsEnabled || camperRegistrationsEnabled,
+        accessOptions,
       ),
     );
     registrations.post(
@@ -406,6 +481,7 @@ export function createApp(
         limit,
         !eventsEnabled,
         volunteersOnly,
+        accessOptions,
       ),
     );
     registrations.use(
@@ -419,6 +495,7 @@ export function createApp(
         db,
         auth,
         limit,
+        accessOptions,
       ),
     );
     app.use("/api/v1", registrations);

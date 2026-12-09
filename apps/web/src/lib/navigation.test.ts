@@ -3,8 +3,34 @@ import {
   pendingInvitation,
   rememberInvitation,
   loginDestination,
+  organizationDestination,
 } from "./navigation";
-import type { Access } from "./types";
+import type { Access, ScopeOrganization } from "./types";
+
+function scope(organizationId: string): ScopeOrganization {
+  return {
+    organizationId,
+    organization: {
+      id: organizationId,
+      name: "Organização de teste",
+      kind: "PARISH",
+      city: "Loanda",
+      state: "PR",
+      active: true,
+    },
+    membership: null,
+    authorization: {
+      roleLabel: "Coordenação",
+      scopedRole: "GENERAL_COORDINATOR",
+      permissions: [],
+      eventPermissions: {},
+      visibleEventIds: [],
+      departmentIds: [],
+      camperTeamIds: [],
+      canManageAccess: true,
+    },
+  };
+}
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -15,6 +41,53 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Contexto temporário do convite", () => {
+  it("considera organizações de coordenação e remove duplicidades de vínculos legados", () => {
+    const access = {
+      account: {
+        id: "manager",
+        email: "manager@example.test",
+        profile: {},
+        platformAdmin: false,
+      },
+      organizations: [{ organizationId: "org-a" }],
+      scopeOrganizations: [scope("org-a")],
+    } as Access;
+    expect(organizationDestination(access)).toBe("/organizacao/org-a");
+    access.scopeOrganizations!.push(scope("org-b"));
+    expect(organizationDestination(access)).toBe("/organizacao");
+    access.organizations = [];
+    access.scopeOrganizations = [scope("org-b")];
+    expect(loginDestination(access, null)).toBe("/organizacao/org-b");
+  });
+  it("retoma a Gestão de acessos pela URL e usa a entrada de coordenação sem assumir Organizador", () => {
+    const access = {
+      account: {
+        id: "manager",
+        email: "manager@example.test",
+        profile: {},
+        platformAdmin: false,
+      },
+      organizations: [],
+      scopeOrganizations: [scope("org-evento")],
+      scopedAccessEnabled: true,
+      accessManagement: {
+        available: true,
+        canManage: true,
+        managerKind: "GENERAL_COORDINATOR",
+        organizationIds: ["org-evento"],
+        eventIds: ["evento-a"],
+      },
+    } as Access;
+    const destination = "/organizacao/org-evento/acessos?evento=evento-a";
+    expect(loginDestination(access, destination)).toBe(destination);
+    expect(loginDestination(access, null)).toBe("/acessos");
+    expect(
+      loginDestination(
+        { ...access, account: { ...access.account, platformAdmin: true } },
+        "/admin/acessos?evento=evento-a",
+      ),
+    ).toBe("/admin/acessos?evento=evento-a");
+  });
   it("senha temporária sempre passa pela troca antes de retornar ao destino", () => {
     const access = {
       account: {},

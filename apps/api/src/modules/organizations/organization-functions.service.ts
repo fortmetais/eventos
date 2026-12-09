@@ -1,5 +1,6 @@
 import type { MemberRole, Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import { writeAccessAudit } from "../access-management/access-management.service.js";
 import {
   functionNameKey,
   organizationFunctionSchema,
@@ -74,7 +75,10 @@ export async function resolveOrganizationFunction(
   return value;
 }
 export class OrganizationFunctionsService {
-  constructor(private db: PrismaClient) {}
+  constructor(
+    private db: PrismaClient,
+    private scopedAccessEnabled = false,
+  ) {}
   list(organizationId: string) {
     return this.db.organizationFunction.findMany({
       where: { organizationId },
@@ -110,6 +114,18 @@ export class OrganizationFunctionsService {
           entityId: value.id,
         },
       });
+      if (this.scopedAccessEnabled)
+        await writeAccessAudit(tx, {
+          organizationId,
+          actorId,
+          action: "FUNCTION_CREATED",
+          after: {
+            id: value.id,
+            name: value.name,
+            role: value.role,
+            active: value.active,
+          },
+        });
       return value;
     });
   }
@@ -183,6 +199,26 @@ export class OrganizationFunctionsService {
           entityId: functionId,
         },
       });
+      if (this.scopedAccessEnabled)
+        await writeAccessAudit(tx, {
+          organizationId,
+          actorId,
+          action: "FUNCTION_UPDATED",
+          before: {
+            id: current.id,
+            name: current.name,
+            role: current.role,
+            active: current.active,
+          },
+          after: {
+            id: value.id,
+            name: value.name,
+            role: value.role,
+            active: value.active,
+            affectedMembers: members.count,
+            affectedInvitations: invitations.count,
+          },
+        });
       return {
         ...value,
         affected: { members: members.count, invitations: invitations.count },
@@ -212,6 +248,14 @@ export class OrganizationFunctionsService {
           entityId: functionId,
         },
       });
+      if (this.scopedAccessEnabled)
+        await writeAccessAudit(tx, {
+          organizationId,
+          actorId,
+          action: "FUNCTION_DEACTIVATED",
+          before: { id: value.id, active: value.active },
+          after: { id: value.id, active: false },
+        });
       return result;
     });
   }

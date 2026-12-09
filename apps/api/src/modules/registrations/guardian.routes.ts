@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { organizationAccess } from "../../core/auth.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { param } from "../../core/security.js";
 import type { GuardianService } from "./guardian.service.js";
 const credential = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
@@ -12,9 +13,16 @@ export function guardianRoutes(
   db: PrismaClient,
   auth: RequestHandler,
   limit: RequestHandler,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const r = Router();
-  const access = organizationAccess(db, ["ORGANIZER", "SECRETARY"]);
+  const access = organizationAccess(
+    db,
+    ["ORGANIZER", "SECRETARY"],
+    false,
+    "guardian.manage",
+    accessOptions,
+  );
   const base =
     "/organizations/:organizationId/registrations/:registrationId/guardian";
   r.get(base, auth, access, async (req, res) =>
@@ -22,6 +30,7 @@ export function guardianRoutes(
       await service.state(
         param(req, "organizationId"),
         param(req, "registrationId"),
+        req.authorization,
       ),
     ),
   );
@@ -29,13 +38,15 @@ export function guardianRoutes(
     await service.state(
       param(req, "organizationId"),
       param(req, "registrationId"),
+      req.authorization,
     );
     await service.requireReady();
-    await service.deliver(param(req, "registrationId"));
+    await service.deliver(param(req, "registrationId"), req.authorization);
     res.json(
       await service.state(
         param(req, "organizationId"),
         param(req, "registrationId"),
+        req.authorization,
       ),
     );
   });
@@ -44,6 +55,7 @@ export function guardianRoutes(
       await service.renew(
         param(req, "organizationId"),
         param(req, "registrationId"),
+        req.authorization,
       ),
     ),
   );

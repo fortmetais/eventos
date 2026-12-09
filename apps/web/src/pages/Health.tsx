@@ -1,17 +1,24 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { useRemote } from "../lib/hooks";
 import type { EventEdition, Health as HealthData } from "../lib/types";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
+import { canOrganizationAction } from "../lib/organization-permissions";
 export function Health() {
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
   const events = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
   const [eventId, setEventId] = useState("");
   const [selected, setSelected] = useState("");
   const [query, setQuery] = useState("");
+  useEffect(() => {
+    setEventId("");
+    setSelected("");
+    setQuery("");
+  }, [organizationId]);
   const people = useRemote<
     {
       id: string;
@@ -29,8 +36,16 @@ export function Health() {
       ? `/organizations/${organizationId}/registrations/${selected}/health`
       : null,
   );
-  const searchKey = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("pt-BR").trim();
-  const filteredPeople = people.data?.filter((person) => searchKey(person.person.name).includes(searchKey(query))) ?? [];
+  const searchKey = (value: string) =>
+    value
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLocaleLowerCase("pt-BR")
+      .trim();
+  const filteredPeople =
+    people.data?.filter((person) =>
+      searchKey(person.person.name).includes(searchKey(query)),
+    ) ?? [];
   return (
     <>
       <PageHeading eyebrow="ACESSO RESTRITO" title="Cuidados de saúde">
@@ -52,7 +67,9 @@ export function Health() {
         >
           <option value="">Selecione</option>
           {events.data
-            ?.filter((e) => membership.healthEventIds.includes(e.id))
+            ?.filter((e) =>
+              canOrganizationAction(organizationContext, "health.read", e.id),
+            )
             .map((e) => (
               <option key={e.id} value={e.id}>
                 {e.name}
@@ -69,9 +86,17 @@ export function Health() {
           <section className="panel">
             <h2>Participantes</h2>
             <Field label="Pesquisar participante">
-              <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nome do participante" autoComplete="off" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Nome do participante"
+                autoComplete="off"
+              />
             </Field>
-            <p className="health-participant-count" role="status">{filteredPeople.length} de {people.data.length} participantes</p>
+            <p className="health-participant-count" role="status">
+              {filteredPeople.length} de {people.data.length} participantes
+            </p>
             {filteredPeople.length ? (
               filteredPeople.map((p) => (
                 <button
@@ -88,8 +113,22 @@ export function Health() {
                 </button>
               ))
             ) : (
-              <Empty title={query ? "Nenhum participante encontrado" : "Nenhum participante"}>
-                {query && <button type="button" className="text-button" onClick={() => setQuery("")}>Limpar pesquisa</button>}
+              <Empty
+                title={
+                  query
+                    ? "Nenhum participante encontrado"
+                    : "Nenhum participante"
+                }
+              >
+                {query && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setQuery("")}
+                  >
+                    Limpar pesquisa
+                  </button>
+                )}
               </Empty>
             )}
           </section>
@@ -115,9 +154,11 @@ export function Health() {
                   <div className="health-item" key={flag}>
                     <h3>{label}</h3>
                     <p>
-                      {health.data![flag] === undefined ? "Não perguntado" : health.data![flag]
-                        ? health.data![detail]
-                        : "Não"}
+                      {health.data![flag] === undefined
+                        ? "Não perguntado"
+                        : health.data![flag]
+                          ? health.data![detail]
+                          : "Não"}
                     </p>
                   </div>
                 ))}

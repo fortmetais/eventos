@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { CalendarDays, Users, Church, UserCog } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -15,15 +15,47 @@ import type { EventEdition } from "../lib/types";
 
 import { Loading, Notice, PageHeading } from "../components/ui";
 import { useOrganization } from "../lib/organization-context";
+import {
+  canOrganizationAction,
+  hasOrganizationAction,
+} from "../lib/organization-permissions";
 
 export function OrganizationDashboard() {
   const auth = useAuth();
-  const { organizationId, membership, organization } = useOrganization();
+  const location = useLocation();
+  const organizationContext = useOrganization();
+  const { organizationId, membership, organization } = organizationContext;
+  const managesOrganization = canOrganizationAction(
+    organizationContext,
+    "organization.manage",
+  );
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const showRegistrationDashboard =
-    membership.active !== false &&
-    registrationDashboardAvailable(auth, membership.role);
+  const branchReadOnly = Boolean(
+    organizationContext.authorization &&
+    !organizationContext.authorization.permissions.includes(
+      "registration.read",
+    ) &&
+    hasOrganizationAction(organizationContext, "registration.read") &&
+    !hasOrganizationAction(organizationContext, "registration.decide"),
+  );
+  const showRegistrationDashboard = organizationContext.authorization
+    ? hasOrganizationAction(organizationContext, "registration.read") &&
+      (auth.eventsEnabled ||
+        auth.volunteerRegistrationsReady ||
+        auth.camperRegistrationsReady)
+    : Boolean(
+        membership &&
+        membership.active !== false &&
+        registrationDashboardAvailable(auth, membership.role),
+      );
+  if (branchReadOnly)
+    return (
+      <Navigate
+        replace
+        to={`/organizacao/${organizationId}/inscricoes${location.search}`}
+      />
+    );
   return (
     <>
       {showRegistrationDashboard ? (
@@ -36,7 +68,7 @@ export function OrganizationDashboard() {
       ) : (
         <FullOrganizationDashboard />
       )}
-      {membership.role === "ORGANIZER" && (
+      {managesOrganization && (
         <>
           {editing ? (
             <OrganizationForm
@@ -68,7 +100,7 @@ export function OrganizationDashboard() {
           )}
         </>
       )}
-      {membership.role === "ORGANIZER" && (
+      {managesOrganization && (
         <section className="panel">
           <h2>Funções da organização</h2>
           <p>
@@ -88,7 +120,15 @@ export function OrganizationDashboard() {
 }
 
 function EventPreparationDashboard() {
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
+  const managesOrganization = canOrganizationAction(
+    organizationContext,
+    "organization.manage",
+  );
+  const healthOnly =
+    !hasOrganizationAction(organizationContext, "registration.read") &&
+    hasOrganizationAction(organizationContext, "health.read");
   return (
     <>
       <PageHeading
@@ -100,7 +140,7 @@ function EventPreparationDashboard() {
       </PageHeading>
       <section className="panel">
         <h2>
-          {membership.role === "ORGANIZER"
+          {managesOrganization
             ? "Cadastre o primeiro evento"
             : "Eventos da sua comunidade"}
         </h2>
@@ -109,19 +149,17 @@ function EventPreparationDashboard() {
           divulgação. Os eventos ficam em preparação até a configuração das
           fichas.
         </p>
-        {membership.role !== "HEALTH" && (
+        {!healthOnly && (
           <Link
             className="button primary"
             to={`/organizacao/${organizationId}/eventos`}
           >
             <CalendarDays size={18} />{" "}
-            {membership.role === "ORGANIZER"
-              ? "Preparar eventos"
-              : "Consultar eventos"}
+            {managesOrganization ? "Preparar eventos" : "Consultar eventos"}
           </Link>
         )}
       </section>
-      {membership.role === "ORGANIZER" && (
+      {managesOrganization && (
         <section className="panel">
           <h2>Responsáveis pela organização</h2>
           <p>
@@ -140,7 +178,15 @@ function EventPreparationDashboard() {
 }
 
 function FullOrganizationDashboard() {
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
+  const managesOrganization = canOrganizationAction(
+    organizationContext,
+    "organization.manage",
+  );
+  const healthOnly =
+    !hasOrganizationAction(organizationContext, "registration.read") &&
+    hasOrganizationAction(organizationContext, "health.read");
   const auth = useAuth();
   const events = useRemote<EventEdition[]>(
     auth.eventsEnabled ? `/organizations/${organizationId}/events` : null,
@@ -160,7 +206,7 @@ function FullOrganizationDashboard() {
             Confira os responsáveis e os convites desta comunidade. Os eventos
             serão configurados na próxima etapa.
           </p>
-          {membership.role === "ORGANIZER" && (
+          {managesOrganization && (
             <Link
               className="button primary"
               to={`/organizacao/${organizationId}/membros`}
@@ -208,24 +254,24 @@ function FullOrganizationDashboard() {
           <section className="panel">
             <h2>O próximo passo</h2>
             <p>
-              {membership.role === "ORGANIZER"
+              {managesOrganization
                 ? "Cadastre uma edição, configure os períodos e publique as fichas antes de divulgar o evento."
-                : membership.role === "HEALTH"
+                : healthOnly
                   ? "Consulte os participantes dos eventos para os quais você recebeu autorização."
                   : "Acompanhe as inscrições e encaminhe cada pessoa pelo processo de análise."}
             </p>
             <Link
               className="button primary"
               to={
-                membership.role === "HEALTH"
+                healthOnly
                   ? `/organizacao/${organizationId}/saude`
-                  : `/organizacao/${organizationId}/${membership.role === "ORGANIZER" ? "eventos" : "inscricoes"}`
+                  : `/organizacao/${organizationId}/${managesOrganization ? "eventos" : "inscricoes"}`
               }
             >
               Abrir{" "}
-              {membership.role === "HEALTH"
+              {healthOnly
                 ? "cuidados"
-                : membership.role === "ORGANIZER"
+                : managesOrganization
                   ? "eventos"
                   : "inscrições"}{" "}
               →

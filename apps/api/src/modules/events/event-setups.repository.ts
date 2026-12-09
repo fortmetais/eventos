@@ -2,6 +2,11 @@ import type { PrismaClient } from "@prisma/client";
 import { eventThumbnail } from "../../core/image-thumbnails.js";
 import { AppError } from "../../core/errors.js";
 import { DepartmentsRepository } from "./departments.repository.js";
+import {
+  registrationWhere,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
+import { campaignInRegistrationScope } from "../registrations/scoped-registration-access.js";
 
 export class EventSetupsRepository {
   constructor(public db: PrismaClient) {}
@@ -28,9 +33,18 @@ export class EventSetupsRepository {
       SELECT to_regclass('inscricoes.inscricoes') IS NOT NULL AS exists`;
     return stage?.exists === true;
   }
-  async list(organizationId: string) {
+  async list(
+    organizationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     const events = await this.db.event.findMany({
-      where: { organizationId },
+      where: {
+        organizationId,
+        ...(authorization?.visibleEventIds !== undefined &&
+        authorization.visibleEventIds !== null
+          ? { id: { in: authorization.visibleEventIds } }
+          : {}),
+      },
       include: { type: true, campaigns: { orderBy: { kind: "asc" } } },
       orderBy: [{ startsAt: "desc" }, { createdAt: "desc" }],
     });
@@ -43,6 +57,7 @@ export class EventSetupsRepository {
       ? await departments.list(
           organizationId,
           events.map((event) => event.id),
+          authorization,
         )
       : [];
     const departmentsReady = await departments.ready();
@@ -50,6 +65,7 @@ export class EventSetupsRepository {
       ? await this.db.registration.groupBy({
           by: ["campaignId"],
           where: {
+            ...(authorization ? { AND: registrationWhere(authorization) } : {}),
             campaignId: {
               in: events.flatMap((event) => event.campaigns.map((c) => c.id)),
             },
@@ -61,6 +77,9 @@ export class EventSetupsRepository {
     );
     return events.map((event) => ({
       ...eventThumbnail(event),
+      campaigns: event.campaigns.filter((campaign) =>
+        campaignInRegistrationScope(authorization, event.id, campaign.kind),
+      ),
       teams: teams.filter((team) => team.eventId === event.id),
       departmentsReady,
       hasRegistrations: event.campaigns.some((c) =>

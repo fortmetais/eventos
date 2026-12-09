@@ -12,11 +12,13 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ReviewRegistrations } from "./ReviewRegistrations";
 import type { EventEdition, Registration, Team } from "../lib/types";
+import type { OrganizationAuthorization } from "../lib/organization-permissions";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   role: "ORGANIZER",
   eventsEnabled: true,
+  authorization: undefined as OrganizationAuthorization | undefined,
 }));
 vi.mock("../lib/api", () => ({ api: mocks.api }));
 vi.mock("../lib/auth", () => ({
@@ -25,7 +27,8 @@ vi.mock("../lib/auth", () => ({
 vi.mock("./Organization", () => ({
   useOrganization: () => ({
     organizationId: "org",
-    membership: { role: mocks.role },
+    membership: mocks.authorization ? null : { role: mocks.role },
+    authorization: mocks.authorization,
   }),
 }));
 vi.mock("../components/Modal", () => ({
@@ -199,6 +202,7 @@ beforeEach(() => {
   total = 1;
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = true;
+  mocks.authorization = undefined;
   mocks.api.mockReset();
   mocks.api.mockImplementation(
     async (
@@ -249,6 +253,72 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Gestão de inscrições por evento", () => {
+  it("preserva os controles da lista e bloqueia mutações para coordenação de departamento somente leitura", async () => {
+    mocks.authorization = {
+      roleLabel: "Coordenação de departamento",
+      scopedRole: "DEPARTMENT_COORDINATOR",
+      permissions: [],
+      eventPermissions: { event: ["event.read", "registration.read"] },
+      visibleEventIds: ["event"],
+      departmentIds: ["team"],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    items[0].status = "APPROVED";
+    show();
+    await ready();
+    expect(
+      screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("combobox", { name: "Departamento de Maria Teste" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", {
+        name: "Copiar link do candidato Maria Teste",
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+    ).toBeEnabled();
+    expect(
+      mocks.api.mock.calls.some(
+        ([, options]) => options?.method && options.method !== "GET",
+      ),
+    ).toBe(false);
+  });
+  it("habilita as ações existentes para coordenação geral do evento sem liberar configuração de campanha", async () => {
+    mocks.authorization = {
+      roleLabel: "Coordenação geral",
+      scopedRole: "GENERAL_COORDINATOR",
+      permissions: [],
+      eventPermissions: {
+        event: [
+          "event.read",
+          "registration.read",
+          "registration.decide",
+          "registration.assign",
+          "team.manage",
+          "notice.manage",
+        ],
+      },
+      visibleEventIds: ["event"],
+      departmentIds: [],
+      camperTeamIds: [],
+      canManageAccess: true,
+    };
+    show();
+    await ready();
+    expect(
+      screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("combobox", { name: "Departamento de Maria Teste" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("link", { name: /Preparar campanha/ }),
+    ).not.toBeInTheDocument();
+  });
   it("alterna Lista e Cards em tela grande sem perder filtros, página ou recarregar inscrições", async () => {
     wideLandscapeViewport = true;
     total = 45;

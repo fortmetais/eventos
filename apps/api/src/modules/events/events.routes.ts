@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { organizationAccess } from "../../core/auth.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import type { EventsController } from "./events.controller.js";
 import multer from "multer";
 import { AppError } from "../../core/errors.js";
@@ -12,13 +13,26 @@ export function eventsRoutes(
   volunteersOnly = false,
   limit: RequestHandler = (_req, _res, next) => next(),
   campersEnabled = !volunteersOnly,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const r = Router();
   r.get("/public/events", c.publicList);
   r.get("/public/events/:eventId", c.publicEvent);
   r.get("/public/campaigns/:campaignId", c.publicCampaign);
-  const read = organizationAccess(db, ["ORGANIZER", "SECRETARY", "HEALTH"]);
-  const write = organizationAccess(db, ["ORGANIZER"]);
+  const read = organizationAccess(
+    db,
+    ["ORGANIZER", "SECRETARY", "HEALTH"],
+    false,
+    "event.read",
+    accessOptions,
+  );
+  const write = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "event.configure",
+    accessOptions,
+  );
   const fileUpload = multer({
     storage: multer.memoryStorage(),
     limits: {

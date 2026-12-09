@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import type { EventEdition } from "../lib/types";
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
+import { canOrganizationAction } from "../lib/organization-permissions";
 
 type MessageSettings = {
   ready: boolean;
@@ -24,7 +25,8 @@ const defaultRequiredFields = [
   { keys: ["link"], label: "Link pessoal" },
 ];
 export function EventMessages() {
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
   const [params, setParams] = useSearchParams();
   const eventId = params.get("evento") ?? "";
   const requestedCampaign = params.get("campaign") ?? "";
@@ -42,7 +44,7 @@ export function EventMessages() {
   const invalidCampaign = Boolean(
     requestedCampaign && !events.loading && !campaign,
   );
-  if (membership.role !== "ORGANIZER")
+  if (!canOrganizationAction(organizationContext, "message.manage", eventId))
     return (
       <Notice>A personalização de mensagens é restrita ao organizador.</Notice>
     );

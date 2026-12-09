@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import type { PrismaClient } from "@prisma/client";
 import { organizationAccess } from "../../core/auth.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import type { MediaController } from "./media.controller.js";
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -12,6 +13,7 @@ export function mediaRoutes(
   db: PrismaClient,
   auth: RequestHandler,
   limit: RequestHandler,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const r = Router();
   r.post(
@@ -31,7 +33,13 @@ export function mediaRoutes(
   r.get(
     "/organizations/:organizationId/registrations/:registrationId/photo",
     auth,
-    organizationAccess(db, ["ORGANIZER", "SECRETARY"]),
+    organizationAccess(
+      db,
+      ["ORGANIZER", "SECRETARY"],
+      false,
+      "registration.read",
+      accessOptions,
+    ),
     c.registrationPhoto,
   );
   return r;

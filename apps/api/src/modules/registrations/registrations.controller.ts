@@ -38,6 +38,7 @@ export class RegistrationsController {
       await this.service.summary(
         param(req, "organizationId"),
         param(req, "eventId"),
+        req.authorization,
       ),
     );
   };
@@ -71,6 +72,7 @@ export class RegistrationsController {
         filters.parse(req.query),
         page,
         pageSize,
+        req.authorization,
       ),
     );
   };
@@ -79,6 +81,7 @@ export class RegistrationsController {
       await this.service.detail(
         param(req, "organizationId"),
         param(req, "registrationId"),
+        req.authorization,
       ),
     );
   };
@@ -89,6 +92,7 @@ export class RegistrationsController {
         param(req, "registrationId"),
         account(req).id,
         req.body,
+        req.authorization,
       ),
     );
   };
@@ -101,6 +105,7 @@ export class RegistrationsController {
           param(req, "eventId"),
           req.body,
           account(req).id,
+          req.authorization,
         ),
       );
   };
@@ -112,6 +117,7 @@ export class RegistrationsController {
         param(req, "teamId"),
         account(req).id,
         req.body,
+        req.authorization,
       ),
     );
   };
@@ -122,6 +128,7 @@ export class RegistrationsController {
         param(req, "eventId"),
         param(req, "teamId"),
         account(req).id,
+        req.authorization,
       ),
     );
   };
@@ -132,6 +139,7 @@ export class RegistrationsController {
         param(req, "registrationId"),
         req.body,
         account(req).id,
+        req.authorization,
       ),
     );
   };
@@ -142,6 +150,7 @@ export class RegistrationsController {
         param(req, "registrationId"),
         req.membership!,
         account(req).id,
+        req.authorization,
       ),
     );
   };
@@ -151,6 +160,7 @@ export class RegistrationsController {
         param(req, "organizationId"),
         param(req, "eventId"),
         req.membership!,
+        req.authorization,
       ),
     );
   };
@@ -161,6 +171,7 @@ export class RegistrationsController {
         param(req, "registrationId"),
         account(req).id,
         req.body,
+        req.authorization,
       ),
     );
   };

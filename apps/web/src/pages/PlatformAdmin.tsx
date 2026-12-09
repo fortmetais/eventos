@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Users } from "lucide-react";
+import { Plus, Users, ShieldCheck } from "lucide-react";
+import { useAuth } from "../lib/auth";
 
 import { useRemote } from "../lib/hooks";
 
@@ -17,6 +18,7 @@ import {
 } from "../components/ui";
 
 export function PlatformAdmin() {
+  const auth = useAuth();
   const state = useRemote<Page<Organization>>(
     "/admin/organizations?pageSize=100",
   );
@@ -30,17 +32,25 @@ export function PlatformAdmin() {
         eyebrow="ADMINISTRAÇÃO DA PLATAFORMA"
         title="Organizações e paróquias"
         action={
-          <button
-            className="button primary"
-            disabled={busy}
-            onClick={() => {
-              setEditingOrganization(null);
-              setEditing(true);
-            }}
-          >
-            <Plus size={17} />
-            Nova organização
-          </button>
+          <div className="button-row">
+            {auth.access?.accessManagement?.available && (
+              <Link className="button outline" to="/admin/acessos">
+                <ShieldCheck size={17} />
+                Gestão de acessos
+              </Link>
+            )}
+            <button
+              className="button primary"
+              disabled={busy}
+              onClick={() => {
+                setEditingOrganization(null);
+                setEditing(true);
+              }}
+            >
+              <Plus size={17} />
+              Nova organização
+            </button>
+          </div>
         }
       >
         Cadastre uma comunidade e convide seu primeiro organizador.

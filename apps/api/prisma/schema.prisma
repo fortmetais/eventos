@@ -77,6 +77,13 @@ model Account {
   auditActions    AuditLog[]       @relation("AuditActor")
   decisionNotices DecisionNotice[]
   participantImports ParticipantImport[]
+  scopedGrants EventAccessGrant[] @relation("GrantAccount")
+  grantsCreated EventAccessGrant[] @relation("GrantCreator")
+  grantsUpdated EventAccessGrant[] @relation("GrantUpdater")
+  accessAuditActions AccessAudit[] @relation("AccessAuditActor")
+  accessAuditTargets AccessAudit[] @relation("AccessAuditTarget")
+  accessRevisionRecord AccessAccountRevision?
+  eventAccessSettings EventAccessSettings[]
 
   @@map("contas")
   @@schema("acesso")
@@ -113,6 +120,8 @@ model Organization {
   functions    OrganizationFunction[]
   participantImports ParticipantImport[]
   previousParticipants PreviousParticipant[]
+  scopedGrants EventAccessGrant[]
+  accessAudits AccessAudit[]
 
   @@map("organizacoes")
   @@schema("organizacoes")
@@ -219,6 +228,9 @@ model Event {
   campaigns      Campaign[]
   teams          Team[]
   acceptMessage  EventAcceptMessage?
+  accessSettings EventAccessSettings?
+  scopedGrants EventAccessGrant[]
+  accessAudits AccessAudit[]
 
   @@index([organizationId, status], map: "eventos_organizacao_situacao_idx")
   @@map("eventos")
@@ -436,6 +448,8 @@ model Registration {
   decisionNotices       DecisionNotice[]
   importRows            ParticipantImportRow[] @relation("ImportedRegistration")
   replacementImportRows ParticipantImportRow[] @relation("ReplacementRegistration")
+  scopedGrants EventAccessGrant[]
+  accessAudits AccessAudit[]
 
   @@index([campaignId, status])
   @@index([campaignId, origin], map: "inscricoes_campanha_origem_idx")
@@ -522,6 +536,8 @@ model Team {
   capacity      Int?           @map("vagas")
   event         Event          @relation(fields: [eventId], references: [id])
   registrations Registration[]
+  scopedGrants EventAccessGrant[]
+  angelsForEvents EventAccessSettings[] @relation("AngelsDepartment")
 
   @@unique([eventId, name])
   @@map("equipes")
@@ -535,6 +551,7 @@ model CamperTeam {
   capacity      Int            @map("vagas")
   campaign      Campaign       @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "equipes_campistas_campanha_fk")
   registrations Registration[]
+  scopedGrants EventAccessGrant[]
 
   @@unique([campaignId, name], map: "equipes_campistas_campanha_nome_uk")
   @@unique([id, campaignId], map: "equipes_campistas_id_campanha_uk")
@@ -617,4 +634,98 @@ model AuditLog {
   @@index([organizationId, createdAt], map: "auditoria_organizacao_id_criado_em_idx")
   @@map("auditoria")
   @@schema("organizacoes")
+}
+
+model AccessAccountRevision {
+  accountId String @id(map: "revisoes_permissoes_conta_pk") @map("conta_id") @db.Uuid
+  revision Int @default(0) @map("revisao")
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@map("revisoes_permissoes_conta")
+  @@schema("acesso")
+}
+
+model EventAccessSettings {
+  eventId String @id(map: "configuracoes_acesso_evento_pk") @map("evento_id") @db.Uuid
+  angelsDepartmentId String? @map("departamento_anjos_id") @db.Uuid
+  revision Int @default(0) @map("revisao")
+  updatedBy String? @map("atualizado_por") @db.Uuid
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  angelsDepartment Team? @relation("AngelsDepartment", fields: [angelsDepartmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater Account? @relation(fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([angelsDepartmentId], map: "configuracoes_acesso_evento_anjos_idx")
+  @@index([updatedBy], map: "configuracoes_acesso_evento_autor_idx")
+  @@map("configuracoes_acesso_evento")
+  @@schema("organizacoes")
+}
+
+model EventAccessGrant {
+  id String @id(map: "concessoes_evento_pk") @default(uuid()) @map("concessao_id") @db.Uuid
+  organizationId String @map("organizacao_id") @db.Uuid
+  eventId String @map("evento_id") @db.Uuid
+  accountId String? @map("conta_id") @db.Uuid
+  sourceRegistrationId String? @map("inscricao_origem_id") @db.Uuid
+  role String @map("cargo")
+  status String @default("PENDING_ACCOUNT") @map("situacao")
+  departmentId String? @map("departamento_id") @db.Uuid
+  camperTeamId String? @map("equipe_campista_id") @db.Uuid
+  subjectKey String @map("sujeito_chave")
+  scopeKey String @map("escopo_chave")
+  revision Int @default(0) @map("revisao")
+  createdBy String @map("criado_por") @db.Uuid
+  updatedBy String @map("atualizado_por") @db.Uuid
+  revokedAt DateTime? @map("revogado_em") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  account Account? @relation("GrantAccount", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceRegistration Registration? @relation(fields: [sourceRegistrationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  department Team? @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  camperTeam CamperTeam? @relation(fields: [camperTeamId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  creator Account @relation("GrantCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  updater Account @relation("GrantUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  audits AccessAudit[]
+
+  @@unique([subjectKey, eventId, scopeKey], map: "concessoes_evento_sujeito_escopo_uk")
+  @@index([accountId, status], map: "concessoes_evento_conta_situacao_idx")
+  @@index([organizationId, eventId, status], map: "concessoes_evento_organizacao_evento_idx")
+  @@index([sourceRegistrationId], map: "concessoes_evento_inscricao_origem_idx")
+  @@index([departmentId], map: "concessoes_evento_departamento_idx")
+  @@index([camperTeamId], map: "concessoes_evento_equipe_campista_idx")
+  @@index([eventId], map: "concessoes_evento_evento_idx")
+  @@index([createdBy], map: "concessoes_evento_criador_idx")
+  @@index([updatedBy], map: "concessoes_evento_atualizador_idx")
+  @@map("concessoes_evento")
+  @@schema("organizacoes")
+}
+
+model AccessAudit {
+  id String @id(map: "historico_permissoes_pk") @default(uuid()) @map("historico_id") @db.Uuid
+  organizationId String? @map("organizacao_id") @db.Uuid
+  eventId String? @map("evento_id") @db.Uuid
+  grantId String? @map("concessao_id") @db.Uuid
+  actorId String? @map("autor_id") @db.Uuid
+  targetAccountId String? @map("conta_destino_id") @db.Uuid
+  sourceRegistrationId String? @map("inscricao_origem_id") @db.Uuid
+  action String @map("acao")
+  origin String @default("USER") @map("origem")
+  before Json? @map("antes")
+  after Json? @map("depois")
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  event Event? @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  grant EventAccessGrant? @relation(fields: [grantId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor Account? @relation("AccessAuditActor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  targetAccount Account? @relation("AccessAuditTarget", fields: [targetAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  sourceRegistration Registration? @relation(fields: [sourceRegistrationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([organizationId, eventId, createdAt], map: "historico_permissoes_escopo_data_idx")
+  @@index([grantId, createdAt], map: "historico_permissoes_concessao_data_idx")
+  @@index([targetAccountId, createdAt], map: "historico_permissoes_conta_data_idx")
+  @@index([eventId], map: "historico_permissoes_evento_idx")
+  @@index([actorId], map: "historico_permissoes_autor_idx")
+  @@index([sourceRegistrationId], map: "historico_permissoes_inscricao_idx")
+  @@map("historico_permissoes")
+  @@schema("acesso")
 }

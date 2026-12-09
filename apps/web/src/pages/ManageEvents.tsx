@@ -19,6 +19,7 @@ import {
   departmentPayload,
 } from "../components/DepartmentsEditor";
 import { CampaignEditor } from "../components/CampaignEditor";
+import { canOrganizationAction } from "../lib/organization-permissions";
 
 const blankEvent = {
   typeName: "FAC",
@@ -40,7 +41,8 @@ export function ManageEvents() {
 }
 
 function FullManageEvents() {
-  const { organizationId, membership } = useOrganization();
+  const organizationContext = useOrganization();
+  const { organizationId } = organizationContext;
   const state = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
@@ -63,7 +65,10 @@ function FullManageEvents() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const editable = membership.role === "ORGANIZER";
+  const editable = canOrganizationAction(
+    organizationContext,
+    "event.configure",
+  );
   const initialDraft = useRef<string | null>(null);
   const currentDraft = JSON.stringify({ values, departments, removeMobile });
   useEffect(() => {

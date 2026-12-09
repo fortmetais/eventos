@@ -26,6 +26,7 @@ import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
 import { RegistrationCorrection } from "./RegistrationCorrection";
 import { DetailSection } from "./DetailSection";
 import "./RegistrationDetail.css";
+import { canOrganizationAction } from "../lib/organization-permissions";
 type SectionId =
   | "personal"
   | "participation"
@@ -76,7 +77,7 @@ export function RegistrationDetail({
   };
 }) {
   const auth = useAuth();
-  const { membership } = useOrganization();
+  const organizationContext = useOrganization();
   const selected = registrationId;
   const detail = useRemote<Registration>(
     `/organizations/${organizationId}/registrations/${registrationId}`,
@@ -85,12 +86,37 @@ export function RegistrationDetail({
     `/organizations/${organizationId}/events`,
   );
   const registration = detail.data?.id === registrationId ? detail.data : null;
+  const registrationEventId = registration?.campaign.event.id;
+  const canAssign = canOrganizationAction(
+    organizationContext,
+    "registration.assign",
+    registrationEventId,
+  );
+  const canCorrect = canOrganizationAction(
+    organizationContext,
+    "registration.correct",
+    registrationEventId,
+  );
+  const canInvite = canOrganizationAction(
+    organizationContext,
+    "notice.manage",
+    registrationEventId,
+  );
+  const canGuardian = canOrganizationAction(
+    organizationContext,
+    "guardian.manage",
+    registrationEventId,
+  );
+  const canLinkAccount = canOrganizationAction(
+    organizationContext,
+    "organization.manage",
+  );
   const suppliedTeams =
     registration && teamContext?.campaignId === registration.campaign.id
       ? teamContext
       : null;
   const teamOptions = useRemote<Team[]>(
-    registration && membership.role === "ORGANIZER" && !suppliedTeams
+    registration && canAssign && !suppliedTeams
       ? `/organizations/${organizationId}/campaigns/${registration.campaign.id}/teams`
       : null,
   );
@@ -107,7 +133,12 @@ export function RegistrationDetail({
   const edition = events.data?.find(
     (event) => event.id === registration?.campaign.event.id,
   );
-  const canDecide = auth.eventsEnabled || membership.role === "ORGANIZER";
+  const canDecide = canOrganizationAction(
+    organizationContext,
+    "registration.decide",
+    registrationEventId,
+    auth,
+  );
   const [photo, setPhoto] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -445,7 +476,7 @@ export function RegistrationDetail({
                   <p className="protocol-small">{registration.protocol}</p>
                   <Badge status={registration.status} />
                 </div>
-                {membership.role === "ORGANIZER" && !editing && (
+                {canCorrect && !editing && (
                   <button
                     ref={editButton}
                     type="button"
@@ -504,29 +535,27 @@ export function RegistrationDetail({
                 ))}
             </section>
 
-            {editing &&
-              membership.role === "ORGANIZER" &&
-              correctionRegistration && (
-                <RegistrationCorrection
-                  key={registration.id}
-                  organizationId={organizationId}
-                  registration={correctionRegistration}
-                  guardianApplicable={guardianRelevant}
-                  onDirtyChange={setCorrectionDirty}
-                  onError={onCorrectionError}
-                  onCancel={finishEditing}
-                  onSaved={(corrected) => {
-                    detail.setData(corrected);
-                    setCorrectionRevision((revision) => revision + 1);
-                    detail.refreshInBackground();
-                    onChanged();
-                    setInfo(
-                      "Alterações salvas. Histórico atualizado automaticamente.",
-                    );
-                    finishEditing();
-                  }}
-                />
-              )}
+            {editing && canCorrect && correctionRegistration && (
+              <RegistrationCorrection
+                key={registration.id}
+                organizationId={organizationId}
+                registration={correctionRegistration}
+                guardianApplicable={guardianRelevant}
+                onDirtyChange={setCorrectionDirty}
+                onError={onCorrectionError}
+                onCancel={finishEditing}
+                onSaved={(corrected) => {
+                  detail.setData(corrected);
+                  setCorrectionRevision((revision) => revision + 1);
+                  detail.refreshInBackground();
+                  onChanged();
+                  setInfo(
+                    "Alterações salvas. Histórico atualizado automaticamente.",
+                  );
+                  finishEditing();
+                }}
+              />
+            )}
 
             <div className="registration-detail-sections" hidden={editing}>
               <DetailSection
@@ -758,24 +787,28 @@ export function RegistrationDetail({
                       </div>
                     </dl>
                   )}
-                  <GuardianNotice
-                    key={`${registration.id}:${correctionRevision}`}
-                    organizationId={organizationId}
-                    registrationId={registration.id}
-                    allowPendingConfirmation={registration.origin === "IMPORT"}
-                    embedded
-                    onStateChange={setGuardianState}
-                    onBusyChange={setGuardianBusy}
-                    onError={onGuardianError}
-                    onChanged={() => {
-                      detail.refreshInBackground();
-                      onChanged();
-                    }}
-                  />
+                  {canGuardian && (
+                    <GuardianNotice
+                      key={`${registration.id}:${correctionRevision}`}
+                      organizationId={organizationId}
+                      registrationId={registration.id}
+                      allowPendingConfirmation={
+                        registration.origin === "IMPORT"
+                      }
+                      embedded
+                      onStateChange={setGuardianState}
+                      onBusyChange={setGuardianBusy}
+                      onError={onGuardianError}
+                      onChanged={() => {
+                        detail.refreshInBackground();
+                        onChanged();
+                      }}
+                    />
+                  )}
                 </DetailSection>
               </div>
 
-              {(canDecide || membership.role === "ORGANIZER") && (
+              {(canDecide || canAssign) && (
                 <DetailSection
                   title={`${teamLabel} e decisão`}
                   {...sectionProps("management")}
@@ -795,7 +828,7 @@ export function RegistrationDetail({
                         {camper ? "equipe" : "departamento"}
                       </button>
                     )}
-                  {membership.role === "ORGANIZER" &&
+                  {canAssign &&
                     !["REJECTED", "CANCELLED"].includes(
                       registration.status,
                     ) && (
@@ -937,7 +970,7 @@ export function RegistrationDetail({
                 </DetailSection>
               )}
 
-              {membership.role === "ORGANIZER" &&
+              {canInvite &&
                 ["APPROVED", "REJECTED", "CONFIRMED"].includes(
                   registration.status,
                 ) && (
@@ -1086,7 +1119,7 @@ export function RegistrationDetail({
                 ) : (
                   <p>Aguardando a primeira análise.</p>
                 )}
-                {membership.role === "ORGANIZER" && !registration.accountId && (
+                {canLinkAccount && !registration.accountId && (
                   <form
                     onSubmit={manualLink}
                     className="registration-detail-link"

@@ -1,6 +1,10 @@
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
 import { assert } from "../../core/errors.js";
+import {
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 
 export const messageFields = [
   { key: "nome", label: "Nome do candidato", example: "Maria Exemplo" },
@@ -231,6 +235,7 @@ export class EventMessagesService {
     campaignId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const campaign = await this.campaign(organizationId, campaignId);
     if (campaign.kind === "VOLUNTEER") {
@@ -239,6 +244,7 @@ export class EventMessagesService {
         campaign.eventId,
         actorId,
         input,
+        authorization,
       );
       return { ...page, campaign: { id: campaign.id, kind: campaign.kind } };
     }
@@ -257,6 +263,13 @@ export class EventMessagesService {
       "A personalização das mensagens de campistas aguarda a atualização do banco.",
     );
     await this.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(
+          tx,
+          authorization,
+          "message.manage",
+          campaign.eventId,
+        );
       const locked = await tx.$queryRaw<
         { id: string }[]
       >`SELECT c.campanha_id AS id FROM eventos.campanhas c JOIN eventos.eventos e ON e.evento_id=c.evento_id WHERE c.campanha_id=${campaignId}::uuid AND c.publico='CAMPISTA' AND e.organizacao_id=${organizationId}::uuid FOR UPDATE OF c`;
@@ -300,6 +313,7 @@ export class EventMessagesService {
     eventId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const data = z
       .object({
@@ -315,6 +329,8 @@ export class EventMessagesService {
       "A personalização das mensagens aguarda a atualização 17 do banco.",
     );
     await this.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "message.manage", eventId);
       const event = await tx.$queryRaw<
         { id: string }[]
       >`SELECT evento_id AS id FROM eventos.eventos WHERE evento_id=${eventId}::uuid AND organizacao_id=${organizationId}::uuid FOR UPDATE`;

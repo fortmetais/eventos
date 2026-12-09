@@ -215,7 +215,7 @@ export function Login() {
         <Mail size={30} />
       </div>
       <PageHeading
-        eyebrow="BEM-VINDO AO ENCONTRO"
+        eyebrow="BEM-VINDO AO FAC"
         title={
           recovery
             ? "Recuperar acesso"

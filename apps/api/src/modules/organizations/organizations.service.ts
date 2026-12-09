@@ -12,6 +12,7 @@ import { logOperationalEvent } from "../../core/operational-log.js";
 import { hashToken, newToken } from "../../core/security.js";
 import type { InvitationMailer } from "../../core/mail.js";
 import { config } from "../../config.js";
+import { writeAccessAudit } from "../access-management/access-management.service.js";
 import { OrganizationsRepository } from "./organizations.repository.js";
 import {
   invitationLinkToken,
@@ -39,6 +40,7 @@ export class OrganizationsService {
     private mail: InvitationMailer,
     private logoStorage: ArtworkStorage,
     private invitationLinkSecret = config.REGISTRATION_LINK_SECRET,
+    private scopedAccessEnabled = false,
   ) {}
   async list(page: number, pageSize: number) {
     const [items, total] = await this.repo.list(
@@ -469,6 +471,25 @@ export class OrganizationsService {
           entityId: memberId,
         },
       });
+      if (this.scopedAccessEnabled)
+        await writeAccessAudit(tx, {
+          organizationId,
+          actorId,
+          targetAccountId: member.accountId,
+          action: "ORGANIZATION_ACCESS_UPDATED",
+          before: {
+            role: member.role,
+            functionId: member.functionId,
+            active: member.active,
+            healthEventIds: member.healthEventIds,
+          },
+          after: {
+            role: result.role,
+            functionId: result.functionId,
+            active: result.active,
+            healthEventIds: result.healthEventIds,
+          },
+        });
       return result;
     });
   }

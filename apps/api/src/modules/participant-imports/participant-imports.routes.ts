@@ -10,6 +10,7 @@ import type { ParticipantImportsService } from "./participant-imports.service.js
 import { EventImportsService } from "./event-imports.service.js";
 import { readImportFile } from "./event-import-domain.js";
 import { RegistrationCorrectionsService } from "../registrations/registration-corrections.service.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 
 export function participantImportsRoutes(
   service: ParticipantImportsService,
@@ -17,10 +18,17 @@ export function participantImportsRoutes(
   auth: RequestHandler,
   limit: RequestHandler,
   prefillLimit: RequestHandler,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const r = Router();
   const events = new EventImportsService(db);
-  const organizer = organizationAccess(db, ["ORGANIZER"]);
+  const organizer = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "import.manage",
+    accessOptions,
+  );
   const corrections = new RegistrationCorrectionsService(db, true);
   const base = "/organizations/:organizationId/participant-imports";
   r.patch(

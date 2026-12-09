@@ -1,4 +1,5 @@
 import type { FormConfiguration as FormConfig } from "@fac/form-layout";
+import type { OrganizationAuthorization } from "./organization-permissions";
 export type {
   FormConfiguration as FormConfig,
   FormQuestion as Question,
@@ -64,6 +65,21 @@ export interface Access {
   account: Account;
   organizations: (Membership & { organization: Organization })[];
   passwordChangeRequired?: boolean;
+  scopedAccessEnabled?: boolean;
+  scopeOrganizations?: ScopeOrganization[];
+  accessManagement?: {
+    available: boolean;
+    canManage: boolean;
+    managerKind: "ADMIN" | "ORGANIZER" | "GENERAL_COORDINATOR" | null;
+    organizationIds: string[];
+    eventIds: string[];
+  };
+}
+export interface ScopeOrganization {
+  organizationId: string;
+  organization: Organization;
+  membership: Membership | null;
+  authorization: OrganizationAuthorization;
 }
 export interface Page<T> {
   items: T[];

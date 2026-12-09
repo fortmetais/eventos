@@ -23,6 +23,12 @@ import {
 import { useAuth } from "../lib/auth";
 
 import { roleLabels } from "../lib/types";
+import type { ScopeOrganization } from "../lib/types";
+import { useRemote } from "../lib/hooks";
+import {
+  canOrganizationAction,
+  hasOrganizationAction,
+} from "../lib/organization-permissions";
 import {
   Empty,
   Loading,
@@ -41,7 +47,19 @@ export { Invitation } from "./Invitation";
 export function OrganizationPicker() {
   const { access } = useAuth();
   if (!access) return <Loading />;
-  const organizations = access.organizations;
+  const organizations = access.scopeOrganizations?.length
+    ? access.scopeOrganizations.map((scope) => ({
+        id: scope.organizationId,
+        organizationId: scope.organizationId,
+        organization: scope.organization,
+        label: scope.authorization.roleLabel,
+      }))
+    : access.organizations.map((member) => ({
+        id: member.id,
+        organizationId: member.organizationId,
+        organization: member.organization,
+        label: member.function?.name ?? roleLabels[member.role],
+      }));
   if (organizations.length === 1)
     return (
       <Navigate
@@ -66,8 +84,7 @@ export function OrganizationPicker() {
               <div>
                 <h3>{m.organization.name}</h3>
                 <p>
-                  {m.organization.city} ·{" "}
-                  {m.function?.name ?? roleLabels[m.role]}
+                  {m.organization.city} · {m.label}
                 </p>
               </div>
               <span>→</span>
@@ -111,10 +128,39 @@ export function OrganizationLayout() {
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);
-  const membership = auth.access?.organizations.find(
+  const legacyMembership = auth.access?.organizations.find(
     (m) => m.organizationId === organizationId,
   );
-  if (!membership)
+  const scope = auth.access?.scopeOrganizations?.find(
+    (value) => value.organizationId === organizationId,
+  );
+  const scoped =
+    auth.access?.scopedAccessEnabled === true ||
+    auth.scopedAccessEnabled === true;
+  const remoteScope = useRemote<ScopeOrganization>(
+    scoped && !scope && organizationId
+      ? `/organizations/${organizationId}/authorization-context`
+      : null,
+  );
+  const currentScope = scope ?? remoteScope.data;
+  const membership = scoped
+    ? (currentScope?.membership ?? null)
+    : (legacyMembership ?? null);
+  const organization =
+    currentScope?.organization ?? legacyMembership?.organization;
+  const authorization = currentScope?.authorization;
+  const permissions = { membership, authorization };
+  const canAny = (action: string) =>
+    hasOrganizationAction(permissions, action, auth);
+  if (scoped && !scope && remoteScope.loading) return <Loading />;
+  if (scoped && remoteScope.error)
+    return (
+      <div className="narrow-shell">
+        <Notice>{remoteScope.error}</Notice>
+        <Link to="/organizacao">Selecionar outra organização</Link>
+      </div>
+    );
+  if (!organization || (!membership && !authorization))
     return (
       <div className="narrow-shell">
         <Notice>Você não tem acesso a esta organização.</Notice>
@@ -141,7 +187,7 @@ export function OrganizationLayout() {
           <Menu size={21} aria-hidden="true" />
           <span className="organization-mobile-toggle-copy">
             <small>Menu da organização</small>
-            <strong>{membership.organization.name}</strong>
+            <strong>{organization.name}</strong>
           </span>
           <ChevronDown
             size={19}
@@ -150,10 +196,12 @@ export function OrganizationLayout() {
           />
         </button>
         <div className="sidebar-org">
-          <OrganizationAvatar organization={membership.organization} />
-          <h3>{membership.organization.name}</h3>
+          <OrganizationAvatar organization={organization} />
+          <h3>{organization.name}</h3>
           <small>
-            {membership.function?.name ?? roleLabels[membership.role]}
+            {authorization?.roleLabel ??
+              membership?.function?.name ??
+              (membership ? roleLabels[membership.role] : "")}
           </small>
         </div>
         <nav
@@ -169,7 +217,8 @@ export function OrganizationLayout() {
             Visão geral
           </NavLink>
           {(auth.eventsEnabled || auth.eventManagementEnabled) &&
-            membership.role !== "HEALTH" && (
+            canAny("event.read") &&
+            (membership?.role !== "HEALTH" || authorization?.scopedRole) && (
               <>
                 <NavLink to={`${base}/eventos`}>
                   <CalendarDays size={18} />
@@ -177,50 +226,59 @@ export function OrganizationLayout() {
                 </NavLink>
                 {(auth.eventsEnabled ||
                   auth.volunteerRegistrationsEnabled ||
-                  auth.camperRegistrationsEnabled) && (
-                  <NavLink to={`${base}/inscricoes${campaignQuery}`}>
-                    <ClipboardList size={18} />
-                    {auth.eventsEnabled || auth.camperRegistrationsEnabled
-                      ? "Inscrições"
-                      : "Candidaturas de servos"}
-                  </NavLink>
-                )}
+                  auth.camperRegistrationsEnabled) &&
+                  canAny("registration.read") && (
+                    <NavLink to={`${base}/inscricoes${campaignQuery}`}>
+                      <ClipboardList size={18} />
+                      {auth.eventsEnabled || auth.camperRegistrationsEnabled
+                        ? "Inscrições"
+                        : "Candidaturas de servos"}
+                    </NavLink>
+                  )}
               </>
             )}
-          {membership.role === "ORGANIZER" && (
+          {canOrganizationAction(permissions, "organization.manage") && (
             <NavLink to={`${base}/funcoes`}>
               <UserCog size={18} />
               Funções
             </NavLink>
           )}
-          {membership.role === "ORGANIZER" && (
+          {canOrganizationAction(permissions, "message.manage") && (
             <NavLink to={`${base}/mensagens${campaignQuery}`}>
               <MessageSquare size={18} />
               Mensagens
             </NavLink>
           )}
-          {membership.role === "ORGANIZER" && (
+          {canOrganizationAction(permissions, "import.manage") && (
             <NavLink to={`${base}/cadastros-anteriores`}>
               <Users size={18} />
               Cadastros anteriores
             </NavLink>
           )}
-          {membership.role === "ORGANIZER" && (
+          {canOrganizationAction(permissions, "organization.manage") && (
             <NavLink to={`${base}/membros`}>
               <Users size={18} />
               Membros e convites
             </NavLink>
           )}
+          {authorization?.canManageAccess && (
+            <NavLink to={`${base}/acessos${campaignQuery}`}>
+              <ShieldCheck size={18} /> Gestão de acessos
+            </NavLink>
+          )}
           {(auth.eventsEnabled ||
             auth.volunteerRegistrationsReady ||
             auth.camperRegistrationsReady) &&
-            membership.healthEventIds.length > 0 && (
+            canAny("health.read") && (
               <NavLink to={`${base}/saude`}>
                 <ShieldCheck size={18} />
                 Cuidados de saúde
               </NavLink>
             )}
-          {(auth.access?.organizations.length ?? 0) >= 2 && (
+          {Math.max(
+            auth.access?.organizations.length ?? 0,
+            auth.access?.scopeOrganizations?.length ?? 0,
+          ) >= 2 && (
             <Link to="/organizacao">
               <Church size={18} />
               Trocar organização
@@ -234,7 +292,8 @@ export function OrganizationLayout() {
             {
               organizationId: organizationId!,
               membership,
-              organization: membership.organization,
+              organization,
+              authorization,
             } satisfies OrgContext
           }
         />

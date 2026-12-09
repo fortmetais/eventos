@@ -171,6 +171,20 @@ try {
       ? "Importação guiada: estrutura adicional da etapa 16 encontrada."
       : "Importação guiada pendente: execute database/manual/16_importacao_candidaturas.sql após 06/13 antes de publicar o novo código.",
   );
+  const accessTables = [
+    "organizacoes.concessoes_evento",
+    "organizacoes.configuracoes_acesso_evento",
+    "acesso.revisoes_permissoes_conta",
+    "acesso.historico_permissoes",
+  ];
+  const accessReady = accessTables.every((table) => found.has(table));
+  console.info(
+    accessReady
+      ? "Gestão de acessos: quatro tabelas da etapa 23 encontradas."
+      : "Gestão de acessos pendente: aplique database/manual/23_gestao_acessos_hierarquicos.sql após a etapa 22 antes de habilitar SCOPED_ACCESS_ENABLED.",
+  );
+  if (process.env.SCOPED_ACCESS_ENABLED === "true" && !accessReady)
+    process.exitCode = 1;
 } catch (error) {
   const code =
     typeof error === "object" && error !== null && "errorCode" in error

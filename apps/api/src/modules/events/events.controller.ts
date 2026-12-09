@@ -26,6 +26,7 @@ export class EventsController {
         account(req).id,
         formInput(req),
         req.file,
+        req.authorization,
       ),
     );
   };
@@ -33,9 +34,10 @@ export class EventsController {
     res.json(
       await this.service.administrative(
         param(req, "organizationId"),
-        req.membership?.role === "HEALTH"
+        !req.authorization && req.membership?.role === "HEALTH"
           ? req.membership.healthEventIds
           : undefined,
+        req.authorization,
       ),
     );
   };
@@ -49,6 +51,7 @@ export class EventsController {
           formInput(req),
           eventArtworkFile(req, "artwork"),
           eventArtworkFile(req, "mobileArtwork"),
+          req.authorization,
         ),
       );
   };
@@ -60,6 +63,7 @@ export class EventsController {
         formInput(req),
         eventArtworkFile(req, "artwork"),
         eventArtworkFile(req, "mobileArtwork"),
+        req.authorization,
       ),
     );
   };
@@ -70,6 +74,7 @@ export class EventsController {
         param(req, "eventId"),
         account(req).id,
         req.body,
+        req.authorization,
       ),
     );
   };
@@ -79,6 +84,7 @@ export class EventsController {
         param(req, "organizationId"),
         param(req, "eventId"),
         req.body,
+        req.authorization,
       ),
     );
   };
@@ -91,6 +97,7 @@ export class EventsController {
           param(req, "campaignId"),
           formInput(req),
           req.file,
+          req.authorization,
         ),
       );
   };
@@ -100,6 +107,7 @@ export class EventsController {
         param(req, "organizationId"),
         param(req, "campaignId"),
         param(req, "formId"),
+        req.authorization,
       ),
     );
   };
@@ -139,6 +147,7 @@ export class EventsController {
           account(req).id,
           formInput(req),
           req.file,
+          req.authorization,
         ),
       );
   };

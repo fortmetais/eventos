@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { useOrganization } from "./Organization";
 import { Field, Notice, PageHeading } from "../components/ui";
+import { canOrganizationAction } from "../lib/organization-permissions";
 import { EventParticipantImportWizard } from "../components/EventParticipantImportWizard";
 import {
   importFields,
@@ -42,7 +43,7 @@ function Original({ answers }: { answers: OriginalAnswers }) {
 }
 export function ParticipantImports() {
   const org = useOrganization();
-  if (org.membership.role !== "ORGANIZER")
+  if (!canOrganizationAction(org, "import.manage"))
     return <Notice>A importação é restrita ao organizador.</Notice>;
   return (
     <ImportPanel key={org.organizationId} organizationId={org.organizationId} />

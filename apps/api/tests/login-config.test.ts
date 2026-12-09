@@ -23,6 +23,7 @@ describe("configuração do login", () => {
         "timeZone",
         "eventsEnabled",
         "eventManagementEnabled",
+        "scopedAccessEnabled",
         "volunteerRegistrationsEnabled",
         "volunteerRegistrationsReady",
         "camperRegistrationsEnabled",

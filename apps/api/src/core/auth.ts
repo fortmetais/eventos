@@ -7,6 +7,16 @@ import type {
 } from "@prisma/client";
 import { assert } from "./errors.js";
 import { id } from "./security.js";
+import {
+  assertAction,
+  assertEventAccess,
+  assertRegistrationAccess,
+  registrationWhere,
+  resolveOrganizationAuthorization,
+  type OrganizationAuthorization,
+  type ScopedAction,
+  type ScopedAccessOptions,
+} from "./access-policy.js";
 
 export interface VerifiedIdentity {
   id: string;
@@ -21,6 +31,7 @@ declare global {
     interface Request {
       account?: Account;
       membership?: Membership;
+      authorization?: OrganizationAuthorization;
       passwordChangeRequired?: boolean;
     }
   }
@@ -69,9 +80,69 @@ export function organizationAccess(
   db: PrismaClient,
   roles: MemberRole[],
   allowPlatformAdmin = false,
+  action?: ScopedAction,
+  options?: ScopedAccessOptions,
 ): RequestHandler {
   return async (request, _response, next) => {
     const organizationId = id.parse(request.params.organizationId);
+    if (options?.enabled) {
+      const authorization = await resolveOrganizationAuthorization(
+        db,
+        request.account!.id,
+        organizationId,
+        options,
+      );
+      let eventId = request.params.eventId
+        ? id.parse(request.params.eventId)
+        : undefined;
+      if (request.params.registrationId) {
+        const registration = await db.registration.findFirst({
+          where: {
+            AND: [
+              action === "health.read" ? {} : registrationWhere(authorization),
+              {
+                id: id.parse(request.params.registrationId),
+                campaign: { event: { organizationId } },
+              },
+            ],
+          },
+          select: {
+            accountId: true,
+            teamId: true,
+            camperTeamId: true,
+            campaign: { select: { eventId: true, kind: true } },
+          },
+        });
+        assert(registration, 404, "Inscrição não encontrada.");
+        if (action !== "health.read")
+          assertRegistrationAccess(authorization, registration);
+        eventId = registration.campaign.eventId;
+      } else if (request.params.campaignId) {
+        const campaign = await db.campaign.findFirst({
+          where: {
+            id: id.parse(request.params.campaignId),
+            event: { organizationId },
+          },
+          select: { eventId: true },
+        });
+        assert(campaign, 404, "Campanha não encontrada.");
+        eventId = campaign.eventId;
+      }
+      if (eventId) assertEventAccess(authorization, eventId);
+      authorization.boundEventId = eventId;
+      assertAction(
+        authorization,
+        action ??
+          (roles.length === 1 && roles[0] === "ORGANIZER"
+            ? "organization.manage"
+            : "event.read"),
+        eventId,
+      );
+      request.authorization = authorization;
+      request.membership = authorization.membership ?? undefined;
+      next();
+      return;
+    }
     const organization = await db.organization.findUnique({
       where: { id: organizationId },
     });

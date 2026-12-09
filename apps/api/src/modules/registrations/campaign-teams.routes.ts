@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { account, organizationAccess } from "../../core/auth.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { param } from "../../core/security.js";
 import { CampaignTeamsService } from "./campaign-teams.service.js";
 
@@ -9,17 +10,31 @@ export function campaignTeamsRoutes(
   auth: RequestHandler,
   limit: RequestHandler,
   volunteersOnly: boolean,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const router = Router();
   const service = new CampaignTeamsService(db, volunteersOnly);
-  const read = organizationAccess(db, ["ORGANIZER", "SECRETARY"]);
-  const write = organizationAccess(db, ["ORGANIZER"]);
+  const read = organizationAccess(
+    db,
+    ["ORGANIZER", "SECRETARY"],
+    false,
+    "registration.read",
+    accessOptions,
+  );
+  const write = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    false,
+    "team.manage",
+    accessOptions,
+  );
   const base = "/organizations/:organizationId/campaigns/:campaignId/teams";
   router.get(base, auth, read, async (req, res) =>
     res.json(
       await service.list(
         param(req, "organizationId"),
         param(req, "campaignId"),
+        req.authorization,
       ),
     ),
   );
@@ -32,6 +47,7 @@ export function campaignTeamsRoutes(
           param(req, "campaignId"),
           account(req).id,
           req.body,
+          req.authorization,
         ),
       ),
   );
@@ -43,6 +59,7 @@ export function campaignTeamsRoutes(
         param(req, "teamId"),
         account(req).id,
         req.body,
+        req.authorization,
       ),
     ),
   );
@@ -53,6 +70,7 @@ export function campaignTeamsRoutes(
         param(req, "campaignId"),
         param(req, "teamId"),
         account(req).id,
+        req.authorization,
       ),
     ),
   );

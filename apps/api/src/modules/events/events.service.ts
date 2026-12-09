@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { assert } from "../../core/errors.js";
+import {
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import { json } from "../../core/security.js";
 import {
   eventThumbnail,
@@ -77,19 +81,25 @@ export class EventsService {
     try {
       return await save({ ...config, banner });
     } catch (error) {
-      await this.bannerStorage
-        .remove(banner.bucket, banner.key)
-        .catch(() =>
-          logOperationalEvent({
-            level: "warn",
-            event: "form_banner_cleanup_failed",
-          }),
-        );
+      await this.bannerStorage.remove(banner.bucket, banner.key).catch(() =>
+        logOperationalEvent({
+          level: "warn",
+          event: "form_banner_cleanup_failed",
+        }),
+      );
       throw error;
     }
   }
-  administrative(organizationId: string, authorizedEvents?: string[]) {
-    return this.repo.administrative(organizationId, authorizedEvents);
+  administrative(
+    organizationId: string,
+    authorizedEvents?: string[],
+    authorization?: OrganizationAuthorization,
+  ) {
+    return this.repo.administrative(
+      organizationId,
+      authorizedEvents,
+      authorization,
+    );
   }
   private async withEventArtwork<T>(
     organizationId: string,
@@ -102,6 +112,7 @@ export class EventsService {
       tx: Prisma.TransactionClient,
       images: EventArtworkValues,
     ) => Promise<T>,
+    authorization?: OrganizationAuthorization,
   ) {
     assert(
       !mobileFile || !removeMobile,
@@ -126,6 +137,13 @@ export class EventsService {
     let result: T;
     try {
       result = await this.repo.db.$transaction(async (tx) => {
+        if (authorization)
+          await reauthorize(
+            tx,
+            authorization,
+            "event.configure",
+            editing ? eventId : undefined,
+          );
         if (editing) {
           await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
           const current = await tx.event.findFirst({
@@ -176,6 +194,7 @@ export class EventsService {
     input: unknown,
     file?: Express.Multer.File,
     mobileFile?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const { departments, removeMobileArtwork, ...eventInput } = (
       input && typeof input === "object" && !Array.isArray(input) ? input : {}
@@ -233,6 +252,7 @@ export class EventsService {
         });
         return event;
       },
+      authorization,
     );
   }
   async volunteerForm(organizationId: string, eventId: string) {
@@ -304,6 +324,7 @@ export class EventsService {
     actorId: string,
     input: unknown,
     file?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const config = formSchema.parse(input);
     const departmentsRepo = new DepartmentsRepository(this.repo.db);
@@ -349,6 +370,7 @@ export class EventsService {
       "VOLUNTEER",
       config,
       file,
+      authorization,
     );
   }
   async publishCamperForm(
@@ -357,6 +379,7 @@ export class EventsService {
     actorId: string,
     input: unknown,
     file?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const config = formSchema.parse(input);
     assert(
@@ -382,6 +405,7 @@ export class EventsService {
       "CAMPER",
       config,
       file,
+      authorization,
     );
   }
   private publishRegistrationForm(
@@ -391,6 +415,7 @@ export class EventsService {
     kind: "VOLUNTEER" | "CAMPER",
     config: FormConfig,
     file?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     return this.withFormBanner(
       organizationId,
@@ -399,6 +424,8 @@ export class EventsService {
       file,
       (config) =>
         this.repo.db.$transaction(async (tx) => {
+          if (authorization)
+            await reauthorize(tx, authorization, "form.manage", eventId);
           await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
           const event = await tx.event.findFirst({
             where: { id: eventId, organizationId },
@@ -504,6 +531,7 @@ export class EventsService {
     input: unknown,
     file?: Express.Multer.File,
     mobileFile?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const { removeMobileArtwork, ...eventInput } = z
       .object({ removeMobileArtwork: z.boolean().default(false) })
@@ -550,6 +578,7 @@ export class EventsService {
           },
         });
       },
+      authorization,
     );
   }
   async status(
@@ -557,9 +586,12 @@ export class EventsService {
     eventId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const { status } = eventStatusSchema.parse(input);
     return this.repo.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "event.configure", eventId);
       const event = await tx.event.findFirst({
         where: { id: eventId, organizationId },
         include: {
@@ -606,7 +638,12 @@ export class EventsService {
       return updated;
     });
   }
-  async saveCampaign(organizationId: string, eventId: string, input: unknown) {
+  async saveCampaign(
+    organizationId: string,
+    eventId: string,
+    input: unknown,
+    authorization?: OrganizationAuthorization,
+  ) {
     const data = campaignSchema.parse(input);
     assert(
       !this.volunteersOnly || data.kind === "VOLUNTEER",
@@ -614,6 +651,8 @@ export class EventsService {
       "Campanha indisponível.",
     );
     return this.repo.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "event.configure", eventId);
       await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({
         where: { id: eventId, organizationId },
@@ -650,6 +689,7 @@ export class EventsService {
     campaignId: string,
     input: unknown,
     file?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const config = formSchema.parse(input);
     const target = await this.repo.db.campaign.findFirst({
@@ -664,6 +704,8 @@ export class EventsService {
       file,
       (config) =>
         this.repo.db.$transaction(async (tx) => {
+          if (authorization)
+            await reauthorize(tx, authorization, "form.manage", target.eventId);
           await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id = ${campaignId}::uuid FOR UPDATE`;
           const campaign = await tx.campaign.findFirst({
             where: { id: campaignId, event: { organizationId } },
@@ -692,7 +734,28 @@ export class EventsService {
     organizationId: string,
     campaignId: string,
     formId: string,
+    authorization?: OrganizationAuthorization,
   ) {
+    if (authorization) {
+      return this.repo.db.$transaction(async (tx) => {
+        const campaign = await tx.campaign.findFirst({
+          where: { id: campaignId, event: { organizationId } },
+          select: { eventId: true },
+        });
+        assert(campaign, 404, "Campanha não encontrada.");
+        await reauthorize(tx, authorization, "form.manage", campaign.eventId);
+        const form = await tx.formVersion.findFirst({
+          where: { id: formId, campaignId },
+        });
+        assert(form, 404, "Ficha não encontrada.");
+        return form.publishedAt
+          ? form
+          : tx.formVersion.update({
+              where: { id: formId },
+              data: { publishedAt: new Date() },
+            });
+      });
+    }
     const form = await this.repo.db.formVersion.findFirst({
       where: {
         id: formId,

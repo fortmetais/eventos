@@ -1,6 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import type { OrganizationAuthorization } from "../../core/access-policy.js";
+import {
+  requireRegistrationAction,
+  scopedRegistrationMutation,
+} from "./scoped-registration-access.js";
 import { hashToken, json } from "../../core/security.js";
 import type { DecisionEmailSender } from "../../core/decision-mail.js";
 import { guardianSignSchema, requiresGuardian } from "./guardian.validation.js";
@@ -178,7 +183,17 @@ export class GuardianService {
     });
     return item ? this.summary(item) : null;
   }
-  async state(organizationId: string, registrationId: string) {
+  async state(
+    organizationId: string,
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    await requireRegistrationAction(
+      this.db,
+      authorization,
+      registrationId,
+      "guardian.manage",
+    );
     const registration = await this.db.registration.findFirst({
       where: { id: registrationId, campaign: { event: { organizationId } } },
       select: {
@@ -238,7 +253,10 @@ export class GuardianService {
       },
     };
   }
-  async deliver(registrationId: string) {
+  async deliver(
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     const item = await this.db.guardianAuthorization.findUnique({
       where: { registrationId },
       include,
@@ -247,18 +265,25 @@ export class GuardianService {
     this.active(item);
     const message = this.messages(item);
     if (!message.email) return;
-    const claim = await this.db.guardianAuthorization.updateMany({
-      where: {
-        id: item.id,
-        signedAt: null,
-        expiresAt: item.expiresAt,
-        OR: [
-          { emailStartedAt: null },
-          { emailStartedAt: { lt: new Date(Date.now() - 60000) } },
-        ],
-      },
-      data: { emailStartedAt: new Date(), emailStatus: "ENVIANDO" },
-    });
+    const claim = await scopedRegistrationMutation(
+      this.db,
+      authorization,
+      registrationId,
+      "guardian.manage",
+      (tx) =>
+        tx.guardianAuthorization.updateMany({
+          where: {
+            id: item.id,
+            signedAt: null,
+            expiresAt: item.expiresAt,
+            OR: [
+              { emailStartedAt: null },
+              { emailStartedAt: { lt: new Date(Date.now() - 60000) } },
+            ],
+          },
+          data: { emailStartedAt: new Date(), emailStatus: "ENVIANDO" },
+        }),
+    );
     if (!claim.count) return;
     let status = "FALHA";
     try {
@@ -276,10 +301,21 @@ export class GuardianService {
       data: { emailStatus: status },
     });
   }
-  async renew(organizationId: string, registrationId: string) {
-    await this.state(organizationId, registrationId);
+  async renew(
+    organizationId: string,
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    await this.state(organizationId, registrationId, authorization);
     await this.requireReady();
     await this.db.$transaction(async (tx) => {
+      await requireRegistrationAction(
+        tx,
+        authorization,
+        registrationId,
+        "guardian.manage",
+        true,
+      );
       await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id = ${registrationId}::uuid FOR UPDATE`;
       const item = await tx.guardianAuthorization.findUnique({
         where: { registrationId },
@@ -359,7 +395,7 @@ export class GuardianService {
     });
     // Creating or rotating an administrative link must not send a message.
     // Delivery remains an explicit action through the existing email endpoint.
-    return this.state(organizationId, registrationId);
+    return this.state(organizationId, registrationId, authorization);
   }
   private async authorized(
     tx: Prisma.TransactionClient,

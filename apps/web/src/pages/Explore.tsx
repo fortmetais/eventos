@@ -107,10 +107,8 @@ export function Explore() {
     return (
       <div className="narrow-shell">
         <section className="panel">
-          <span className="eyebrow">BEM-VINDO AO ENCONTRO</span>
-          <h1>
-            {admin ? "Comece pela sua comunidade." : "Bem-vindo ao Encontro."}
-          </h1>
+          <span className="eyebrow">BEM-VINDO AO FAC</span>
+          <h1>{admin ? "Comece pela sua comunidade." : "Bem-vindo ao FAC."}</h1>
           <p>
             {admin
               ? "Cadastre as paróquias, convide os responsáveis e organize quem vai cuidar dos próximos encontros."

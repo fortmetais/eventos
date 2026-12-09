@@ -14,6 +14,64 @@ const operations: Operation[] = [
   { method: "get", path: "/config", summary: "Configuração pública do Auth" },
   {
     method: "get",
+    path: "/access-management",
+    security: "account",
+    summary: "Consultar árvore de acessos dentro do alcance do gestor",
+    query: ["organizationId", "eventId", "q", "page", "pageSize"],
+  },
+  {
+    method: "get",
+    path: "/access-management/subjects/{kind}/{subjectId}",
+    security: "account",
+    summary:
+      "Consultar vínculos, capacidades e histórico de ACCOUNT ou REGISTRATION",
+    query: ["organizationId", "eventId"],
+  },
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/authorization-context",
+    security: "account",
+    summary: "Consultar capacidades efetivas do usuário na organização",
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/events/{eventId}/access-grants",
+    security: "account",
+    summary: "Criar cargo explícito ou reserva sem conta; não envia convite",
+  },
+  ...["patch", "delete"].map((method) => ({
+    method,
+    path: "/organizations/{organizationId}/events/{eventId}/access-grants/{grantId}",
+    security: "account" as const,
+    summary:
+      method === "patch"
+        ? "Alterar cargo/escopo com revisão concorrente"
+        : "Revogar cargo com revisão, preservando histórico",
+  })),
+  ...["activate", "suspend"].map((action) => ({
+    method: "post",
+    path: `/organizations/{organizationId}/events/{eventId}/access-grants/{grantId}/${action}`,
+    security: "account" as const,
+    summary:
+      action === "activate"
+        ? "Ativar cargo após verificar conta e origem; exige revisão"
+        : "Suspender cargo; exige revisão",
+  })),
+  {
+    method: "put",
+    path: "/organizations/{organizationId}/events/{eventId}/access-settings",
+    security: "account",
+    summary:
+      "Configurar departamento ANJOS com revisão; somente administração/organizador",
+  },
+  {
+    method: "patch",
+    path: "/admin/accounts/{accountId}/platform-access",
+    security: "account",
+    summary: "Alterar administração global com revisão e confirmação explícita",
+  },
+  {
+    method: "get",
     path: "/organizations/{organizationId}/participant-imports",
     summary:
       "Disponibilidade e lotes de cadastros anteriores; somente organizador",
@@ -1180,7 +1238,7 @@ for (const operation of operations) {
 export const openapi = {
   openapi: "3.0.3",
   info: {
-    title: "Encontro — API de eventos",
+    title: "FAC — API de eventos",
     version: "0.1.0",
     description:
       "Conta global, organizações isoladas e inscrições sem conta obrigatória. Contratos detalhados em docs/api.md.",

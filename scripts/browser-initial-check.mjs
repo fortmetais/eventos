@@ -25,7 +25,7 @@ try {
   if ((await readiness.json()).eventsEnabled !== false)
     throw new Error("Esta verificação exige a etapa administrativa.");
   await page.goto(target, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { name: "Bem-vindo ao Encontro." }).waitFor();
+  await page.getByRole("heading", { name: "Bem-vindo ao FAC." }).waitFor();
   if (
     await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)
   )

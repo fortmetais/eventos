@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import {
+  assertAction,
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import { json } from "../../core/security.js";
 import { registrationInclude } from "./registrations.repository.js";
 import { requiresGuardian } from "./guardian.validation.js";
@@ -42,6 +47,7 @@ export class RegistrationCorrectionsService {
     actorId: string,
     input: unknown,
     importedOnly = false,
+    authorization?: OrganizationAuthorization,
   ) {
     const data = registrationCorrectionSchema.parse(input);
     await this.requireReady();
@@ -55,6 +61,9 @@ export class RegistrationCorrectionsService {
     >`SELECT to_regclass('inscricoes.autorizacoes_responsavel') IS NOT NULL AS ready`;
     await this.db.$transaction(
       async (tx) => {
+        const currentAuthorization = authorization
+          ? await reauthorize(tx, authorization, "registration.correct")
+          : undefined;
         await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id=${candidate.campaignId}::uuid FOR UPDATE`;
         await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id=${registrationId}::uuid FOR UPDATE`;
         const registration = await tx.registration.findFirst({
@@ -80,6 +89,12 @@ export class RegistrationCorrectionsService {
           404,
           "Inscrição não encontrada.",
         );
+        if (currentAuthorization)
+          assertAction(
+            currentAuthorization,
+            "registration.correct",
+            registration.campaign.eventId,
+          );
         assert(
           registration.updatedAt.getTime() === Date.parse(data.updatedAt),
           409,

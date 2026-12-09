@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { eventThumbnail } from "../../core/image-thumbnails.js";
 import type { Prisma } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import {
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import type { ArtworkStorage } from "../../core/artwork-storage.js";
 import type { EventSetupsRepository } from "./event-setups.repository.js";
 import {
@@ -10,6 +14,7 @@ import {
 } from "./event-setups.validation.js";
 import { DepartmentsRepository } from "./departments.repository.js";
 import { requireAvailableEventSlug } from "./event-slug.js";
+import { assertNoAccessResourceReferences } from "../access-management/access-resource-integrity.js";
 
 import { EventArtwork, type StoredArtwork } from "./event-artwork.js";
 
@@ -21,9 +26,12 @@ export class EventSetupsService {
   ) {
     this.artwork = new EventArtwork(storage);
   }
-  async list(organizationId: string) {
+  async list(
+    organizationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     await this.repo.requireReady();
-    return this.repo.list(organizationId);
+    return this.repo.list(organizationId, authorization);
   }
   async updateDetails(
     organizationId: string,
@@ -32,6 +40,7 @@ export class EventSetupsService {
     input: unknown,
     file?: Express.Multer.File,
     mobileFile?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const { event: parsed, removeMobileArtwork } =
       eventDetailsSchema.parse(input);
@@ -57,6 +66,8 @@ export class EventSetupsService {
     let result;
     try {
       result = await this.repo.db.$transaction(async (tx) => {
+        if (authorization)
+          await reauthorize(tx, authorization, "event.configure", eventId);
         await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid
           AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
         const current = await tx.event.findFirst({
@@ -137,6 +148,7 @@ export class EventSetupsService {
     file?: Express.Multer.File,
     editingId?: string,
     mobileFile?: Express.Multer.File,
+    authorization?: OrganizationAuthorization,
   ) {
     const {
       event: parsed,
@@ -184,6 +196,8 @@ export class EventSetupsService {
     let result;
     try {
       result = await this.repo.db.$transaction(async (tx) => {
+        if (authorization)
+          await reauthorize(tx, authorization, "event.configure", editingId);
         if (editingId) {
           await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid
             AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
@@ -283,6 +297,7 @@ export class EventSetupsService {
               409,
               "Um departamento com inscrições não pode ser removido.",
             );
+            await assertNoAccessResourceReferences(tx, "DEPARTMENT", team.id);
             await tx.team.delete({ where: { id: team.id } });
           }
           // Remove conflitos transitórios de nomes em trocas entre departamentos.

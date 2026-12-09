@@ -25,6 +25,7 @@ interface AuthState {
   camperRegistrationsEnabled?: boolean;
   camperRegistrationsReady?: boolean;
   registrationPrefillEnabled?: boolean;
+  scopedAccessEnabled?: boolean;
   temporaryHome?: boolean;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -50,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     useState(false);
   const [registrationPrefillEnabled, setRegistrationPrefillEnabled] =
     useState(false);
+  const [scopedAccessEnabled, setScopedAccessEnabled] = useState(false);
   async function refresh() {
     try {
       setAccess(await api<Access>("/me/access"));
@@ -74,9 +76,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           camperRegistrationsEnabled?: boolean;
           camperRegistrationsReady?: boolean;
           registrationPrefillEnabled?: boolean;
+          scopedAccessEnabled?: boolean;
         }>("/config");
         if (!active) return;
         setEventsEnabled(settings.eventsEnabled ?? true);
+        setScopedAccessEnabled(settings.scopedAccessEnabled ?? false);
         setVolunteerRegistrationsEnabled(
           settings.volunteerRegistrationsEnabled ?? false,
         );
@@ -156,6 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         camperRegistrationsEnabled,
         camperRegistrationsReady,
         registrationPrefillEnabled,
+        scopedAccessEnabled,
         temporaryHome,
         refresh,
         logout,

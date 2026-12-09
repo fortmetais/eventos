@@ -3,10 +3,23 @@ import { account } from "../../core/auth.js";
 import { invitationToken, pageQuery, param } from "../../core/security.js";
 import type { OrganizationsService } from "./organizations.service.js";
 import { parseMultipartBody } from "../../core/http-input.js";
+import type { PrismaClient } from "@prisma/client";
+import {
+  discoverOrganizationAuthorizations,
+  type ScopedAccessOptions,
+} from "../../core/access-policy.js";
+import type { AccessManagementService } from "../access-management/access-management.service.js";
 const input = (request: Request) =>
   parseMultipartBody(request, "Os dados da organização não puderam ser lidos.");
 export class OrganizationsController {
-  constructor(private service: OrganizationsService) {}
+  constructor(
+    private service: OrganizationsService,
+    private scoped?: {
+      db: PrismaClient;
+      options: ScopedAccessOptions;
+      management: AccessManagementService;
+    },
+  ) {}
   publicParishes = async (_req: Request, res: Response) => {
     res.json(await this.service.publicParishes());
   };
@@ -56,6 +69,20 @@ export class OrganizationsController {
     res.json({
       account: account(req),
       organizations: await this.service.mine(account(req).id),
+      ...(this.scoped?.options.enabled
+        ? {
+            scopedAccessEnabled: true,
+            scopeOrganizations: await discoverOrganizationAuthorizations(
+              this.scoped.db,
+              account(req).id,
+              this.scoped.options,
+            ),
+            accessManagement:
+              await this.scoped.management.managementCapabilities(
+                account(req).id,
+              ),
+          }
+        : {}),
     });
   };
   members = async (req: Request, res: Response) => {

@@ -38,9 +38,13 @@ export class MediaController {
   };
   registrationPhoto = async (req: Request, res: Response) => {
     res.json(
-      await this.service.registrationPhoto(param(req, "registrationId"), {
-        organizationId: param(req, "organizationId"),
-      }),
+      await this.service.registrationPhoto(
+        param(req, "registrationId"),
+        {
+          organizationId: param(req, "organizationId"),
+        },
+        req.authorization,
+      ),
     );
   };
   ownRegistrationPhoto = async (req: Request, res: Response) => {

@@ -55,6 +55,11 @@ const OrganizationFunctions = lazy(() =>
     default: m.OrganizationFunctions,
   })),
 );
+const AccessManagement = lazy(() =>
+  import("./pages/AccessManagement").then((m) => ({
+    default: m.AccessManagement,
+  })),
+);
 const ParticipantImports = lazy(() =>
   import("./pages/ParticipantImports").then((m) => ({
     default: m.ParticipantImports,
@@ -148,104 +153,128 @@ export function App() {
     <AuthProvider>
       <BrowserRouter>
         <UnsavedChangesProvider>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Explore />} />
-            <Route path="eventos" element={<Explore />} />
-            <Route path="eventos/:id" element={<EventDetail />} />
-            <Route path="inscricao/:campaignId" element={<Registration />} />
-            <Route path="resposta/:noticeId" element={<DecisionResponse />} />
-            <Route path="r" element={<ShortDecisionResponse />} />
-            <Route
-              path="autorizacao/:authorizationId"
-              element={<GuardianAuthorization />}
-            />
-            <Route path="entrar" element={<Login />} />
-            <Route path="nova-senha" element={<NewPassword />} />
-            <Route path="convite/:token" element={<Invitation />} />
-            <Route
-              path="meu-perfil"
-              element={
-                <Protected>
-                  <Profile />
-                </Protected>
-              }
-            />
-            <Route
-              path="admin"
-              element={
-                <Protected admin>
-                  <PlatformAdmin />
-                </Protected>
-              }
-            />
-            <Route
-              path="admin/organizacoes/:organizationId/membros"
-              element={
-                <Protected admin>
-                  <AdminMembers />
-                </Protected>
-              }
-            />
-            <Route
-              path="organizacao"
-              element={
-                <Protected>
-                  <OrganizationPicker />
-                </Protected>
-              }
-            />
-            <Route
-              path="admin/organizacoes/:organizationId/funcoes"
-              element={
-                <Protected admin>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Explore />} />
+              <Route path="eventos" element={<Explore />} />
+              <Route path="eventos/:id" element={<EventDetail />} />
+              <Route path="inscricao/:campaignId" element={<Registration />} />
+              <Route path="resposta/:noticeId" element={<DecisionResponse />} />
+              <Route path="r" element={<ShortDecisionResponse />} />
+              <Route
+                path="autorizacao/:authorizationId"
+                element={<GuardianAuthorization />}
+              />
+              <Route path="entrar" element={<Login />} />
+              <Route path="nova-senha" element={<NewPassword />} />
+              <Route path="convite/:token" element={<Invitation />} />
+              <Route
+                path="meu-perfil"
+                element={
+                  <Protected>
+                    <Profile />
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin"
+                element={
+                  <Protected admin>
+                    <PlatformAdmin />
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/acessos"
+                element={
+                  <Protected admin>
+                    <AccessManagement />
+                  </Protected>
+                }
+              />
+              <Route
+                path="acessos"
+                element={
+                  <Protected>
+                    <AccessManagement />
+                  </Protected>
+                }
+              />
+              <Route
+                path="organizacao/:organizationId/acessos"
+                element={
+                  <Protected>
+                    <AccessManagement />
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/organizacoes/:organizationId/membros"
+                element={
+                  <Protected admin>
+                    <AdminMembers />
+                  </Protected>
+                }
+              />
+              <Route
+                path="organizacao"
+                element={
+                  <Protected>
+                    <OrganizationPicker />
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/organizacoes/:organizationId/funcoes"
+                element={
+                  <Protected admin>
+                    <div className="narrow-shell">
+                      <OrganizationFunctions />
+                    </div>
+                  </Protected>
+                }
+              />
+              <Route
+                path="organizacao/:organizationId"
+                element={
+                  <Protected>
+                    <OrganizationLayout />
+                  </Protected>
+                }
+              >
+                <Route index element={<OrganizationDashboard />} />
+                <Route path="eventos" element={<ManageEvents />} />
+                <Route
+                  path="eventos/:eventId/ficha-servos"
+                  element={<VolunteerFormSetup />}
+                />
+                <Route
+                  path="eventos/:eventId/ficha-campistas"
+                  element={<CamperFormSetup />}
+                />
+                <Route path="inscricoes" element={<ReviewRegistrations />} />
+                <Route path="mensagens" element={<EventMessages />} />
+                <Route path="membros" element={<Members />} />
+                <Route path="funcoes" element={<OrganizationFunctions />} />
+                <Route
+                  path="cadastros-anteriores"
+                  element={<ParticipantImports />}
+                />
+                <Route path="saude" element={<Health />} />
+              </Route>
+              <Route
+                path="*"
+                element={
                   <div className="narrow-shell">
-                    <OrganizationFunctions />
+                    <Notice>Esta página não foi encontrada.</Notice>
+                    <a className="button outline" href="/">
+                      Voltar para os eventos
+                    </a>
                   </div>
-                </Protected>
-              }
-            />
-            <Route
-              path="organizacao/:organizationId"
-              element={
-                <Protected>
-                  <OrganizationLayout />
-                </Protected>
-              }
-            >
-              <Route index element={<OrganizationDashboard />} />
-              <Route path="eventos" element={<ManageEvents />} />
-              <Route
-                path="eventos/:eventId/ficha-servos"
-                element={<VolunteerFormSetup />}
+                }
               />
-              <Route
-                path="eventos/:eventId/ficha-campistas"
-                element={<CamperFormSetup />}
-              />
-              <Route path="inscricoes" element={<ReviewRegistrations />} />
-              <Route path="mensagens" element={<EventMessages />} />
-              <Route path="membros" element={<Members />} />
-              <Route path="funcoes" element={<OrganizationFunctions />} />
-              <Route
-                path="cadastros-anteriores"
-                element={<ParticipantImports />}
-              />
-              <Route path="saude" element={<Health />} />
             </Route>
-            <Route
-              path="*"
-              element={
-                <div className="narrow-shell">
-                  <Notice>Esta página não foi encontrada.</Notice>
-                  <a className="button outline" href="/">
-                    Voltar para os eventos
-                  </a>
-                </div>
-              }
-            />
-          </Route>
-        </Routes>
+          </Routes>
         </UnsavedChangesProvider>
       </BrowserRouter>
     </AuthProvider>

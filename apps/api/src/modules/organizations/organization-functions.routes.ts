@@ -3,15 +3,23 @@ import type { PrismaClient } from "@prisma/client";
 import { account, organizationAccess } from "../../core/auth.js";
 import { param } from "../../core/security.js";
 import { OrganizationFunctionsService } from "./organization-functions.service.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 
 export function organizationFunctionsRoutes(
   db: PrismaClient,
   auth: RequestHandler,
   limit: RequestHandler,
+  accessOptions?: ScopedAccessOptions,
 ) {
   const router = Router();
-  const service = new OrganizationFunctionsService(db);
-  const access = organizationAccess(db, ["ORGANIZER"], true);
+  const service = new OrganizationFunctionsService(db, accessOptions?.enabled);
+  const access = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "organization.manage",
+    accessOptions,
+  );
   const path = "/organizations/:organizationId/functions";
   router.get(path, auth, access, async (req, res) =>
     res.json(await service.list(param(req, "organizationId"))),

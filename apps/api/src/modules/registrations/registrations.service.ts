@@ -5,6 +5,13 @@ import {
   type RegistrationStatus,
 } from "@prisma/client";
 import { assert, AppError } from "../../core/errors.js";
+import {
+  assertAction,
+  assertEventAccess,
+  registrationWhere,
+  reauthorize,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 import { hashToken, newToken, json } from "../../core/security.js";
 import {
   campaignIsOpen,
@@ -34,11 +41,16 @@ import {
 import { departmentCapacitySchema } from "../events/departments.validation.js";
 import type { GuardianService } from "./guardian.service.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
+import { assertNoAccessResourceReferences } from "../access-management/access-resource-integrity.js";
 import { requiresGuardian } from "./guardian.validation.js";
 import { sanitizeHidden } from "@fac/form-layout";
 import { readRegistrationCorrections } from "./registration-corrections-history.js";
 import { EventRegistrationSummaryService } from "./event-registration-summary.service.js";
 import { CamperTeamsRepository } from "./camper-teams.repository.js";
+import {
+  hasFullRegistrationRead,
+  scopedRegistrationView,
+} from "./scoped-registration-access.js";
 import {
   basicCamperTeam,
   normalizeRegistrationTeam,
@@ -61,11 +73,15 @@ export class RegistrationsService {
     private notices?: DecisionNoticesService,
     private guardians?: GuardianService,
   ) {}
-  summary(organizationId: string, eventId: string) {
+  summary(
+    organizationId: string,
+    eventId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     return new EventRegistrationSummaryService(
       this.repo.db,
       this.volunteersOnly,
-    ).read(organizationId, eventId);
+    ).read(organizationId, eventId, authorization);
   }
   private async guardianAuthorizationTableReady() {
     // Existing signatures remain evidence even when link sending is not configured.
@@ -449,6 +465,7 @@ export class RegistrationsService {
     filters: RegistrationFilters,
     page: number,
     pageSize: number,
+    authorization?: OrganizationAuthorization,
   ) {
     const where: Prisma.RegistrationWhereInput = {
       campaign: {
@@ -483,6 +500,17 @@ export class RegistrationsService {
             }
           : {}),
     };
+    if (authorization) {
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        registrationWhere(authorization),
+      ];
+      if (filters.eventId) assertEventAccess(authorization, filters.eventId);
+    }
     const [items, total] =
       filters.q !== undefined ||
       filters.teamId !== undefined ||
@@ -496,6 +524,7 @@ export class RegistrationsService {
             this.volunteersOnly,
             (page - 1) * pageSize,
             pageSize,
+            authorization,
           )
         : await this.repo.list(where, (page - 1) * pageSize, pageSize);
     const summaries = this.notices
@@ -507,20 +536,30 @@ export class RegistrationsService {
     const itemsWithPendingInformation =
       await this.withPendingInformation(items);
     return {
-      items: itemsWithPendingInformation.map((item) => ({
-        ...normalizeRegistrationTeam(item),
-        decisionSummary: summaries.get(item.id) ?? {
-          ready: false,
-          notice: null,
-        },
-      })),
+      items: itemsWithPendingInformation.map((item) =>
+        scopedRegistrationView(authorization, {
+          ...normalizeRegistrationTeam(item),
+          decisionSummary: summaries.get(item.id) ?? {
+            ready: false,
+            notice: null,
+          },
+        }),
+      ),
       total,
       page,
       pageSize,
     };
   }
-  async detail(organizationId: string, registrationId: string) {
-    const result = await this.repo.find(organizationId, registrationId);
+  async detail(
+    organizationId: string,
+    registrationId: string,
+    authorization?: OrganizationAuthorization,
+  ) {
+    const result = await this.repo.find(
+      organizationId,
+      registrationId,
+      authorization,
+    );
     assert(result, 404, "Inscrição não encontrada.");
     assert(
       !this.volunteersOnly || result.campaign.kind === "VOLUNTEER",
@@ -532,14 +571,16 @@ export class RegistrationsService {
       this.notices
         ? this.notices.summaries(organizationId, [registrationId])
         : Promise.resolve(new Map()),
-      readRegistrationCorrections(
-        this.repo.db,
-        organizationId,
-        registrationId,
-        result.form.config as unknown as FormConfig,
-      ),
+      hasFullRegistrationRead(authorization, result.campaign.eventId)
+        ? readRegistrationCorrections(
+            this.repo.db,
+            organizationId,
+            registrationId,
+            result.form.config as unknown as FormConfig,
+          )
+        : Promise.resolve(null),
     ]);
-    return {
+    const detail = {
       ...normalizeRegistrationTeam(items[0]),
       corrections,
       decisionSummary: summaries.get(registrationId) ?? {
@@ -547,12 +588,14 @@ export class RegistrationsService {
         notice: null,
       },
     };
+    return scopedRegistrationView(authorization, detail);
   }
   async transition(
     organizationId: string,
     registrationId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const data = statusSchema.parse(input);
     const noticesReady = this.notices ? await this.notices.ready() : false;
@@ -568,14 +611,26 @@ export class RegistrationsService {
       (await this.guardianAuthorizationTableReady());
     const result = await this.repo.db.$transaction(
       async (tx) => {
+        const currentAuthorization = authorization
+          ? await reauthorize(tx, authorization, "registration.decide")
+          : undefined;
         const candidate = await tx.registration.findFirst({
           where: {
             id: registrationId,
             campaign: { event: { organizationId } },
           },
-          select: { campaignId: true, campaign: { select: { kind: true } } },
+          select: {
+            campaignId: true,
+            campaign: { select: { kind: true, eventId: true } },
+          },
         });
         assert(candidate, 404, "Inscrição não encontrada.");
+        if (currentAuthorization)
+          assertAction(
+            currentAuthorization,
+            "registration.decide",
+            candidate.campaign.eventId,
+          );
         assert(
           !this.volunteersOnly || candidate.campaign.kind === "VOLUNTEER",
           404,
@@ -812,10 +867,13 @@ export class RegistrationsService {
     eventId: string,
     input: unknown,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     const data = teamSchema.parse(input);
     await new DepartmentsRepository(this.repo.db).requireReady();
     return this.repo.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "team.manage", eventId);
       await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({
         where: { id: eventId, organizationId },
@@ -857,10 +915,13 @@ export class RegistrationsService {
     eventId: string,
     teamId: string,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     await new DepartmentsRepository(this.repo.db).requireReady();
     return this.repo.db.$transaction(async (tx) => {
-      await requireOrganizationManager(tx, organizationId, actorId);
+      if (authorization)
+        await reauthorize(tx, authorization, "team.manage", eventId);
+      else await requireOrganizationManager(tx, organizationId, actorId);
       await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${eventId}::uuid AND organizacao_id = ${organizationId}::uuid FOR UPDATE`;
       const event = await tx.event.findFirst({
         where: { id: eventId, organizationId },
@@ -901,6 +962,7 @@ export class RegistrationsService {
         "Este departamento está nas preferências de uma ficha publicada e não pode ser excluído.",
         "DEPARTMENT_PUBLISHED",
       );
+      await assertNoAccessResourceReferences(tx, "DEPARTMENT", teamId);
       await tx.team.delete({ where: { id: teamId } });
       await tx.auditLog.create({
         data: {
@@ -919,11 +981,14 @@ export class RegistrationsService {
     teamId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const { capacity } = departmentCapacitySchema.parse(input);
     const repo = new DepartmentsRepository(this.repo.db);
     await repo.requireReady();
     return this.repo.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "team.manage", eventId);
       const team = await tx.team.findFirst({
         where: { id: teamId, eventId, event: { organizationId } },
         select: basicTeam,
@@ -956,16 +1021,27 @@ export class RegistrationsService {
     registrationId: string,
     input: unknown,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     const { teamId } = assignmentSchema.parse(input);
     const departmentsRepo = new DepartmentsRepository(this.repo.db);
     return this.repo.db.$transaction(async (tx) => {
-      await requireOrganizationManager(tx, organizationId, actorId);
+      const currentAuthorization = authorization
+        ? await reauthorize(tx, authorization, "registration.assign")
+        : undefined;
+      if (!authorization)
+        await requireOrganizationManager(tx, organizationId, actorId);
       const candidate = await tx.registration.findFirst({
         where: { id: registrationId, campaign: { event: { organizationId } } },
         select: { campaignId: true, campaign: { select: { eventId: true } } },
       });
       assert(candidate, 404, "Inscrição não encontrada.");
+      if (currentAuthorization)
+        assertAction(
+          currentAuthorization,
+          "registration.assign",
+          candidate.campaign.eventId,
+        );
       // A exclusão de departamentos também começa pelo evento. Compartilhar
       // essa ordem evita disputa entre a chave estrangeira e a inscrição.
       await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id = ${candidate.campaign.eventId}::uuid FOR UPDATE`;
@@ -1137,19 +1213,23 @@ export class RegistrationsService {
   async health(
     organizationId: string,
     registrationId: string,
-    membership: Membership,
+    membership: Membership | undefined,
     actorId: string,
+    authorization?: OrganizationAuthorization,
   ) {
     const registration = await this.repo.db.registration.findFirst({
       where: { id: registrationId, campaign: { event: { organizationId } } },
-      select: { campaign: { select: { eventId: true } }, health: true },
+      select: { campaign: { select: { eventId: true } } },
     });
     assert(registration, 404, "Inscrição não encontrada.");
-    assert(
-      membership.healthEventIds.includes(registration.campaign.eventId),
-      403,
-      "Você não tem autorização de saúde para este evento.",
-    );
+    if (authorization)
+      assertAction(authorization, "health.read", registration.campaign.eventId);
+    else
+      assert(
+        membership?.healthEventIds.includes(registration.campaign.eventId),
+        403,
+        "Você não tem autorização de saúde para este evento.",
+      );
     await this.repo.db.auditLog.create({
       data: {
         organizationId,
@@ -1158,18 +1238,25 @@ export class RegistrationsService {
         entityId: registrationId,
       },
     });
-    return registration.health?.data ?? {};
+    const health = await this.repo.db.healthSubmission.findUnique({
+      where: { registrationId },
+      select: { data: true },
+    });
+    return health?.data ?? {};
   }
   async healthList(
     organizationId: string,
     eventId: string,
-    membership: Membership,
+    membership: Membership | undefined,
+    authorization?: OrganizationAuthorization,
   ) {
-    assert(
-      membership.healthEventIds.includes(eventId),
-      403,
-      "Evento sem autorização de saúde.",
-    );
+    if (authorization) assertAction(authorization, "health.read", eventId);
+    else
+      assert(
+        membership?.healthEventIds.includes(eventId),
+        403,
+        "Evento sem autorização de saúde.",
+      );
     assert(
       await this.repo.db.event.findFirst({
         where: { id: eventId, organizationId },
@@ -1196,9 +1283,12 @@ export class RegistrationsService {
     registrationId: string,
     actorId: string,
     input: unknown,
+    authorization?: OrganizationAuthorization,
   ) {
     const data = manualLinkSchema.parse(input);
     return this.repo.db.$transaction(async (tx) => {
+      if (authorization)
+        await reauthorize(tx, authorization, "organization.manage");
       await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id = ${registrationId}::uuid FOR UPDATE`;
       const registration = await tx.registration.findFirst({
         where: { id: registrationId, campaign: { event: { organizationId } } },

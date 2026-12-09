@@ -19,10 +19,18 @@ export class CamperTeamsRepository {
     );
   }
 
-  async list(organizationId: string, campaignId: string) {
+  async list(
+    organizationId: string,
+    campaignId: string,
+    allowedIds?: string[],
+  ) {
     await this.requireReady();
     const teams = await this.db.camperTeam.findMany({
-      where: { campaignId, campaign: { event: { organizationId } } },
+      where: {
+        campaignId,
+        campaign: { event: { organizationId } },
+        ...(allowedIds ? { id: { in: allowedIds } } : {}),
+      },
       include: {
         campaign: { select: { eventId: true } },
         _count: {

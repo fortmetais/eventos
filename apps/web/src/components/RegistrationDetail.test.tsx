@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { RegistrationDetail } from "./RegistrationDetail";
 import { Modal } from "./Modal";
 import type { Registration, Team } from "../lib/types";
+import type { OrganizationAuthorization } from "../lib/organization-permissions";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   snapshot: {} as Record<string, unknown>,
   role: "ORGANIZER",
   eventsEnabled: true,
+  authorization: undefined as OrganizationAuthorization | undefined,
   loading: false,
   spiritualityResponse: null as boolean | null,
   spiritualityStartsAt: "2026-11-14T17:00:00Z" as string | null,
@@ -56,7 +58,10 @@ vi.mock("../lib/auth", () => ({
   useAuth: () => ({ eventsEnabled: mocks.eventsEnabled }),
 }));
 vi.mock("../pages/Organization", () => ({
-  useOrganization: () => ({ membership: { role: mocks.role } }),
+  useOrganization: () => ({
+    membership: mocks.authorization ? null : { role: mocks.role },
+    authorization: mocks.authorization,
+  }),
 }));
 vi.mock("./GuardianNotice", () => ({
   GuardianNotice: ({
@@ -191,6 +196,7 @@ beforeEach(() => {
   mocks.snapshot = {};
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = true;
+  mocks.authorization = undefined;
   mocks.loading = false;
   mocks.corrections = [];
   mocks.api.mockResolvedValue({
@@ -204,6 +210,37 @@ function expand(title = "Departamento e decisão") {
 }
 
 describe("Ficha completa extraída", () => {
+  it("consulta a ficha sem ações privilegiadas ou APIs de envio para coordenação de equipe somente leitura", () => {
+    mocks.authorization = {
+      roleLabel: "Coordenação de equipe",
+      scopedRole: "TEAM_COORDINATOR",
+      permissions: [],
+      eventPermissions: { event: ["event.read", "registration.read"] },
+      visibleEventIds: ["event"],
+      departmentIds: [],
+      camperTeamIds: ["camper-team"],
+      canManageAccess: false,
+    };
+    mocks.status = "APPROVED";
+    render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={vi.fn()}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: /Editar ficha/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Departamento e decisão" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Convite e presença" }),
+    ).not.toBeInTheDocument();
+    expect(mocks.guardianLoads).not.toHaveBeenCalled();
+    expect(mocks.noticeLoads).not.toHaveBeenCalled();
+  });
   it.each([true, false])(
     "exibe a resposta independente da espiritualidade: %s",
     async (answer) => {

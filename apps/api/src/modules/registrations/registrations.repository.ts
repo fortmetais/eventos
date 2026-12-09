@@ -5,6 +5,11 @@ import {
 } from "@prisma/client";
 import { basicTeam } from "../events/departments.repository.js";
 import { basicCamperTeam } from "./registration-team.js";
+import {
+  registrationSql,
+  registrationWhere,
+  type OrganizationAuthorization,
+} from "../../core/access-policy.js";
 export type RegistrationFilters = {
   eventId?: string;
   campaignId?: string;
@@ -101,10 +106,12 @@ export class RegistrationsRepository {
     volunteersOnly: boolean,
     skip: number,
     take: number,
+    authorization?: OrganizationAuthorization,
   ) {
     const clauses: Prisma.Sql[] = [
       Prisma.sql`e.organizacao_id = ${organizationId}::uuid`,
     ];
+    if (authorization) clauses.push(registrationSql(authorization, "r", "c"));
     if (volunteersOnly) clauses.push(Prisma.sql`c.publico::text = 'SERVO'`);
     if (filters.eventId)
       clauses.push(Prisma.sql`e.evento_id = ${filters.eventId}::uuid`);
@@ -199,6 +206,9 @@ export class RegistrationsRepository {
             where: {
               id: { in: rows.map((row) => row.id) },
               campaign: { event: { organizationId } },
+              ...(authorization
+                ? { AND: registrationWhere(authorization) }
+                : {}),
             },
             include: registrationInclude,
           })
@@ -208,9 +218,17 @@ export class RegistrationsRepository {
       return [items, Number(count.total)] as const;
     });
   }
-  find(organizationId: string, id: string) {
+  find(
+    organizationId: string,
+    id: string,
+    authorization?: OrganizationAuthorization,
+  ) {
     return this.db.registration.findFirst({
-      where: { id, campaign: { event: { organizationId } } },
+      where: {
+        id,
+        campaign: { event: { organizationId } },
+        ...(authorization ? { AND: registrationWhere(authorization) } : {}),
+      },
       include: { ...registrationInclude, form: true, consent: true },
     });
   }
