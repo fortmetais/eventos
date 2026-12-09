@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import { after, test } from "node:test";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   installedPackage,
   securityFloors,
   verifyDependencyVersions,
+  verifyInstalledDependencyCopies,
   verifyUuidVersions,
 } from "./check-dependency-security.mjs";
 
@@ -53,10 +64,19 @@ for (const [name, version] of [
   ["react-router-dom", "7.18.4"],
   ["express-rate-limit", "8.7.1"],
   ["express-rate-limit", "8.7.4"],
+  ["form-data", "4.0.6"],
+  ["glob", "7.2.3"],
+  ["glob", "10.5.0"],
+  ["glob", "14.0.5"],
   ["body-parser", "2.3.0"],
   ["ip-address", "10.7.3"],
   ["multer", "2.4.0"],
   ["nodemailer", "10.1.3"],
+  ["nodemailer", "10.6.4"],
+  ["unzipper", "0.10.14"],
+  ["unzipper", "0.12.3"],
+  ["unzipper", "0.12.4"],
+  ["ws", "8.22.0"],
   ["zod", "3.25.76"],
 ])
   test(`recusa ${name} ${version} no lockfile`, () => {
@@ -65,11 +85,20 @@ for (const [name, version] of [
     assert.throws(() => verify(data), new RegExp(`Atualize ${name}`));
   });
 
-for (const name of ["react-router", "react-router-dom", "express-rate-limit"])
+for (const [name, version] of [
+  ["react-router", "7.18.4"],
+  ["react-router-dom", "7.18.4"],
+  ["express-rate-limit", "8.7.1"],
+  ["form-data", "4.0.6"],
+  ["glob", "7.2.3"],
+  ["nodemailer", "10.6.4"],
+  ["unzipper", "0.12.3"],
+  ["ws", "8.22.0"],
+])
   test(`recusa uma cópia aninhada vulnerável de ${name}`, () => {
     const data = fixture();
     data.lock.packages[`apps/web/node_modules/parent/node_modules/${name}`] = {
-      version: name.startsWith("react-router") ? "7.18.4" : "8.7.1",
+      version,
     };
     assert.throws(() => verify(data), /apps\/web\/node_modules\/parent/);
   });
@@ -87,6 +116,35 @@ test("recusa uma versão instalada segura que diverge do lockfile", () => {
     () => verify(data),
     /react-router instalado diverge do lockfile/,
   );
+});
+
+test("verifica todas as resoluções de um pacote com múltiplos consumidores", () => {
+  const data = fixture();
+  data.installed.glob = [
+    data.installed.glob,
+    {
+      version: "7.2.3",
+      directory: join(
+        directory,
+        "apps/api/node_modules/archiver-utils/node_modules/glob",
+      ),
+    },
+  ];
+  assert.throws(() => verify(data), /glob instalado está abaixo/);
+});
+
+test("aceita duas resoluções corrigidas de glob, inclusive aninhada", () => {
+  const data = fixture();
+  const path = "apps/api/node_modules/archiver-utils/node_modules/glob";
+  data.lock.packages[path] = { version: "14.0.6" };
+  data.installed.glob = [
+    data.installed.glob,
+    {
+      version: "14.0.6",
+      directory: join(directory, path),
+    },
+  ];
+  verify(data);
 });
 
 test("recusa pacote instalado em caminho ausente do lockfile", () => {
@@ -147,6 +205,86 @@ function writePackage(path, name, version) {
     "throw new Error('Não execute o pacote ao ler metadados');",
   );
 }
+
+function installedFixture() {
+  const local = mkdtempSync(join(directory, "installed-"));
+  const { lock } = fixture();
+  for (const [path, pkg] of Object.entries(lock.packages)) {
+    const name = path.slice("node_modules/".length);
+    writePackage(join(local, path), name, pkg.version);
+  }
+  return { local, lock, root: pathToFileURL(local + "/") };
+}
+
+test("confere todas as cópias físicas monitoradas sem executar seus módulos", () => {
+  const data = installedFixture();
+  const path = "apps/api/node_modules/archiver-utils/node_modules/glob";
+  data.lock.packages[path] = { version: "14.0.6" };
+  writePackage(join(data.local, path), "glob", "14.0.6");
+  verifyInstalledDependencyCopies(data.lock, data.root);
+});
+
+test("bloqueia cópia instalada aninhada antiga com lockfile e pacote principal corrigidos", () => {
+  const data = installedFixture();
+  const path = "apps/api/node_modules/exceljs/node_modules/unzipper";
+  data.lock.packages[path] = { version: "0.12.5" };
+  writePackage(join(data.local, path), "unzipper", "0.10.14");
+  assert.throws(
+    () => verifyInstalledDependencyCopies(data.lock, data.root),
+    /apps\/api\/node_modules\/exceljs\/node_modules\/unzipper instalado contém versão vulnerável/,
+  );
+});
+
+test("bloqueia cópia aninhada instalada segura que diverge do lockfile", () => {
+  const data = installedFixture();
+  const path = "node_modules/superagent/node_modules/form-data";
+  data.lock.packages[path] = { version: "4.0.7" };
+  writePackage(join(data.local, path), "form-data", "4.0.8");
+  assert.throws(
+    () => verifyInstalledDependencyCopies(data.lock, data.root),
+    /form-data instalado diverge do lockfile/,
+  );
+});
+
+test("não ignora cópia monitorada ausente na instalação", () => {
+  const data = installedFixture();
+  data.lock.packages["node_modules/superagent/node_modules/form-data"] = {
+    version: "4.0.7",
+  };
+  assert.throws(
+    () => verifyInstalledDependencyCopies(data.lock, data.root),
+    /form-data não está instalado em node_modules\/superagent/,
+  );
+});
+
+test("confere a identidade do pacote físico no caminho monitorado", () => {
+  const data = installedFixture();
+  writePackage(
+    join(data.local, "node_modules/ws"),
+    "pacote-inesperado",
+    "8.23.0",
+  );
+  assert.throws(
+    () => verifyInstalledDependencyCopies(data.lock, data.root),
+    /Pacote instalado inesperado em node_modules\/ws/,
+  );
+});
+
+test("resolve a cópia de unzipper usada pelo ExcelJS em vez da versão segura na raiz", () => {
+  const base = join(directory, "exceljs-consumer");
+  const excel = join(base, "node_modules/exceljs");
+  const direct = join(base, "node_modules/unzipper");
+  const nested = join(excel, "node_modules/unzipper");
+  writePackage(excel, "exceljs", "4.4.0");
+  writePackage(direct, "unzipper", "0.12.5");
+  writePackage(nested, "unzipper", "0.10.14");
+  const consumer = createRequire(join(base, "consumer.cjs"));
+  const excelConsumer = createRequire(consumer.resolve("exceljs"));
+  assert.equal(installedPackage(consumer, "unzipper").version, "0.12.5");
+  const data = fixture();
+  data.installed.unzipper = installedPackage(excelConsumer, "unzipper");
+  assert.throws(() => verify(data), /unzipper instalado está abaixo/);
+});
 
 test("identifica versão por entry point quando package.json não é exportado", () => {
   const base = join(directory, "exports-fixture");
@@ -234,6 +372,254 @@ test("bloqueia ausência do UUID no lockfile", () => {
     () => verifyUuidVersions({ packages: {} }, "11.1.1", "11.1.1"),
     /O lockfile contém UUID diferente/,
   );
+});
+
+const apiRequire = createRequire(
+  new URL("../apps/api/package.json", import.meta.url),
+);
+
+test("form-data impede injetar cabeçalhos pelo nome do campo ou do arquivo", () => {
+  const superagentRequire = createRequire(apiRequire.resolve("superagent"));
+  const FormData = superagentRequire("form-data");
+  for (const [field, filename] of [
+    ['nome"\r\nX-Injected: campo', "anexo.txt"],
+    ["anexo", 'arquivo.txt"\r\nX-Injected: arquivo'],
+  ]) {
+    const form = new FormData();
+    form.append(field, Buffer.from("conteúdo permitido"), { filename });
+    const multipart = form.getBuffer().toString();
+    assert(!multipart.includes("\r\nX-Injected:"));
+    assert.equal((multipart.match(/Content-Disposition:/g) ?? []).length, 1);
+    assert(multipart.includes("conteúdo permitido"));
+  }
+});
+
+test("form-data impede CRLF em contentType e cabeçalhos extras sem alterar aspas ou charset", () => {
+  const consumer = createRequire(apiRequire.resolve("superagent"));
+  const FormData = consumer("form-data");
+  const contentType = 'text/plain; charset="utf-8"';
+  for (const options of [
+    { contentType: contentType + "\r\nX-Injected: tipo" },
+    { contentType, header: { "X-Extra\r\nX-Injected": "chave" } },
+    {
+      contentType,
+      header: { "X-Extra": 'modo="permitido"\r\nX-Injected: valor' },
+    },
+    {
+      contentType,
+      header: { "X-Extra": ["primeiro", "segundo\r\nX-Injected: lista"] },
+    },
+  ]) {
+    const form = new FormData();
+    form.append("anexo", Buffer.from("conteúdo permitido"), {
+      filename: "dados.txt",
+      ...options,
+    });
+    const multipart = form.getBuffer().toString();
+    assert(!multipart.includes("\r\nX-Injected:"));
+    assert(multipart.includes(contentType));
+    assert(multipart.includes("conteúdo permitido"));
+    if (typeof options.header?.["X-Extra"] === "string")
+      assert(multipart.includes('modo="permitido"'));
+  }
+});
+
+for (const transport of ["stream", "json"])
+  for (const reuse of ["defaults", "message"])
+    test(`nodemailer ${transport} não reaproveita anexos privados entre mensagens (${reuse})`, async () => {
+      const nodemailer = apiRequire("nodemailer");
+      const attachments = [
+        { filename: "padrao.txt", content: Buffer.from("padrão público") },
+      ];
+      const original = structuredClone(attachments);
+      // Os dois transportes compõem em memória: nenhum endereço SMTP é usado.
+      const transporter = nodemailer.createTransport(
+        {
+          ...(transport === "stream"
+            ? { streamTransport: true, buffer: true }
+            : { jsonTransport: true }),
+          attachDataUrls: true,
+          disableFileAccess: true,
+          disableUrlAccess: true,
+        },
+        reuse === "defaults" ? { attachments } : {},
+      );
+      const shared = {
+        from: "organizacao@example.test",
+        to: "primeiro@example.test",
+        ...(reuse === "message" ? { attachments } : {}),
+      };
+      try {
+        const image = Buffer.from(
+          "imagem privada da primeira candidatura",
+        ).toString("base64");
+        const first = await transporter.sendMail({
+          ...shared,
+          html: `<p>Primeira mensagem</p><img src="data:image/png;base64,${image}">`,
+        });
+        const second = await transporter.sendMail({
+          ...shared,
+          to: "segundo@example.test",
+          html: "<p>Outra candidatura, sem imagem</p>",
+        });
+        assert(first.message.toString().includes("image-1.png"));
+        assert(second.message.toString().includes("padrao.txt"));
+        assert(!second.message.toString().includes("image-1"));
+        assert(!second.message.toString().includes(image));
+        assert.equal(attachments.length, 1);
+        assert.equal(attachments[0].filename, original[0].filename);
+        assert(Buffer.isBuffer(attachments[0].content));
+        assert.equal(attachments[0].content.toString(), "padrão público");
+      } finally {
+        transporter.close();
+      }
+    });
+
+test(
+  "nodemailer preserva cabeçalhos na mesma origem e os remove no redirecionamento para outra origem",
+  { timeout: 10_000 },
+  async () => {
+    const fetchAttachment = apiRequire("nodemailer/lib/fetch");
+    const received = new Map();
+    const receiver = createServer((request, response) => {
+      received.set("cross", request.headers);
+      response.end("anexo fictício");
+    });
+    const origin = createServer((request, response) => {
+      if (request.url === "/same") {
+        received.set("same", request.headers);
+        response.end("anexo fictício");
+      } else {
+        response.writeHead(302, {
+          location:
+            request.url === "/redirect-same"
+              ? "/same"
+              : `http://127.0.0.1:${receiver.address().port}/anexo`,
+        });
+        response.end();
+      }
+    });
+    try {
+      receiver.listen(0, "127.0.0.1");
+      await once(receiver, "listening");
+      origin.listen(0, "127.0.0.1");
+      await once(origin, "listening");
+      const headers = {
+        "X-Candidate-Key": "segredo-fictício",
+        "X-Tenant-Context": "organizacao-ficticia",
+        Authorization: "Bearer fixture",
+      };
+      const originalHeaders = { ...headers };
+      for (const path of ["redirect-same", "redirect-cross"]) {
+        const stream = fetchAttachment(
+          `http://127.0.0.1:${origin.address().port}/${path}`,
+          { headers },
+        );
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        assert.equal(Buffer.concat(chunks).toString(), "anexo fictício");
+      }
+      for (const [name, value] of Object.entries(headers)) {
+        assert.equal(received.get("same")[name.toLowerCase()], value);
+        assert.equal(received.get("cross")[name.toLowerCase()], undefined);
+      }
+      assert.deepEqual(headers, originalHeaders);
+    } finally {
+      for (const server of [origin, receiver]) {
+        server.closeAllConnections();
+        await new Promise((resolve) => server.close(resolve));
+      }
+    }
+  },
+);
+
+test("as duas cópias de archiver-utils preservam glob.sync, expansão e exclusões", () => {
+  const excelRequire = createRequire(apiRequire.resolve("exceljs"));
+  const archiverRequire = createRequire(excelRequire.resolve("archiver"));
+  const zipStreamRequire = createRequire(archiverRequire.resolve("zip-stream"));
+  const base = join(directory, "glob-compatibility");
+  for (const file of [
+    "docs/a.txt",
+    "docs/ignorar.txt",
+    "docs/oculto/b.txt",
+    "imagens/c.png",
+    "imagens/d.jpg",
+  ]) {
+    mkdirSync(dirname(join(base, file)), { recursive: true });
+    writeFileSync(join(base, file), "dado fictício");
+  }
+  for (const consumer of [archiverRequire, zipStreamRequire]) {
+    const utils = consumer("archiver-utils");
+    const resolved = createRequire(consumer.resolve("archiver-utils"));
+    assert.equal(typeof resolved("glob").sync, "function");
+    const files = utils.file.expand(
+      { cwd: base, ignore: "**/oculto/**", filter: "isFile" },
+      ["{docs,imagens}/**/*.{txt,png}", "!**/ignorar.*"],
+    );
+    assert.deepEqual(files.map((file) => file.replaceAll("\\", "/")).sort(), [
+      "docs/a.txt",
+      "imagens/c.png",
+    ]);
+  }
+});
+
+for (const method of ["stream", "directory"])
+  test(
+    `unzipper ${method} bloqueia travessia para diretório irmão com prefixo comum`,
+    { timeout: 10_000 },
+    async () => {
+      const excelRequire = createRequire(apiRequire.resolve("exceljs"));
+      const unzipper = excelRequire("unzipper");
+      const JSZip = excelRequire("jszip");
+      const destinationName = `zip-${method}`;
+      const destination = join(directory, destinationName);
+      const escaped = join(directory, `${destinationName}-evil`, "escaped.txt");
+      const unsafeName = `../${destinationName}-evil/escaped.txt`;
+      const zip = new JSZip();
+      zip.file(unsafeName, "somente dado fictício", { createFolders: false });
+      zip.file("inside/normal.txt", "arquivo permitido");
+      const buffer = await zip.generateAsync({
+        type: "nodebuffer",
+        compression: "STORE",
+      });
+      const opened = await unzipper.Open.buffer(buffer);
+      assert(
+        opened.files.some((file) => file.path === unsafeName),
+        "O ZIP de teste deve preservar a entrada de travessia.",
+      );
+      mkdirSync(destination, { recursive: true });
+      if (method === "stream") {
+        const extract = unzipper.Extract({ path: destination });
+        const complete = extract.promise();
+        Readable.from([buffer]).pipe(extract);
+        await complete;
+      } else await opened.extract({ path: destination });
+      assert.equal(existsSync(escaped), false);
+      assert.equal(
+        readFileSync(join(destination, "inside/normal.txt"), "utf8"),
+        "arquivo permitido",
+      );
+    },
+  );
+
+test("a execução direta do checker realmente valida a instalação, inclusive no Windows", () => {
+  const output = execFileSync(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL("./check-dependency-security.mjs", import.meta.url),
+      ),
+    ],
+    {
+      cwd: fileURLToPath(new URL("../", import.meta.url)),
+      env: process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {},
+      encoding: "utf8",
+      timeout: 10_000,
+      windowsHide: true,
+    },
+  );
+  assert.match(output, /UUID 11\.1\.1 conferido/);
+  assert.match(output, /todas as cópias instaladas/);
 });
 
 test("o limiter real preserva cinco requisições quando Object.prototype.max está contaminado", () => {

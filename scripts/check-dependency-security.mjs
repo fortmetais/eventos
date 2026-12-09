@@ -2,18 +2,22 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
-// Advisories reviewed on 2026-10-26 and 2026-11-25. npm audit can lag behind
+// Advisories reviewed on 2026-12-09. npm audit can lag behind
 // maintainers' advisories, so these checks also run without the registry.
 export const securityFloors = Object.freeze({
   "body-parser": "2.4.0",
   "express-rate-limit": "8.7.5",
+  "form-data": "4.0.7",
+  glob: "14.0.6",
   "ip-address": "10.7.4",
   multer: "2.5.0",
-  nodemailer: "10.1.4",
+  nodemailer: "10.6.5",
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
+  unzipper: "0.12.5",
+  ws: "8.23.0",
   zod: "4.6.6",
 });
 
@@ -72,17 +76,54 @@ export function verifyDependencyVersions(lock, installedPackages, root) {
         `Atualize ${name}: ${path} contém versão vulnerável ou anterior a ${minimum}.`,
       );
 
-    const installed = installedPackages[name];
-    assert(
-      installed && safeVersion(name, installed.version, minimum),
-      `${name} instalado está abaixo da versão corrigida ${minimum}.`,
+    const resolved = installedPackages[name];
+    const copies = Array.isArray(resolved) ? resolved : [resolved];
+    assert(copies.length > 0, `${name} não foi encontrado na instalação.`);
+    for (const installed of copies) {
+      assert(
+        installed && safeVersion(name, installed.version, minimum),
+        `${name} instalado está abaixo da versão corrigida ${minimum}.`,
+      );
+      const path = relative(fileURLToPath(root), installed.directory)
+        .split(sep)
+        .join("/");
+      assert.equal(
+        installed.version,
+        lock.packages[path]?.version,
+        `${name} instalado diverge do lockfile em ${path}. Execute npm ci.`,
+      );
+    }
+  }
+}
+
+/** Check nested copies too: a correct hoisted package can hide stale workspace
+ * copies left by an installation that did not apply the root overrides. */
+export function verifyInstalledDependencyCopies(lock, root) {
+  for (const [path, locked] of Object.entries(lock.packages)) {
+    const name = Object.keys(securityFloors).find(
+      (candidate) =>
+        path === `node_modules/${candidate}` ||
+        path.endsWith(`/node_modules/${candidate}`),
     );
-    const path = relative(fileURLToPath(root), installed.directory)
-      .split(sep)
-      .join("/");
+    if (!name) continue;
+    const manifestPath = join(fileURLToPath(root), path, "package.json");
+    assert(
+      existsSync(manifestPath),
+      `${name} não está instalado em ${path}. Execute npm ci --include=dev.`,
+    );
+    const installed = JSON.parse(readFileSync(manifestPath, "utf8"));
+    assert.equal(
+      installed.name,
+      name,
+      `Pacote instalado inesperado em ${path}. Execute npm ci.`,
+    );
+    assert(
+      safeVersion(name, installed.version, securityFloors[name]),
+      `Atualize ${name}: ${path} instalado contém versão vulnerável ou anterior a ${securityFloors[name]}.`,
+    );
     assert.equal(
       installed.version,
-      lock.packages[path]?.version,
+      locked.version,
       `${name} instalado diverge do lockfile em ${path}. Execute npm ci.`,
     );
   }
@@ -118,27 +159,41 @@ export function checkDependencySecurity() {
     apiRequire.resolve("express-rate-limit"),
   );
   const routerRequire = createRequire(webRequire.resolve("react-router-dom"));
+  const excelRequire = createRequire(apiRequire.resolve("exceljs"));
+  const archiverRequire = createRequire(excelRequire.resolve("archiver"));
+  const zipStreamRequire = createRequire(archiverRequire.resolve("zip-stream"));
+  const supertestRequire = createRequire(apiRequire.resolve("supertest"));
+  const superagentRequire = createRequire(
+    supertestRequire.resolve("superagent"),
+  );
+  const jsdomRequire = createRequire(webRequire.resolve("jsdom"));
+  const consumers = {
+    "body-parser": [expressRequire],
+    "form-data": [superagentRequire],
+    glob: [
+      createRequire(archiverRequire.resolve("archiver-utils")),
+      createRequire(zipStreamRequire.resolve("archiver-utils")),
+    ],
+    "ip-address": [limiterRequire],
+    "react-router": [routerRequire],
+    "react-router-dom": [webRequire],
+    unzipper: [excelRequire],
+    ws: [jsdomRequire],
+  };
   const installedPackages = Object.fromEntries(
-    Object.keys(securityFloors).map((name) => {
-      const consumer =
-        name === "body-parser"
-          ? expressRequire
-          : name === "ip-address"
-            ? limiterRequire
-            : name === "react-router"
-              ? routerRequire
-              : name === "react-router-dom"
-                ? webRequire
-                : apiRequire;
-      return [name, installedPackage(consumer, name)];
-    }),
+    Object.keys(securityFloors).map((name) => [
+      name,
+      (consumers[name] ?? [apiRequire]).map((consumer) =>
+        installedPackage(consumer, name),
+      ),
+    ]),
   );
   verifyDependencyVersions(lock, installedPackages, root);
+  verifyInstalledDependencyCopies(lock, root);
 
   // Older npm versions can ignore transitive overrides across workspace links.
   // Preserve both the locked and actual ExcelJS UUID resolution checks.
   const expected = manifest.overrides.uuid;
-  const excelRequire = createRequire(apiRequire.resolve("exceljs"));
   const installed = installedPackage(excelRequire, "uuid").version;
   verifyUuidVersions(lock, installed, expected);
 
@@ -171,12 +226,16 @@ export function checkDependencySecurity() {
     `UUID ${installed} conferido: limites de buffer e compatibilidade com ExcelJS.`,
   );
   console.info(
-    "Versões corrigidas de body-parser, express-rate-limit, ip-address, multer, nodemailer, React Router e zod conferidas no lockfile e na instalação.",
+    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, unzipper, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
   );
 }
 
+const entryPath = process.argv[1] && resolve(process.argv[1]);
+const modulePath = fileURLToPath(import.meta.url);
 if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+  entryPath &&
+  (process.platform === "win32"
+    ? modulePath.toLowerCase() === entryPath.toLowerCase()
+    : modulePath === entryPath)
 )
   checkDependencySecurity();
