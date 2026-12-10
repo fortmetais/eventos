@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from "r
 import { api } from "./api";
 
 type RemoteState<T> = { path: string | null; data: T | null; loading: boolean; error: string };
-export function useRemote<T>(path: string | null) {
+export function useRemote<T>(
+  path: string | null,
+  load: (path: string, options: { signal: AbortSignal }) => Promise<T> = api<T>,
+) {
   const requestedPath = useRef(path);
   requestedPath.current = path;
   const [state, setState] = useState<RemoteState<T>>({ path, data: null, loading: Boolean(path), error: "" });
@@ -19,7 +22,7 @@ export function useRemote<T>(path: string | null) {
       path, data: previous.path === path ? previous.data : null,
       loading: !request.background || previous.path !== path || previous.data === null, error: "",
     }));
-    api<T>(path, { signal: controller.signal })
+    load(path, { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted) setState({ path, data, loading: false, error: "" });
       })
@@ -29,7 +32,7 @@ export function useRemote<T>(path: string | null) {
         }));
       });
     return () => controller.abort();
-  }, [path, request]);
+  }, [path, request, load]);
   const setData = useCallback((value: SetStateAction<T | null>) => {
     if (requestedPath.current !== path) return;
     setState((previous) => ({

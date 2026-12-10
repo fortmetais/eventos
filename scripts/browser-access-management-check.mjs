@@ -176,6 +176,7 @@ try {
       const grants = structuredClone(initialGrants);
       let settingsRevision = event.accessSettingsRevision;
       const writes = [],
+        treeQueries = [],
         errors = [],
         unexpected = [];
       const data = () => ({
@@ -418,18 +419,21 @@ try {
           });
         if (url.pathname === "/api/v1/access-management") {
           const result = data();
+          treeQueries.push(url.searchParams);
           const needle = url.searchParams
             .get("q")
             ?.toLocaleLowerCase("pt-BR")
             .trim();
-          if (needle) {
+          if (url.searchParams.get("includeRegistrations") !== "true") {
+            result.participants = [];
+          } else if (needle) {
             result.participants = result.participants.filter((person) =>
               `${person.name} ${person.protocol} ${person.accountId === "bruno" ? "bruno@example.test" : ""}`
                 .toLocaleLowerCase("pt-BR")
                 .includes(needle),
             );
-            result.pagination.total = result.participants.length;
           }
+          result.pagination.total = result.participants.length;
           return json(route, result);
         }
         if (url.pathname.startsWith("/api/v1/access-management/subjects/")) {
@@ -538,23 +542,54 @@ try {
         await expect(
           page.getByRole("link", { name: "Minha organização", exact: true }),
         ).toHaveAttribute("href", `/organizacao/${organization.id}`);
-      await page
-        .getByRole("button", { name: "Expandir ANJOS", exact: true })
-        .click();
-      await page
-        .getByRole("button", { name: "Expandir Equipe Azul", exact: true })
-        .click();
+      const showAll = page.getByRole("button", {
+        name: "Carregar todos os inscritos",
+        exact: true,
+      });
+      const hideOthers = page.getByRole("button", {
+        name: "Ocultar demais inscritos",
+        exact: true,
+      });
+      const expandBranch = async (name) => {
+        const toggle = page.getByRole("button", {
+          name: new RegExp(`^(?:Expandir|Recolher) ${name}$`),
+        });
+        await expect(toggle).toBeVisible();
+        if ((await toggle.getAttribute("aria-expanded")) === "false")
+          await toggle.click();
+      };
+      await expandBranch("ANJOS");
+      await expandBranch("Equipe Azul");
       const bruno = page.getByRole("button", {
         name: /Ver permissões de Bruno Costa/,
       });
-      await expect(bruno).toHaveCount(2);
-      assert.equal(
-        await page
-          .locator(".skip-link")
-          .evaluate((element) => element.getBoundingClientRect().bottom <= 0),
-        true,
-        "Atalho de teclado permanece oculto até receber foco",
+      const camila = page.getByRole("button", {
+        name: /Ver permissões de Camila Campista/,
+      });
+      await expect(bruno).toHaveCount(1);
+      await expect(camila).toHaveCount(0);
+      assert(treeQueries.length > 0);
+      assert(
+        treeQueries.every(
+          (query) => query.get("includeRegistrations") === "false",
+        ),
       );
+      await showAll.click();
+      await expect(hideOthers).toBeVisible();
+      await expandBranch("ANJOS");
+      await expandBranch("Equipe Azul");
+      await expect(bruno).toHaveCount(2);
+      await expect(camila).toBeVisible();
+      assert.equal(treeQueries.at(-1).get("includeRegistrations"), "true");
+      assert.equal(writes.length, 0);
+      const skip = page.getByRole("link", {
+        name: "Ir para o conteúdo",
+        exact: true,
+      });
+      await expect(skip).toHaveCSS("clip-path", "inset(50%)");
+      await skip.focus();
+      await expect(skip).toHaveCSS("clip-path", "none");
+      await skip.blur();
       if (mobile)
         await page.screenshot({
           path: resolve(
@@ -661,6 +696,9 @@ try {
           name: /Ver permissões de Bruno Costa.*Coordenação de equipe/,
         })
         .click();
+      await expect(
+        page.getByRole("heading", { name: "Bruno Costa", exact: true }),
+      ).toBeVisible();
       await page.getByRole("button", { name: "Revogar", exact: true }).click();
       const confirm = page.getByRole("dialog", {
         name: "Revogar acesso",
@@ -715,12 +753,41 @@ try {
       await page
         .getByLabel("Pesquisar pessoa", { exact: true })
         .fill("BRUNO@EXAMPLE.TEST");
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("q") === "BRUNO@EXAMPLE.TEST",
+      );
       await expect(
         page.getByRole("button", { name: /Ver permissões de Bruno Costa/ }),
       ).toHaveCount(2);
       await expect(
         page.getByRole("button", { name: /Ver permissões de Pedro sem conta/ }),
       ).toHaveCount(0);
+      const search = page.getByLabel("Pesquisar pessoa", { exact: true });
+      const fullQueryCount = () =>
+        treeQueries.filter(
+          (query) => query.get("includeRegistrations") === "true",
+        ).length;
+      await expect
+        .poll(() =>
+          treeQueries.some(
+            (query) =>
+              query.get("includeRegistrations") === "true" &&
+              query.get("q") === "BRUNO@EXAMPLE.TEST",
+          ),
+        )
+        .toBe(true);
+      const fullBeforeHide = fullQueryCount();
+      await hideOthers.click();
+      await expect(bruno).toHaveCount(1);
+      await expect(search).toHaveValue("BRUNO@EXAMPLE.TEST");
+      assert.equal(fullQueryCount(), fullBeforeHide);
+      await showAll.click();
+      await expect(bruno).toHaveCount(2);
+      await expect(search).toHaveValue("BRUNO@EXAMPLE.TEST");
+      const latestFull = treeQueries.findLast(
+        (query) => query.get("includeRegistrations") === "true",
+      );
+      assert.equal(latestFull.get("q"), "BRUNO@EXAMPLE.TEST");
       await page.getByLabel("Pesquisar pessoa", { exact: true }).fill("ANJOS");
       await expect(
         page.getByText("Nenhum vínculo encontrado", { exact: true }),
@@ -731,7 +798,7 @@ try {
     }
   }
   console.info(
-    "Gestão de acessos validada: rotas Admin/Organização, Organizador e Coordenação geral, PC/celular, árvore, vínculos da mesma conta, reserva sem acesso, ativação bloqueada, revisão/revogação e foco/Escape. Serviços inteiramente fictícios.",
+    "Gestão de acessos validada no computador e no celular: árvore de coordenação inicial, inclusão e ocultação dos inscritos com a pesquisa preservada, vínculos da mesma conta, reserva, revogação e foco. Serviços inteiramente fictícios.",
   );
 } finally {
   await browser.close();

@@ -188,12 +188,14 @@ const operations: Operation[] = [
     method: "get",
     path: "/access-management",
     security: "account",
-    summary: "Consultar árvore de acessos dentro do alcance do gestor",
+    summary:
+      "Consultar árvore de acessos dentro do alcance do gestor. Use includeRegistrations=false para omitir a página de inscritos e manter os vínculos explícitos e acessos de gestão. O padrão inclui os inscritos.",
     query: [
       "organizationId",
       "eventId",
       "eventReference",
       "q",
+      "includeRegistrations",
       "page",
       "pageSize",
     ],

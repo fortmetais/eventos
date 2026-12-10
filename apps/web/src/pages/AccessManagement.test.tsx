@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -151,6 +152,32 @@ const fixture = (): AccessManagementResponse => ({
     grantableRoles: ["DEPARTMENT_COORDINATOR", "TEAM_COORDINATOR"],
   },
 });
+function managementResponse(path: string, data = fixture()) {
+  const { searchParams } = new URL(path, "https://example.test");
+  const query = searchParams.get("q")?.toLowerCase().trim();
+  const page = Number(searchParams.get("page") ?? 1);
+  const pageSize = Number(searchParams.get("pageSize") ?? 50);
+  const participants =
+    searchParams.get("includeRegistrations") === "true"
+      ? data.participants.filter(
+          (person) =>
+            !query ||
+            `${person.name} ${person.protocol}`.toLowerCase().includes(query),
+        )
+      : [];
+  return {
+    ...data,
+    participants: participants.slice((page - 1) * pageSize, page * pageSize),
+    pagination: { page, pageSize, total: participants.length },
+  };
+}
+function managementQueries() {
+  return mocks.api.mock.calls
+    .filter(([path]) => String(path).startsWith("/access-management?"))
+    .map(
+      ([path]) => new URL(String(path), "https://example.test").searchParams,
+    );
+}
 const subject = (): AccessSubjectResponse => ({
   subject: {
     id: "bruno",
@@ -215,7 +242,7 @@ beforeEach(() => {
       if (options?.method && options.method !== "GET") return {};
       return path.startsWith("/access-management/subjects/")
         ? subject()
-        : fixture();
+        : managementResponse(path);
     },
   );
 });
@@ -250,6 +277,123 @@ function view(entry = "/acessos?organizacao=org-a&evento=event-a") {
 }
 
 describe("Gestão de acessos", () => {
+  it("mantém a pesquisa ao incluir ou ocultar os demais inscritos", async () => {
+    view();
+    const load = await screen.findByRole("button", {
+      name: "Carregar todos os inscritos",
+    });
+    expect(
+      screen.queryByRole("button", {
+        name: /Ver permissões de Luiza Campista/,
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      managementQueries().map((query) => query.get("includeRegistrations")),
+    ).toEqual(["false"]);
+
+    await userEvent.click(load);
+    await screen.findByRole("button", { name: "Ocultar demais inscritos" });
+    fireEvent.change(screen.getByLabelText("Pesquisar pessoa"), {
+      target: { value: "Luiza" },
+    });
+    const fullQueries = () =>
+      managementQueries().filter(
+        (query) => query.get("includeRegistrations") === "true",
+      );
+    await waitFor(() => expect(fullQueries().at(-1)?.get("q")).toBe("Luiza"));
+    expect(
+      await screen.findByRole("button", {
+        name: /Ver permissões de Luiza Campista/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Ver permissões de Bruno Costa/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Pesquisar pessoa")).toHaveValue("Luiza");
+    expect(fullQueries().at(-1)?.get("eventReference")).toBe("event-a");
+
+    const count = fullQueries().length;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ocultar demais inscritos" }),
+    );
+    await screen.findByText("Nenhum vínculo encontrado");
+    expect(
+      screen.queryByRole("button", {
+        name: /Ver permissões de Luiza Campista/,
+      }),
+    ).not.toBeInTheDocument();
+    expect(fullQueries()).toHaveLength(count);
+    expect(screen.getByLabelText("Pesquisar pessoa")).toHaveValue("Luiza");
+    expect(
+      mocks.api.mock.calls.every(
+        ([, options]) => !options?.method || options.method === "GET",
+      ),
+    ).toBe(true);
+  });
+
+  it("busca um inscrito pelo nome sem exigir carregar todos", async () => {
+    view("/acessos?organizacao=org-a&evento=event-a&q=Luiza");
+    expect(
+      await screen.findByRole("button", {
+        name: /Ver permissões de Luiza Campista/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Ver permissões de Bruno Costa/ }),
+    ).not.toBeInTheDocument();
+    const requested = managementQueries().find(
+      (query) => query.get("includeRegistrations") === "true",
+    );
+    expect(requested?.get("q")).toBe("Luiza");
+  });
+
+  it("carrega automaticamente o restante dos inscritos em lotes de 50", async () => {
+    const data = fixture();
+    const camper = data.participants.find(
+      (person) => person.id === "luiza-reg",
+    )!;
+    data.participants = Array.from({ length: 51 }, (_, index) => ({
+      ...camper,
+      id: `ins-${index + 1}`,
+      name: `Pessoa de teste ${index + 1}`,
+      protocol: `CAM-TESTE-${index + 1}`,
+    }));
+    mocks.api.mockImplementation(async (path: string) =>
+      managementResponse(path, data),
+    );
+    view();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Carregar todos os inscritos",
+      }),
+    );
+    const blue = await screen.findByRole("button", {
+      name: /(?:Expandir|Recolher) Equipe Azul/,
+    });
+    if (blue.getAttribute("aria-expanded") !== "true")
+      await userEvent.click(blue);
+    expect(
+      await screen.findByRole("button", {
+        name: /Ver permissões de Pessoa de teste 51 · Campista/,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: /Ver permissões de Pessoa de teste 1 · Campista/,
+      }),
+    ).toBeVisible();
+    const batchReads = managementQueries().filter(
+      (params) => params.get("includeRegistrations") === "true",
+    );
+    expect(batchReads.map((params) => params.get("page") ?? "1")).toEqual([
+      "1",
+      "2",
+    ]);
+    expect(batchReads.every((params) => params.get("pageSize") === "50")).toBe(
+      true,
+    );
+  });
+
   it("abre o evento e a pessoa selecionada pelo nome curto preservando os filtros", async () => {
     const data = fixture();
     data.events[0].slug = "3-fac-2027";
@@ -277,13 +421,27 @@ describe("Gestão de acessos", () => {
   it("mostra ramos recolhíveis e os dois vínculos da mesma conta sem inventar permissões", async () => {
     view();
     await userEvent.click(
-      await screen.findByRole("button", {
-        name: "Expandir ANJOS",
+      await screen.findByRole("button", { name: "Expandir Equipe Azul" }),
+    );
+    expect(
+      screen.getAllByRole("button", { name: /Ver permissões de Bruno Costa/ }),
+    ).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", {
+        name: /Ver permissões de Luiza Campista/,
       }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Carregar todos os inscritos" }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Expandir Equipe Azul" }),
+      await screen.findByRole("button", { name: "Expandir ANJOS" }),
     );
+    const blue = screen.getByRole("button", {
+      name: /(?:Expandir|Recolher) Equipe Azul/,
+    });
+    if (blue.getAttribute("aria-expanded") !== "true")
+      await userEvent.click(blue);
     const bruno = screen.getAllByRole("button", {
       name: /Ver permissões de Bruno Costa/,
     });
@@ -314,9 +472,16 @@ describe("Gestão de acessos", () => {
     expect(
       screen.getAllByRole("button", { name: /Ver permissões de Bruno Costa/ }),
     ).toHaveLength(1);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ocultar demais inscritos" }),
+    );
+    expect(
+      await within(detail).findByRole("heading", { name: "Bruno Costa" }),
+    ).toBeVisible();
+    expect(within(detail).getByText("Coordenador · Equipe Azul")).toBeVisible();
   });
   it("reserva cargo sem conta e não cria usuário nem dispara mensagem", async () => {
-    view();
+    view("/acessos?organizacao=org-a&evento=event-a&q=Bruno");
     await userEvent.click(
       await screen.findByRole("button", { name: "Novo vínculo" }),
     );
@@ -327,6 +492,15 @@ describe("Gestão de acessos", () => {
       within(dialog).getByLabelText(/^Cargo/),
       "TEAM_COORDINATOR",
     );
+    await within(dialog).findByRole("option", { name: /Pedro sem conta/ });
+    const candidateRead = managementQueries().find(
+      (query) =>
+        query.get("eventId") === "event-a" &&
+        query.get("includeRegistrations") === "true",
+    );
+    expect(candidateRead?.get("organizationId")).toBe("org-a");
+    expect(candidateRead?.get("q")).toBeNull();
+    expect(candidateRead?.get("pageSize")).toBe("50");
     expect(
       within(dialog).queryByRole("option", { name: /Paulo Cozinha/ }),
     ).not.toBeInTheDocument();
@@ -342,6 +516,12 @@ describe("Gestão de acessos", () => {
       within(dialog).getByRole("button", { name: "Reservar cargo" }),
     );
     await screen.findByText(/Cargo reservado\. Nenhum acesso foi liberado/);
+    expect(
+      screen.queryByRole("button", {
+        name: /Ver permissões de Pedro sem conta/,
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Pesquisar pessoa")).toHaveValue("Bruno");
     const writes = mocks.api.mock.calls.filter(
       ([, options]) => options?.method && options.method !== "GET",
     );
@@ -502,12 +682,12 @@ describe("Gestão de acessos", () => {
     view();
     await userEvent.click(
       await screen.findByRole("button", {
-        name: "Expandir ANJOS",
+        name: "Expandir Equipe Azul",
       }),
     );
     await userEvent.click(
       screen.getByRole("button", {
-        name: /Ver permissões de Bruno Costa · Servo/,
+        name: /Ver permissões de Bruno Costa · Coordenação de equipe/,
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -524,7 +704,7 @@ describe("Gestão de acessos", () => {
     );
     expect(
       screen.getByRole("button", {
-        name: /Ver permissões de Bruno Costa · Servo/,
+        name: /Ver permissões de Bruno Costa · Coordenação de equipe/,
       }),
     ).toBeInTheDocument();
   });

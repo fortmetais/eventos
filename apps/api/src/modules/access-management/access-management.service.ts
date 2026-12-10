@@ -820,6 +820,8 @@ export class AccessManagementService {
       requestedAccessEventId(events, query) ??
       (events.length === 1 ? events[0].id : undefined);
     const visibleEvents = eventId ? [eventId] : events.map((value) => value.id);
+    const loadParticipants =
+      query.includeRegistrations && visibleEvents.length > 0;
     const whereParticipants: Prisma.RegistrationWhereInput = {
       campaign: { eventId: { in: visibleEvents } },
       ...(query.q
@@ -867,23 +869,27 @@ export class AccessManagementService {
         include: { campaign: { select: { eventId: true } } },
         orderBy: { name: "asc" },
       }),
-      this.db.registration.findMany({
-        where: whereParticipants,
-        skip: (query.page - 1) * query.pageSize,
-        take: query.pageSize,
-        select: {
-          id: true,
-          protocol: true,
-          accountId: true,
-          status: true,
-          teamId: true,
-          camperTeamId: true,
-          person: { select: { name: true } },
-          campaign: { select: { id: true, eventId: true, kind: true } },
-        },
-        orderBy: [{ person: { name: "asc" } }, { id: "asc" }],
-      }),
-      this.db.registration.count({ where: whereParticipants }),
+      loadParticipants
+        ? this.db.registration.findMany({
+            where: whereParticipants,
+            skip: (query.page - 1) * query.pageSize,
+            take: query.pageSize,
+            select: {
+              id: true,
+              protocol: true,
+              accountId: true,
+              status: true,
+              teamId: true,
+              camperTeamId: true,
+              person: { select: { name: true } },
+              campaign: { select: { id: true, eventId: true, kind: true } },
+            },
+            orderBy: [{ person: { name: "asc" } }, { id: "asc" }],
+          })
+        : [],
+      loadParticipants
+        ? this.db.registration.count({ where: whereParticipants })
+        : 0,
       manager.actor.platformAdmin
         ? this.db.account.findMany({
             where: { platformAdmin: true },
@@ -1426,6 +1432,7 @@ export class AccessManagementService {
     const query = accessQuerySchema.parse(input);
     const context = await this.read(actorId, {
       ...query,
+      includeRegistrations: "false",
       page: 1,
       pageSize: 1,
     });

@@ -38,7 +38,6 @@ import {
   type AccessTreeNode,
   type CoordinationRole,
   type ManagedGrant,
-  type ManagedParticipant,
 } from "../lib/access-management";
 import { dateTime } from "../lib/types";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
@@ -62,6 +61,33 @@ const emptyDraft = {
   camperTeamId: "",
 };
 type GrantDraft = typeof emptyDraft;
+
+function participantListPath(filters: Record<string, string>) {
+  const params = new URLSearchParams({
+    ...filters,
+    includeRegistrations: "true",
+    pageSize: "50",
+  });
+  return `/access-management?${params}`;
+}
+
+async function loadParticipants(
+  path: string,
+  { signal }: { signal: AbortSignal },
+) {
+  const first = await api<AccessManagementResponse>(path, { signal });
+  const participants = new Map(
+    first.participants.map((person) => [person.id, person]),
+  );
+  const pages = Math.ceil(first.pagination.total / first.pagination.pageSize);
+  for (let page = 2; page <= pages; page++) {
+    const next = await api<AccessManagementResponse>(`${path}&page=${page}`, {
+      signal,
+    });
+    for (const person of next.participants) participants.set(person.id, person);
+  }
+  return [...participants.values()];
+}
 
 function useCompactAccess() {
   const [compact, setCompact] = useState(
@@ -90,35 +116,30 @@ export function AccessManagement() {
   const currentSubject = useRef(selectedKey);
   currentSubject.current = selectedKey;
   const [query, setQuery] = useState(searchQuery);
-  const requestQuery = new URLSearchParams();
-  if (organizationId) requestQuery.set("organizationId", organizationId);
-  if (requestedEvent) requestQuery.set("eventReference", requestedEvent);
-  if (searchQuery) requestQuery.set("q", searchQuery);
-  requestQuery.set("pageSize", "50");
-  const path = `/access-management?${requestQuery}`;
+  const filters = {
+    ...(organizationId ? { organizationId } : {}),
+    ...(requestedEvent ? { eventReference: requestedEvent } : {}),
+    ...(searchQuery ? { q: searchQuery } : {}),
+  };
+  const path = `/access-management?${new URLSearchParams({ ...filters, includeRegistrations: "false" })}`;
+  const registrationScope = `${organizationId}:${requestedEvent}`;
+  const [registrationVisibility, setRegistrationVisibility] = useState<{
+    scope: string;
+    visible: boolean;
+  } | null>(null);
+  const showRegistrations =
+    registrationVisibility?.scope === registrationScope
+      ? registrationVisibility.visible
+      : Boolean(searchQuery.trim());
+  const registrations = useRemote(
+    showRegistrations ? participantListPath(filters) : null,
+    loadParticipants,
+  );
   const state = useRemote<AccessManagementResponse>(path);
-  const [extra, setExtra] = useState<{
-    path: string;
-    page: number;
-    participants: ManagedParticipant[];
-  }>({ path: "", page: 1, participants: [] });
   const data = state.data;
   const merged = useMemo(
-    () =>
-      data
-        ? {
-            ...data,
-            participants: [
-              ...new Map(
-                [
-                  ...data.participants,
-                  ...(extra.path === path ? extra.participants : []),
-                ].map((person) => [person.id, person]),
-              ).values(),
-            ],
-          }
-        : null,
-    [data, extra, path],
+    () => (data ? { ...data, participants: registrations.data ?? [] } : null),
+    [data, registrations.data],
   );
   const tree = useMemo(
     () => (merged ? accessTree(merged, searchQuery) : []),
@@ -134,6 +155,22 @@ export function AccessManagement() {
     initial: GrantDraft;
   } | null>(null);
   const [draft, setDraft] = useState(emptyDraft);
+  const editorEvent = data?.events.find((item) => item.id === draft.eventId);
+  const editorRegistrations = useRemote(
+    editor && !editor.grant && editorEvent
+      ? participantListPath({
+          organizationId: editorEvent.organizationId,
+          eventId: editorEvent.id,
+        })
+      : null,
+    loadParticipants,
+  );
+  const candidates =
+    editorRegistrations.data?.filter(
+      (person) =>
+        person.kind === "VOLUNTEER" &&
+        !["REJECTED", "CANCELLED"].includes(person.status),
+    ) ?? [];
   const saving = useRef(false);
   const previousContext = useRef(path);
   previousContext.current = path;
@@ -191,10 +228,17 @@ export function AccessManagement() {
     setSuccess("");
     setMutation(null);
     setPlatformConfirmation(false);
-    setExtra({ path: "", page: 1, participants: [] });
   }, [path]);
   useEffect(() => {
-    if (!merged || treeContext === path) return;
+    setRegistrationVisibility(null);
+  }, [registrationScope]);
+  useEffect(() => {
+    if (
+      !merged ||
+      treeContext === path ||
+      (searchQuery.trim() && registrations.loading)
+    )
+      return;
     const defaults = accessBranches(tree).filter(
       (id) =>
         Boolean(searchQuery.trim()) ||
@@ -206,7 +250,7 @@ export function AccessManagement() {
     );
     setOpen(new Set(defaults));
     setTreeContext(path);
-  }, [merged, tree, path, treeContext]);
+  }, [merged, tree, path, treeContext, searchQuery, registrations.loading]);
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "visible" && !editor && !busy) {
@@ -268,6 +312,7 @@ export function AccessManagement() {
   }
   function refresh() {
     state.refresh();
+    if (showRegistrations) registrations.refreshInBackground();
     detail.refresh();
     void auth.refresh();
   }
@@ -305,9 +350,13 @@ export function AccessManagement() {
       setError("Selecione um evento autorizado.");
       return;
     }
-    const participant = merged?.participants.find(
+    const participant = candidates.find(
       (item) => item.id === draft.sourceRegistrationId,
     );
+    if (!editor.grant && draft.sourceRegistrationId && !participant) {
+      setError("Selecione uma inscrição disponível.");
+      return;
+    }
     const context = path;
     saving.current = true;
     setBusy(true);
@@ -491,34 +540,6 @@ export function AccessManagement() {
       }
     } finally {
       saving.current = false;
-      setBusy(false);
-    }
-  }
-  async function loadMore() {
-    if (!data || busy) return;
-    const context = path;
-    setBusy(true);
-    setError("");
-    try {
-      const nextPage = (extra.path === path ? extra.page : 1) + 1;
-      const params = new URLSearchParams(requestQuery);
-      params.set("page", String(nextPage));
-      const next = await api<AccessManagementResponse>(
-        `/access-management?${params}`,
-      );
-      if (previousContext.current === context)
-        setExtra((previous) => ({
-          path: context,
-          page: nextPage,
-          participants: [
-            ...(previous.path === context ? previous.participants : []),
-            ...next.participants,
-          ],
-        }));
-    } catch (reason) {
-      if (previousContext.current === context)
-        setError((reason as Error).message);
-    } finally {
       setBusy(false);
     }
   }
@@ -810,14 +831,6 @@ export function AccessManagement() {
     );
   }
 
-  const editorEvent = data?.events.find((item) => item.id === draft.eventId);
-  const candidates =
-    merged?.participants.filter(
-      (person) =>
-        person.eventId === draft.eventId &&
-        person.kind === "VOLUNTEER" &&
-        !["REJECTED", "CANCELLED"].includes(person.status),
-    ) ?? [];
   const eligibleCandidates = candidates.filter(
     (person) =>
       draft.role === "GENERAL_COORDINATOR" ||
@@ -1049,6 +1062,40 @@ export function AccessManagement() {
                     {open.size ? "Recolher todos" : "Expandir todos"}
                   </button>
                 </div>
+                <div className="access-tree-actions">
+                  <button
+                    type="button"
+                    className="button outline"
+                    disabled={busy || registrations.loading}
+                    onClick={() => {
+                      if (registrations.error) registrations.refresh();
+                      else
+                        setRegistrationVisibility({
+                          scope: registrationScope,
+                          visible: !showRegistrations,
+                        });
+                    }}
+                  >
+                    <UsersRound size={16} aria-hidden="true" />
+                    {registrations.loading
+                      ? "Carregando inscritos…"
+                      : registrations.error
+                        ? "Tentar carregar inscritos novamente"
+                        : showRegistrations
+                          ? "Ocultar demais inscritos"
+                          : "Carregar todos os inscritos"}
+                  </button>
+                  <span className="sr-only" role="status">
+                    {registrations.loading
+                      ? "Carregando inscritos…"
+                      : registrations.data?.length === 0
+                        ? "Nenhum inscrito encontrado."
+                        : registrations.data
+                          ? `${registrations.data.length} ${registrations.data.length === 1 ? "inscrito carregado" : "inscritos carregados"}.`
+                          : ""}
+                  </span>
+                </div>
+                {registrations.error && <Notice>{registrations.error}</Notice>}
                 {tree.length ? (
                   nodeView(tree)
                 ) : (
@@ -1056,18 +1103,6 @@ export function AccessManagement() {
                     A pesquisa considera somente os dados do seu alcance.
                   </Empty>
                 )}
-                {merged &&
-                  merged.participants.length < data.pagination.total && (
-                    <button
-                      type="button"
-                      className="button outline access-load-more"
-                      disabled={busy}
-                      onClick={() => void loadMore()}
-                    >
-                      Carregar mais pessoas ({merged.participants.length} de{" "}
-                      {data.pagination.total})
-                    </button>
-                  )}
                 <p className="access-tree-note">
                   A mesma conta pode aparecer em mais de um galho, com vínculos
                   diferentes.
@@ -1173,6 +1208,7 @@ export function AccessManagement() {
                   >
                     <select
                       value={draft.sourceRegistrationId}
+                      disabled={editorRegistrations.loading}
                       required={
                         draft.role !== "GENERAL_COORDINATOR" || !draft.accountId
                       }
@@ -1184,7 +1220,11 @@ export function AccessManagement() {
                         }))
                       }
                     >
-                      <option value="">Selecione uma inscrição</option>
+                      <option value="">
+                        {editorRegistrations.loading
+                          ? "Carregando inscrições…"
+                          : "Selecione uma inscrição"}
+                      </option>
                       {eligibleCandidates.map((person) => (
                         <option key={person.id} value={person.id}>
                           {person.name} · {person.protocol}
@@ -1193,6 +1233,18 @@ export function AccessManagement() {
                       ))}
                     </select>
                   </Field>
+                  {editorRegistrations.error && (
+                    <>
+                      <Notice>{editorRegistrations.error}</Notice>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={editorRegistrations.refresh}
+                      >
+                        Tentar carregar inscrições novamente
+                      </button>
+                    </>
+                  )}
                   {draft.role === "GENERAL_COORDINATOR" && (
                     <Field label="Ou conta já vinculada à organização">
                       <select
@@ -1288,7 +1340,14 @@ export function AccessManagement() {
               )}
               {error && <Notice>{error}</Notice>}
               <div className="button-row">
-                <button className="button primary">
+                <button
+                  className="button primary"
+                  disabled={
+                    !editor.grant &&
+                    !draft.accountId &&
+                    editorRegistrations.loading
+                  }
+                >
                   {busy
                     ? "Salvando…"
                     : editor.grant

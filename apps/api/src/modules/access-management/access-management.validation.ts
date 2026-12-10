@@ -10,6 +10,10 @@ export const accessQuerySchema = z
     eventId: id.optional(),
     eventReference: eventReference.optional(),
     q: z.string().trim().max(120).optional(),
+    includeRegistrations: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .default(true),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(50),
   })

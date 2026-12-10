@@ -296,6 +296,114 @@ const url = process.env.TEST_ACCESS_MANAGEMENT_DATABASE_URL;
         .set(as("other"))
         .expect(404);
     });
+
+    it("omite inscrições por opção e preserva vínculos ativos, pendentes e revogados", async () => {
+      const general = await createGeneral();
+      const pending = (
+        await request(app)
+          .post(grants())
+          .set(as())
+          .send({
+            role: "DEPARTMENT_COORDINATOR",
+            sourceRegistrationId: pendingRegistration,
+            departmentId: kitchen,
+            status: "PENDING_ACCOUNT",
+          })
+          .expect(201)
+      ).body;
+      const team = (
+        await request(app)
+          .post(grants())
+          .set(as())
+          .send({
+            role: "TEAM_COORDINATOR",
+            sourceRegistrationId: angelRegistration,
+            camperTeamId: blue,
+            status: "ACTIVE",
+          })
+          .expect(201)
+      ).body;
+      await request(app)
+        .delete(`${grants()}/${team.id}`)
+        .set(as())
+        .send({ revision: team.revision })
+        .expect(200);
+
+      const path = `/api/v1/access-management${query()}`;
+      const compact = (
+        await request(app)
+          .get(`${path}&includeRegistrations=false&q=Campista&pageSize=2`)
+          .set(as("admin"))
+          .expect(200)
+      ).body;
+      expect(compact.participants).toEqual([]);
+      expect(compact.pagination).toEqual({ total: 0, page: 1, pageSize: 2 });
+      expect(compact.grants).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: general.id,
+            status: "ACTIVE",
+            name: "Coordenação Geral",
+          }),
+          expect.objectContaining({
+            id: pending.id,
+            status: "PENDING_ACCOUNT",
+            name: "Servo sem conta",
+          }),
+          expect.objectContaining({
+            id: team.id,
+            status: "REVOKED",
+            name: "Anjo Coordenador",
+          }),
+        ]),
+      );
+      expect(compact.members).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ accountId: users.organizer.id }),
+        ]),
+      );
+      expect(compact.administrators).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: users.admin.id }),
+        ]),
+      );
+
+      const full = (
+        await request(app)
+          .get(`${path}&includeRegistrations=true&q=Campista&pageSize=2`)
+          .set(as("general"))
+          .expect(200)
+      ).body;
+      expect(full.participants).toMatchObject([
+        { id: camperRegistration, kind: "CAMPER" },
+      ]);
+      expect(full.pagination).toEqual({ total: 1, page: 1, pageSize: 2 });
+      expect(full.events.map(({ id }: { id: string }) => id)).toEqual([event]);
+      const legacy = (
+        await request(app)
+          .get(`${path}&q=Campista&pageSize=2`)
+          .set(as("general"))
+          .expect(200)
+      ).body;
+      expect(full).toEqual(legacy);
+      const paged = (
+        await request(app)
+          .get(`${path}&includeRegistrations=true&page=2&pageSize=2`)
+          .set(as("general"))
+          .expect(200)
+      ).body;
+      expect(paged.participants).toHaveLength(2);
+      expect(paged.pagination).toEqual({ total: 5, page: 2, pageSize: 2 });
+
+      await request(app)
+        .get(`${path}&includeRegistrations=invalid`)
+        .set(as())
+        .expect(422);
+      await request(app)
+        .get(`${path}&includeRegistrations=true`)
+        .set(as("other"))
+        .expect(404);
+    });
     it("resolve o nome curto somente entre os eventos autorizados e aplica o mesmo escopo nas fichas de acesso", async () => {
       const slug = `fac-${randomUUID()}`;
       const otherSlug = `fac-${randomUUID()}`;
