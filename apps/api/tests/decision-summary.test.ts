@@ -97,4 +97,44 @@ describe("Resumo de convites em lote", () => {
     expect(findMany).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("mantém a negativa de uma avulsa quando o envio está indisponível", async () => {
+    const declinedAt = new Date("2026-11-15T13:00:00Z");
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([{ ready: true }])
+      .mockResolvedValueOnce([{ id: "notice" }]);
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "notice",
+        registrationId: "a",
+        kind: "ACEITE",
+        declinedAt,
+        confirmedAt: null,
+        revokedAt: null,
+        expiresAt: new Date("2026-11-18T13:00:00Z"),
+        registration: {
+          status: "APPROVED",
+          campaign: {
+            kind: "VOLUNTEER",
+            event: { status: "COMPLETED", organization: { active: true } },
+          },
+        },
+      },
+    ]);
+    const service = new DecisionNoticesService(
+      {
+        $queryRaw: query,
+        decisionNotice: { findMany },
+      } as unknown as PrismaClient,
+      { send: vi.fn() },
+      undefined,
+      "https://example.test",
+    );
+
+    expect((await service.summaries("org", ["a"])).get("a")).toMatchObject({
+      ready: false,
+      notice: { declinedAt, revokedAt: null, active: false },
+    });
+  });
 });

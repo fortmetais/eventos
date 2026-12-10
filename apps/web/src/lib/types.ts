@@ -239,6 +239,7 @@ export interface RegistrationDecisionSummary {
     whatsappSentAt: string | null;
     confirmedAt: string | null;
     declinedAt?: string | null;
+    revokedAt?: string | null;
     expiresAt: string;
     active: boolean;
     expired: boolean;

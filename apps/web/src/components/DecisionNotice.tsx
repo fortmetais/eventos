@@ -1,6 +1,10 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useRemote } from "../lib/hooks";
+import {
+  effectiveRegistrationPresence,
+  type PresenceRegistration,
+} from "../lib/registration-presence";
 import { dateTime, type RegistrationDecisionSummary } from "../lib/types";
 import { Loading, Notice } from "./ui";
 import { CopyNoticeLink, RenewNoticeLink, WhatsAppIcon } from "./NoticeActions";
@@ -15,6 +19,7 @@ export interface DecisionNoticeState {
     whatsappSentAt: string | null;
     confirmedAt: string | null;
     declinedAt?: string | null;
+    revokedAt?: string | null;
     expiresAt: string;
     active: boolean;
     expired: boolean;
@@ -40,6 +45,7 @@ const emailLabels: Record<string, string> = {
 export function DecisionNotice({
   organizationId,
   registrationId,
+  registration,
   onChanged,
   initialWhatsApp = false,
   embedded = false,
@@ -49,6 +55,7 @@ export function DecisionNotice({
 }: {
   organizationId: string;
   registrationId: string;
+  registration?: PresenceRegistration;
   onChanged?: () => void;
   initialWhatsApp?: boolean;
   embedded?: boolean;
@@ -68,6 +75,24 @@ export function DecisionNotice({
   const callbacks = useRef({ onStateChange, onBusyChange, onError });
   callbacks.current = { onStateChange, onBusyChange, onError };
   const notice = state.data?.notice;
+  const response = effectiveRegistrationPresence(
+    registration,
+    state.data?.ready ? notice : registration?.decisionSummary?.notice,
+  );
+  const declinedAt = response
+    ? response.answer === "NAO_IREI" && response.respondedAt
+    : notice?.declinedAt;
+  const confirmedAt = response
+    ? response.answer === "VOU" && response.respondedAt
+    : notice?.confirmedAt;
+  const avulsaPresence = response?.respondedAt === null;
+  const presenceMessage = declinedAt
+    ? `O candidato informou que não irá em ${dateTime(declinedAt)}. Revise a candidatura e a vaga.`
+    : confirmedAt
+      ? `Presença confirmada pelo candidato em ${dateTime(confirmedAt)}.`
+      : avulsaPresence
+        ? "Vou participar. Inscrição avulsa concluída."
+        : null;
   const noticeKey = `${notice?.id}:${notice?.expiresAt}:${notice?.active}:${notice?.expired}:${notice?.confirmedAt}`;
   useEffect(() => {
     if (state.data) callbacks.current.onStateChange?.(state.data);
@@ -118,6 +143,7 @@ export function DecisionNotice({
   if (!state.data?.ready)
     return (
       <Notice kind="info">
+        {presenceMessage && <>{presenceMessage} </>}
         Os avisos ao candidato aguardam configuração. A decisão permanece
         registrada.
       </Notice>
@@ -125,8 +151,8 @@ export function DecisionNotice({
   if (!notice)
     return (
       <Notice kind="info">
-        Esta decisão não possui aviso. A confirmação pode ser combinada
-        diretamente com a organização.
+        {presenceMessage ??
+          "Esta decisão não possui aviso. A confirmação pode ser combinada diretamente com a organização."}
       </Notice>
     );
   return (
@@ -144,14 +170,11 @@ export function DecisionNotice({
       {error && <Notice>{error}</Notice>}
       {info && <Notice kind="success">{info}</Notice>}
       {notice.kind === "ACEITE" && (
-        <Notice kind={notice.confirmedAt ? "success" : "info"}>
-          {notice.declinedAt
-            ? `O candidato informou que não irá em ${dateTime(notice.declinedAt)}. Revise a candidatura e a vaga.`
-            : notice.confirmedAt
-              ? `Presença confirmada pelo candidato em ${dateTime(notice.confirmedAt)}.`
-              : notice.whatsappSentAt || notice.emailSentAt
-                ? "Aguardando o candidato confirmar presença pelo link. A confirmação final também exige alocação em equipe."
-                : "Convite ainda não enviado. Escolha WhatsApp ou e-mail para solicitar a confirmação de presença."}
+        <Notice kind={confirmedAt || avulsaPresence ? "success" : "info"}>
+          {presenceMessage ??
+            (notice.whatsappSentAt || notice.emailSentAt
+              ? "Aguardando o candidato confirmar presença pelo link. A confirmação final também exige alocação em equipe."
+              : "Convite ainda não enviado. Escolha WhatsApp ou e-mail para solicitar a confirmação de presença.")}
         </Notice>
       )}
       <p>

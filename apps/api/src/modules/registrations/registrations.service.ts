@@ -611,13 +611,14 @@ export class RegistrationsService {
       ];
       if (filters.eventId) assertEventAccess(authorization, filters.eventId);
     }
-    const [items, total] =
+    const [items, total, supplemental] =
       filters.q !== undefined ||
       filters.teamId !== undefined ||
       filters.presence !== undefined ||
       filters.spirituality !== undefined ||
       filters.sort !== undefined ||
-      filters.includeClosed !== undefined
+      filters.includeClosed !== undefined ||
+      filters.includePendingInvitations
         ? await this.repo.reviewList(
             organizationId,
             filters,
@@ -660,6 +661,7 @@ export class RegistrationsService {
       total,
       page,
       pageSize,
+      ...supplemental,
     };
   }
   async detail(
@@ -726,6 +728,10 @@ export class RegistrationsService {
     const noticesReady = this.notices ? await this.notices.ready() : false;
     const reopenNoticeStorageReady =
       ["RECEIVED", "REVIEW"].includes(data.status) &&
+      (noticesReady || (await this.decisionNoticeTableReady()));
+    const avulsaNoticeStorageReady =
+      data.status === "CONFIRMED" &&
+      Boolean(this.notices) &&
       (noticesReady || (await this.decisionNoticeTableReady()));
     const departmentsRepo = new DepartmentsRepository(this.repo.db);
     const departmentsReady = await departmentsRepo.ready();
@@ -810,8 +816,11 @@ export class RegistrationsService {
             await this.guardians.requireReady();
             await this.guardians.requireSigned(tx, registrationId);
           }
-          if (noticesReady)
-            await this.notices!.requirePresence(tx, registrationId);
+          if (
+            noticesReady ||
+            (avulsaNoticeStorageReady && registration.origin === "ADMIN_INVITE")
+          )
+            await this.notices!.requirePresence(tx, registration);
           if (registration.campaign.kind === "VOLUNTEER")
             assert(
               registration.team?.eventId === registration.campaign.eventId,

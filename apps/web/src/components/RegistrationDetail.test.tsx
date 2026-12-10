@@ -22,7 +22,7 @@ const mocks = vi.hoisted(() => ({
   guardianLoads: vi.fn(),
   noticeLoads: vi.fn(),
   team: null as { id: string; name: string } | null,
-  origin: "PUBLIC_FORM" as "PUBLIC_FORM" | "IMPORT",
+  origin: "PUBLIC_FORM" as Registration["origin"],
   status: "RECEIVED",
   kind: "VOLUNTEER" as "VOLUNTEER" | "CAMPER",
   teams: [
@@ -319,6 +319,24 @@ describe("Ficha completa extraída", () => {
       expect(screen.queryByText("Link do candidato")).not.toBeInTheDocument();
     },
   );
+  it("indica conclusão da avulsa como fonte do Vou participar, sem data de resposta", () => {
+    mocks.origin = "ADMIN_INVITE";
+    mocks.status = "APPROVED";
+    render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={vi.fn()}
+      />,
+    );
+    expand("Participação e respostas");
+    const camp = within(
+      screen.getByText("Participação no acampamento").parentElement!,
+    );
+    expect(camp.getByText("Vou participar")).toBeVisible();
+    expect(camp.getByText("Inscrição avulsa concluída.")).toBeVisible();
+    expect(camp.queryByText(/Respondido em/)).not.toBeInTheDocument();
+  });
   it("não transforma resposta da espiritualidade anterior em resposta da nova data", () => {
     mocks.spiritualityResponse = true;
     mocks.spiritualityStartsAt = "2026-11-21T17:00:00Z";

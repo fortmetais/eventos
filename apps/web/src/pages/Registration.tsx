@@ -1456,7 +1456,7 @@ export function Registration() {
             <p className="safe-note">
               <ShieldCheck size={16} />{" "}
               {invitationId
-                ? "Ao concluir, sua inscrição será aprovada e alocada no grupo indicado, conforme disponibilidade. A confirmação final da vaga permanece com a organização."
+                ? "Ao concluir, sua inscrição será aprovada e alocada no grupo indicado, conforme disponibilidade. Sua intenção de presença ficará como “Vou participar”. A organização fará a confirmação final da vaga."
                 : "Enviar esta ficha não garante uma vaga. Aguarde a análise da organização."}
             </p>
           </>

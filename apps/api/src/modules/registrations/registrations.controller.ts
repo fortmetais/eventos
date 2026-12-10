@@ -19,6 +19,10 @@ const filters = z.object({
     .enum(["true", "false"])
     .transform((value) => value === "true")
     .optional(),
+  includePendingInvitations: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   status: z
     .enum([
       "RECEIVED",

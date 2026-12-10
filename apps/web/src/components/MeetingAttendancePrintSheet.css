@@ -1,0 +1,96 @@
+.meeting-attendance-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page meeting-attendance-sheet {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  body:has(> .meeting-attendance-print-sheet) > #root {
+    display: none !important;
+  }
+
+  body:has(> .meeting-attendance-print-sheet) {
+    min-height: 0;
+    margin: 0;
+    background: white;
+    overflow: visible !important;
+  }
+
+  .meeting-attendance-print-sheet {
+    display: block;
+    page: meeting-attendance-sheet;
+    color: black;
+    background: white;
+    font:
+      11pt / 1.35 system-ui,
+      sans-serif;
+  }
+
+  .meeting-attendance-print-header {
+    margin-bottom: 6mm;
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  .meeting-attendance-print-header > h1 {
+    margin: 0 0 2mm;
+    font-size: 18pt;
+    letter-spacing: normal;
+  }
+
+  .meeting-attendance-print-header > p {
+    margin: 0 0 1mm;
+    font-size: 13pt;
+    font-weight: 600;
+  }
+
+  .meeting-attendance-print-sheet table {
+    width: 100%;
+    margin: 0 0 6mm;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .meeting-attendance-print-sheet thead {
+    display: table-header-group;
+    break-inside: avoid;
+  }
+
+  .meeting-attendance-print-sheet tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .meeting-attendance-print-sheet th,
+  .meeting-attendance-print-sheet td {
+    padding: 2mm;
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+  }
+
+  .meeting-attendance-print-sheet th {
+    border-bottom: 0.25mm solid #555;
+  }
+
+  .meeting-attendance-print-sheet .meeting-attendance-print-group {
+    font-size: 12pt;
+  }
+
+  .meeting-attendance-print-sheet td {
+    height: 12mm;
+  }
+
+  .meeting-attendance-print-signature-column {
+    width: 46%;
+  }
+
+  .meeting-attendance-print-signature {
+    display: block;
+    height: 7mm;
+    border-bottom: 0.25mm solid #555;
+  }
+}

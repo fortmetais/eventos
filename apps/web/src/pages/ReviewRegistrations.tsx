@@ -59,7 +59,12 @@ import type {
   Team,
 } from "../lib/types";
 import { date, dateTime, statusLabels } from "../lib/types";
+import { invitationStatusLabels } from "../lib/registration-invitations";
 import { registrationPendingInformation } from "../lib/registration-pending";
+import {
+  effectiveRegistrationPresence,
+  type PresenceRegistration,
+} from "../lib/registration-presence";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import "../components/RegistrationCards.css";
 import { canOrganizationAction } from "../lib/organization-permissions";
@@ -94,6 +99,16 @@ const sorts = {
 };
 type Sort = keyof typeof sorts;
 type RowFeedback = { busy?: boolean; error?: string; info?: string };
+type PendingInvitation = {
+  id: string;
+  name: string;
+  team: { id: string; name: string } | null;
+  status: "PENDING" | "IN_PROGRESS" | "EXPIRED";
+};
+type ReviewPage = Page<Registration> & {
+  pendingInvitations?: PendingInvitation[];
+  order?: { kind: "registration" | "invitation"; id: string }[];
+};
 function useReviewMedia(media: string) {
   const [matches, setMatches] = useState(
     () => window.matchMedia?.(media).matches ?? false,
@@ -215,9 +230,9 @@ export function ReviewRegistrations() {
   }, [isMobile, eventId, campaignId, tab, selectedQuery]);
   const [rows, setRows] = useState<Record<string, RowFeedback>>({});
   const inFlight = useRef(new Set<string>());
-  const [invite, setInvite] = useState<{
-    id: string;
-  } | null>(null);
+  const [invite, setInvite] = useState<
+    (PresenceRegistration & Pick<Registration, "id">) | null
+  >(null);
   const [accountInvite, setAccountInvite] = useState<{
     registration: Registration;
     context: string;
@@ -345,6 +360,7 @@ export function ReviewRegistrations() {
     eventId,
     sort,
     includeClosed: String(includeClosed),
+    includePendingInvitations: "true",
     ...(searchQ ? { q: searchQ } : {}),
     ...(campaignId ? { campaignId } : {}),
     ...(teamId ? { teamId } : {}),
@@ -354,7 +370,7 @@ export function ReviewRegistrations() {
     ...(presence ? { presence } : {}),
     ...(!camper && spirituality ? { spirituality } : {}),
   });
-  const list = useRemote<Page<Registration>>(
+  const list = useRemote<ReviewPage>(
     workspace && tab === "inscricoes"
       ? `/organizations/${organizationId}/registrations?${params}`
       : null,
@@ -617,16 +633,20 @@ export function ReviewRegistrations() {
       return <span className="muted">—</span>;
     const summary = registration.decisionSummary;
     const notice = summary?.notice;
+    const response = effectiveRegistrationPresence(
+      registration,
+      summary?.ready || registration.origin === "ADMIN_INVITE" ? notice : null,
+    );
     let label = "Convite indisponível",
       color = "unavailable";
-    if (summary?.ready && notice?.active) {
-      if (notice.declinedAt) {
-        label = "Não irei — revisar vaga";
-        color = "declined";
-      } else if (notice.confirmedAt) {
-        label = "Vou participar";
-        color = "confirmed";
-      } else if (notice.expired) {
+    if (response?.answer === "NAO_IREI") {
+      label = "Não irei — revisar vaga";
+      color = "declined";
+    } else if (response?.answer === "VOU") {
+      label = "Vou participar";
+      color = "confirmed";
+    } else if (summary?.ready && notice?.active) {
+      if (notice.expired) {
         label = "Link expirado";
         color = "pending";
       } else if (notice.emailSentAt || notice.whatsappSentAt) {
@@ -645,7 +665,7 @@ export function ReviewRegistrations() {
         type="button"
         className={`review-invite ${color}`}
         disabled={!editable}
-        onClick={() => setInvite({ id: registration.id })}
+        onClick={() => setInvite(registration)}
         aria-label={`${label}: ${registration.person.name}`}
       >
         {label}
@@ -936,6 +956,68 @@ export function ReviewRegistrations() {
       </tr>
     );
   }
+  function pendingInvitationRow(invitation: PendingInvitation) {
+    const cellRole = cardLayout ? "presentation" : undefined;
+    return (
+      <tr
+        key={`invitation-${invitation.id}`}
+        role={cardLayout ? "listitem" : undefined}
+        className="review-pending-invitation-row"
+      >
+        <td role={cellRole} className="review-person" data-label="Participante">
+          <div className="review-person-heading">
+            <strong>{invitation.name}</strong>
+          </div>
+          <small className="review-person-campaign">
+            Avulsa · {invitationStatusLabels[invitation.status]}
+          </small>
+        </td>
+        {canInviteAccount && (
+          <td role={cellRole} className="review-pending-invitation-empty">
+            —
+          </td>
+        )}
+        <td
+          role={cellRole}
+          className="review-cell-department"
+          data-label={teamLabel}
+        >
+          {invitation.team?.name ??
+            (camper ? "Sem equipe" : "Sem departamento")}
+        </td>
+        {["Ficha", "Decisão", "Convite / presença", "Compartilhar"].map(
+          (label) => (
+            <td
+              key={label}
+              role={cellRole}
+              className="review-pending-invitation-empty"
+            >
+              —
+            </td>
+          ),
+        )}
+      </tr>
+    );
+  }
+  const registrationRows = new Map(
+    list.data?.items.map((registration) => [registration.id, registration]),
+  );
+  const invitationRows = new Map(
+    list.data?.pendingInvitations?.map((invitation) => [
+      invitation.id,
+      invitation,
+    ]),
+  );
+  const reviewRows = list.data?.order
+    ? list.data.order.map(({ kind, id }) => {
+        if (kind === "invitation") {
+          const invitation = invitationRows.get(id);
+          return invitation ? pendingInvitationRow(invitation) : null;
+        }
+        const registration = registrationRows.get(id);
+        return registration ? row(registration) : null;
+      })
+    : list.data?.items.map(row);
 
   const filterOptions = (
     <>
@@ -1555,7 +1637,7 @@ export function ReviewRegistrations() {
               <div className="panel review-list-panel">
                 {list.loading ? (
                   <Loading />
-                ) : list.data?.items.length ? (
+                ) : list.data && reviewRows?.length ? (
                   <>
                     <div className="review-list-caption">
                       <strong>
@@ -1590,7 +1672,7 @@ export function ReviewRegistrations() {
                           cardLayout ? "Inscrições em cards" : undefined
                         }
                       >
-                        {list.data.items.map(row)}
+                        {reviewRows}
                       </tbody>
                     </table>
                     <div className="pagination">
@@ -1742,6 +1824,7 @@ export function ReviewRegistrations() {
             key={invite.id}
             organizationId={organizationId}
             registrationId={invite.id}
+            registration={invite}
             onChanged={refresh}
             onClose={() => setInvite(null)}
           />

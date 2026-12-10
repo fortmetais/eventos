@@ -185,15 +185,32 @@ try {
   );
   if (process.env.SCOPED_ACCESS_ENABLED === "true" && !accessReady)
     process.exitCode = 1;
-  const meetingTables = ["eventos.reunioes", "eventos.participantes_reuniao"];
-  const meetingsReady = meetingTables.every((table) => found.has(table));
+  const meetingTables = [
+    "eventos.reunioes",
+    "eventos.participantes_reuniao",
+    "eventos.departamentos_reuniao",
+    "inscricoes.convites_inscricao",
+  ];
+  const [attendanceOrigins] = await db.$queryRaw<{ ready: boolean }[]>`
+    SELECT (SELECT count(*) = 2 FROM pg_attribute
+      WHERE attrelid = to_regclass('eventos.participantes_reuniao')
+        AND attname IN ('departamento_id', 'convite_inscricao_id') AND NOT attisdropped
+    ) AND to_regprocedure('eventos.incluir_avulsas_na_chamada(uuid)') IS NOT NULL AS ready
+  `;
+  const meetingsReady =
+    meetingTables.every((table) => found.has(table)) &&
+    attendanceOrigins?.ready === true;
   console.info(
     meetingsReady
-      ? "Reuniões: duas tabelas da etapa 24 encontradas."
-      : "Reuniões pendentes: aplique database/manual/24_reunioes_presencas.sql após a etapa 23 antes de habilitar MEETINGS_ENABLED.",
+      ? "Reuniões: estruturas das etapas 24 a 27 encontradas."
+      : "Reuniões pendentes: confirme as etapas 24 a 27 antes de habilitar MEETINGS_ENABLED.",
   );
   if (meetingsReady) {
-    await Promise.all([db.eventMeeting.count(), db.meetingAttendee.count()]);
+    await Promise.all([
+      db.eventMeeting.count(),
+      db.meetingAttendee.count(),
+      db.meetingDepartment.count(),
+    ]);
     const [protection] = await db.$queryRaw<{ protected: boolean }[]>`
       SELECT bool_and(c.relrowsecurity AND NOT EXISTS (
         SELECT 1 FROM aclexplode(COALESCE(c.relacl, acldefault('r', c.relowner))) a
@@ -201,7 +218,10 @@ try {
         WHERE a.grantee = 0 OR r.rolname IN ('anon', 'authenticated')
       )) AS protected
       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao')
+      WHERE (n.nspname, c.relname) IN (
+        ('eventos','reunioes'),('eventos','participantes_reuniao'),
+        ('eventos','departamentos_reuniao'),('inscricoes','convites_inscricao')
+      )
     `;
     console.info(
       protection?.protected

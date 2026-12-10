@@ -338,6 +338,308 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     expect(data.meeting.startsAt).toBe("2026-12-12T17:00:00.000Z");
     expect(data.history[0].action).toBe("MEETING_CREATED");
   });
+  it("cria uma única reunião com a chamada dos departamentos selecionados e filtra por qualquer um deles", async () => {
+    const group = {
+      groupKind: "DEPARTMENT",
+      departmentIds: [kitchen, angels, kitchen],
+    };
+    const meetingInput = {
+      ...group,
+      title: "Reunião de servos",
+      startsAt: "2026-12-12T14:00:00-03:00",
+    };
+    const preview = await request(app)
+      .get(`${root()}/meeting-options/candidates`)
+      .query({ ...group, departmentIds: group.departmentIds.join(",") })
+      .set(as("general"))
+      .expect(200);
+    expect(preview.body.total).toBe(3);
+
+    await request(app)
+      .post(base())
+      .set(as("department"))
+      .send(meetingInput)
+      .expect(404);
+    const foreign = await db.team.create({
+      data: { eventId: secondEvent, name: "EXTERNO", capacity: 30 },
+    });
+    await request(app)
+      .post(base())
+      .set(as("general"))
+      .send({ ...meetingInput, departmentIds: [kitchen, foreign.id] })
+      .expect(404);
+
+    const created = await request(app)
+      .post(base())
+      .set(as("general"))
+      .send(meetingInput)
+      .expect(201);
+    const { meeting, attendees } = created.body;
+    expect(meeting).toMatchObject({
+      departmentId: kitchen,
+      departmentIds: [kitchen, angels],
+      groupLabel: "COZINHA, ANJOS",
+      counts: { total: 3 },
+    });
+    expect(meeting.departments).toEqual([
+      { id: kitchen, name: "COZINHA" },
+      { id: angels, name: "ANJOS" },
+    ]);
+    expect(attendees).toMatchObject([
+      { name: "Anjo", departmentId: angels },
+      { name: "Coordenador Cozinha", departmentId: kitchen },
+      { name: "Pessoa importada", departmentId: kitchen },
+    ]);
+    for (const departmentId of [kitchen, angels]) {
+      const list = await request(app)
+        .get(base())
+        .query({ groupKey: `DEPARTMENT:${departmentId}` })
+        .set(as("general"))
+        .expect(200);
+      expect(list.body.total).toBe(1);
+      expect(list.body.items).toMatchObject([
+        {
+          id: meeting.id,
+          departmentIds: [kitchen, angels],
+          groupLabel: "COZINHA, ANJOS",
+        },
+      ]);
+    }
+
+    await request(app)
+      .get(`${base()}/${meeting.id}`)
+      .set(as("angel"))
+      .expect(404);
+    await grant(
+      "DEPARTMENT_COORDINATOR",
+      users.angel.id,
+      angelRegistration,
+      angels,
+    );
+    const scopes = [
+      {
+        user: "department",
+        own: kitchen,
+        other: angels,
+        label: "COZINHA",
+        names: ["Coordenador Cozinha", "Pessoa importada"],
+      },
+      {
+        user: "angel",
+        own: angels,
+        other: kitchen,
+        label: "ANJOS",
+        names: ["Anjo"],
+      },
+    ];
+    for (const { user, own, other, label, names } of scopes) {
+      const visibleMeeting = {
+        id: meeting.id,
+        departmentId: own,
+        departmentIds: [own],
+        departments: [{ id: own, name: label }],
+        groupLabel: label,
+        counts: {
+          total: names.length,
+          present: 0,
+          absent: 0,
+          notMarked: names.length,
+        },
+      };
+      const list = await request(app).get(base()).set(as(user)).expect(200);
+      expect(list.body.total).toBe(1);
+      expect(list.body.items).toMatchObject([visibleMeeting]);
+      const filtered = await request(app)
+        .get(base())
+        .query({ groupKey: `DEPARTMENT:${other}` })
+        .set(as(user))
+        .expect(200);
+      expect(filtered.body).toMatchObject({ items: [], total: 0 });
+      const detail = await request(app)
+        .get(`${base()}/${meeting.id}`)
+        .set(as(user))
+        .expect(200);
+      expect(detail.body.meeting).toMatchObject(visibleMeeting);
+      expect(detail.body.attendees).toMatchObject(
+        names.map((name) => ({ name, departmentId: own })),
+      );
+      expect(detail.body.capabilities).toMatchObject({
+        edit: true,
+        manageMeeting: false,
+        editMetadata: false,
+        reopen: false,
+      });
+      expect(detail.body.history).toEqual([]);
+      expect(JSON.stringify(detail.body)).not.toContain(other);
+      await request(app)
+        .get(`${root()}/meeting-options/candidates`)
+        .query({ ...group, departmentIds: group.departmentIds.join(",") })
+        .set(as(user))
+        .expect(404);
+    }
+
+    await registration("Novo Anjo", "VOLUNTEER", angels);
+    const rosterPreview = await request(app)
+      .post(`${base()}/${meeting.id}/roster-preview`)
+      .set(as("general"))
+      .send({ revision: meeting.revision })
+      .expect(200);
+    expect(rosterPreview.body.additions).toMatchObject([
+      { name: "Novo Anjo", groupLabel: "ANJOS" },
+    ]);
+  });
+  it("permite marcar somente a própria chamada e reserva as ações da reunião conjunta a quem cobre todos os departamentos", async () => {
+    const joint = await create("DEPARTMENT", "general", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const path = `${base()}/${joint.meeting.id}`;
+    const own = joint.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    const other = joint.attendees.find(
+      (row: { name: string }) => row.name === "Anjo",
+    );
+    await request(app)
+      .patch(`${path}/attendees/${other.id}`)
+      .set(as("department"))
+      .send({ revision: other.revision, presence: "PRESENT" })
+      .expect(404);
+    await request(app)
+      .patch(`${path}/attendees/${other.id}`)
+      .set(as("general"))
+      .send({
+        revision: other.revision,
+        presence: "ABSENT",
+        notes: "Observação do outro departamento",
+      })
+      .expect(200);
+    const marked = await request(app)
+      .patch(`${path}/attendees/${own.id}`)
+      .set(as("department"))
+      .send({
+        revision: own.revision,
+        presence: "PRESENT",
+        notes: "Observação da cozinha",
+      })
+      .expect(200);
+    expect(marked.body.meeting.counts).toEqual({
+      total: 2,
+      present: 1,
+      absent: 0,
+      notMarked: 1,
+    });
+    expect(marked.body.attendees).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: own.id,
+          departmentId: kitchen,
+          presence: "PRESENT",
+          notes: "Observação da cozinha",
+        }),
+      ]),
+    );
+    expect(marked.body.history).toEqual([]);
+    const scopedBody = JSON.stringify(marked.body);
+    expect(scopedBody).not.toContain(other.id);
+    expect(scopedBody).not.toContain("Observação do outro departamento");
+
+    const full = await request(app).get(path).set(as("general")).expect(200);
+    expect(full.body.meeting.counts).toEqual({
+      total: 3,
+      present: 1,
+      absent: 1,
+      notMarked: 1,
+    });
+    expect(full.body.capabilities).toMatchObject({
+      edit: true,
+      manageMeeting: true,
+      editMetadata: true,
+    });
+    expect(full.body.history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: "MEETING_ATTENDANCE_UPDATED" }),
+      ]),
+    );
+    const revision = full.body.meeting.revision;
+    await request(app)
+      .patch(path)
+      .set(as("department"))
+      .send({ revision, title: "Não mudar" })
+      .expect(403);
+    for (const [suffix, body] of [
+      ["lifecycle", { revision, action: "complete" }],
+      ["roster-preview", { revision }],
+      ["roster", { revision, addKeys: [], removeIds: [own.id] }],
+    ] as const) {
+      await request(app)
+        .post(`${path}/${suffix}`)
+        .set(as("department"))
+        .send(body)
+        .expect(403);
+    }
+    await request(app)
+      .post(`${path}/lifecycle`)
+      .set(as("general"))
+      .send({ revision, action: "complete" })
+      .expect(200);
+    const completed = await request(app)
+      .get(path)
+      .set(as("department"))
+      .expect(200);
+    expect(completed.body.capabilities).toMatchObject({
+      edit: false,
+      manageMeeting: false,
+      reopen: false,
+    });
+  });
+  it("preserva o departamento da chamada quando a inscrição muda de alocação depois da reunião", async () => {
+    const joint = await create("DEPARTMENT", "general", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const path = `${base()}/${joint.meeting.id}`;
+    const attendee = joint.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    await grant(
+      "DEPARTMENT_COORDINATOR",
+      users.angel.id,
+      angelRegistration,
+      angels,
+    );
+    await db.registration.update({
+      where: { id: imported },
+      data: { teamId: angels },
+    });
+
+    const kitchenList = await request(app)
+      .get(path)
+      .set(as("department"))
+      .expect(200);
+    expect(kitchenList.body.attendees).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: attendee.id, departmentId: kitchen }),
+      ]),
+    );
+    const angelsList = await request(app)
+      .get(path)
+      .set(as("angel"))
+      .expect(200);
+    expect(angelsList.body.attendees).toMatchObject([
+      { name: "Anjo", departmentId: angels },
+    ]);
+    await request(app)
+      .patch(`${path}/attendees/${attendee.id}`)
+      .set(as("angel"))
+      .send({ revision: attendee.revision, presence: "PRESENT" })
+      .expect(404);
+    await request(app)
+      .patch(`${path}/attendees/${attendee.id}`)
+      .set(as("department"))
+      .send({ revision: attendee.revision, presence: "PRESENT" })
+      .expect(200);
+  });
   it("restringe grupos, organização, evento e acesso de participantes, Secretaria e Saúde", async () => {
     const kitchenMeeting = await create();
     const teamMeeting = await create("CAMPER_TEAM");
@@ -472,6 +774,101 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       }),
     ).toBe(1);
   });
+  it("permite editar informações somente ao criador ou a um gestor superior dentro do escopo", async () => {
+    const data = await create("DEPARTMENT", "department");
+    const path = `${base()}/${data.meeting.id}`;
+    const peer = await registration(
+      "Coordenação da mesma cozinha",
+      "VOLUNTEER",
+      kitchen,
+      users.secretary.id,
+    );
+    await grant("DEPARTMENT_COORDINATOR", users.secretary.id, peer, kitchen);
+
+    expect(data.capabilities.editMetadata).toBe(true);
+    for (const user of ["department", "general", "organizer", "admin"]) {
+      const reply = await request(app).get(path).set(as(user)).expect(200);
+      expect(reply.body.capabilities.editMetadata).toBe(true);
+    }
+    const sameLevel = await request(app)
+      .get(path)
+      .set(as("secretary"))
+      .expect(200);
+    expect(sameLevel.body.capabilities).toMatchObject({
+      edit: true,
+      editMetadata: false,
+    });
+    const denied = await request(app)
+      .patch(path)
+      .set(as("secretary"))
+      .send({ revision: 0, title: "Edição de um gestor do mesmo nível" })
+      .expect(403);
+    expect(denied.body.error.code).toBe("MEETING_EDIT_DENIED");
+    await request(app)
+      .patch(path)
+      .set(as("angel"))
+      .send({ revision: 0, title: "Edição de outro grupo" })
+      .expect(404);
+    await request(app)
+      .patch(path)
+      .set(as("other"))
+      .send({ revision: 0, title: "Edição de outra organização" })
+      .expect(403);
+
+    const owner = await request(app)
+      .patch(path)
+      .set(as("department"))
+      .send({ revision: 0, title: "Título ajustado pelo criador" })
+      .expect(200);
+    expect(owner.body.capabilities.editMetadata).toBe(true);
+    const supervisor = await request(app)
+      .patch(path)
+      .set(as("general"))
+      .send({
+        revision: owner.body.meeting.revision,
+        notes: "Ajuste da coordenação geral",
+      })
+      .expect(200);
+    expect(supervisor.body.meeting.title).toBe("Título ajustado pelo criador");
+    expect(supervisor.body.history[0].action).toBe("MEETING_UPDATED");
+    const attendee = data.attendees[0];
+    const attendance = await request(app)
+      .patch(`${path}/attendees/${attendee.id}`)
+      .set(as("secretary"))
+      .send({ revision: attendee.revision, presence: "PRESENT" })
+      .expect(200);
+    expect(attendance.body.capabilities).toMatchObject({
+      edit: true,
+      editMetadata: false,
+    });
+  });
+  it("não permite edição por outro organizador ou por quem tem coordenação abaixo do criador", async () => {
+    const data = await create("DEPARTMENT", "organizer");
+    const path = `${base()}/${data.meeting.id}`;
+    await db.membership.update({
+      where: {
+        organizationId_accountId: {
+          organizationId: org,
+          accountId: users.secretary.id,
+        },
+      },
+      data: { role: "ORGANIZER" },
+    });
+    for (const user of ["secretary", "general", "department"]) {
+      const reply = await request(app).get(path).set(as(user)).expect(200);
+      expect(reply.body.capabilities.editMetadata).toBe(false);
+      await request(app)
+        .patch(path)
+        .set(as(user))
+        .send({ revision: 0, notes: "Tentativa de edição" })
+        .expect(403);
+    }
+    await request(app)
+      .patch(path)
+      .set(as("admin"))
+      .send({ revision: 0, notes: "Revisado pela administração" })
+      .expect(200);
+  });
   it("conclui sem transformar não marcados em ausentes, bloqueia edição e permite reabertura auditada", async () => {
     const data = await create();
     const completed = (
@@ -483,6 +880,7 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     ).body;
     expect(completed.meeting.counts.notMarked).toBe(2);
     expect(completed.capabilities.edit).toBe(false);
+    expect(completed.capabilities.editMetadata).toBe(false);
     await request(app)
       .patch(`${base()}/${data.meeting.id}`)
       .set(as())
@@ -501,6 +899,10 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         .expect(200)
     ).body;
     expect(reopened.meeting.status).toBe("OPEN");
+    expect(reopened.capabilities).toMatchObject({
+      edit: true,
+      editMetadata: false,
+    });
     expect(reopened.history[0].action).toBe("MEETING_REOPENED");
     const cancelled = (
       await request(app)
@@ -630,7 +1032,7 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         .excludedAt,
     ).toBeNull();
   });
-  it("retira acesso do criador revogado e permite colaboração por coordenador atual", async () => {
+  it("retira acesso do criador revogado e conserva a supervisão do grupo", async () => {
     const data = await create("DEPARTMENT", "department");
     await db.eventAccessGrant.updateMany({
       where: { accountId: users.department.id },
@@ -644,6 +1046,18 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       .patch(`${base()}/${data.meeting.id}`)
       .set(as("department"))
       .send({ revision: 0, notes: "Revogado" })
+      .expect(403);
+    const peer = await registration(
+      "Outra coordenação da cozinha",
+      "VOLUNTEER",
+      kitchen,
+      users.secretary.id,
+    );
+    await grant("DEPARTMENT_COORDINATOR", users.secretary.id, peer, kitchen);
+    await request(app)
+      .patch(`${base()}/${data.meeting.id}`)
+      .set(as("secretary"))
+      .send({ revision: 0, notes: "Mesmo nível do grupo" })
       .expect(403);
     await request(app)
       .patch(`${base()}/${data.meeting.id}`)

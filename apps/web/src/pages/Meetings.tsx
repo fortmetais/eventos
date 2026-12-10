@@ -33,9 +33,12 @@ import {
   type MeetingCandidate,
   type MeetingDetail,
   type MeetingGroup,
+  type MeetingGroupTarget,
   type MeetingPage,
 } from "../lib/meetings";
 import "./Meetings.css";
+
+const departmentsKey = "DEPARTMENTS";
 
 export function Meetings() {
   const context = useOrganization();
@@ -346,17 +349,60 @@ function CreateMeeting({
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
-  const [groupKey, setGroupKey] = useState(
-    groups.length === 1 ? groups[0].key : "",
+  const departments = groups.flatMap((group) =>
+    group.groupKind === "DEPARTMENT" && group.departmentId
+      ? [{ id: group.departmentId, label: group.label }]
+      : [],
+  );
+  const otherGroups = groups.filter(
+    (group) => group.groupKind !== "DEPARTMENT",
+  );
+  const groupOptions = departments.length
+    ? [{ key: departmentsKey, label: "Departamentos" }, ...otherGroups]
+    : otherGroups;
+  const initialGroupKey = groupOptions.length === 1 ? groupOptions[0].key : "";
+  const initialDepartmentId =
+    initialGroupKey === departmentsKey && departments.length === 1
+      ? departments[0].id
+      : null;
+  const [groupKey, setGroupKey] = useState(initialGroupKey);
+  const [chosenDepartmentIds, setChosenDepartmentIds] = useState<string[]>(
+    initialDepartmentId ? [initialDepartmentId] : [],
   );
   const [selection, setSelection] = useState<"all" | "selected">("all");
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const group = groups.find((value) => value.key === groupKey);
+  const choosingDepartments = groupKey === departmentsKey;
+  const selectedDepartments = departments.filter(({ id }) =>
+    chosenDepartmentIds.includes(id),
+  );
+  const group = otherGroups.find((value) => value.key === groupKey);
+  let target: MeetingGroupTarget | null = null;
+  if (choosingDepartments && selectedDepartments.length) {
+    target = {
+      groupKind: "DEPARTMENT",
+      departmentIds: selectedDepartments.map(({ id }) => id),
+    };
+  } else if (group) {
+    target = {
+      groupKind: group.groupKind,
+      camperTeamId: group.camperTeamId ?? undefined,
+    };
+  }
+  const allDepartmentsSelected =
+    departments.length > 0 && selectedDepartments.length === departments.length;
+  let departmentPickerLabel = "Selecionar departamentos";
+  if (selectedDepartments.length === 1) {
+    departmentPickerLabel = selectedDepartments[0].label;
+  } else if (allDepartmentsSelected) {
+    departmentPickerLabel = "Todos os departamentos";
+  } else if (selectedDepartments.length > 1) {
+    departmentPickerLabel = `${selectedDepartments.length} departamentos selecionados`;
+  }
   const candidates = useRemote<{ items: MeetingCandidate[]; total: number }>(
-    group
-      ? `${base.replace(/\/meetings$/, "")}/meeting-options/candidates?${candidateQuery(group)}`
+    target
+      ? `${base.replace(/\/meetings$/, "")}/meeting-options/candidates?${candidateQuery(target)}`
       : null,
   );
   const dirty = Boolean(
@@ -364,14 +410,15 @@ function CreateMeeting({
     date ||
     time ||
     notes ||
-    (groupKey && groups.length > 1) ||
+    groupKey !== initialGroupKey ||
+    chosenDepartmentIds.length !== (initialDepartmentId ? 1 : 0) ||
     selection === "selected",
   );
   const { markSaved } = useUnsavedChanges(dirty, { busy });
   async function submit(event: FormEvent) {
     event.preventDefault();
     const startsAt = meetingStartsAt(date, time);
-    if (!group || !title.trim() || !startsAt) {
+    if (!target || !title.trim() || !startsAt) {
       setError("Informe o título, a data, o horário e o grupo da reunião.");
       return;
     }
@@ -384,11 +431,9 @@ function CreateMeeting({
           title: title.trim(),
           startsAt,
           timeZone: meetingTimeZone,
-          groupKind: group.groupKind,
-          departmentId: group.departmentId ?? undefined,
-          camperTeamId: group.camperTeamId ?? undefined,
+          ...target,
           notes,
-          ...(group.groupKind === "COORDINATORS" && selection === "selected"
+          ...(target.groupKind === "COORDINATORS" && selection === "selected"
             ? { participantKeys: selected }
             : {}),
         },
@@ -442,37 +487,95 @@ function CreateMeeting({
             />
           </Field>
         </div>
-        <Field label="Grupo" required>
-          <select
-            required
-            value={groupKey}
-            disabled={busy}
-            onChange={(event) => {
-              setGroupKey(event.target.value);
-              setSelection("all");
-              setSelected([]);
-            }}
-          >
-            <option value="">Selecione o grupo</option>
-            {groups.map((item) => (
-              <option key={item.key} value={item.key}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        {initialGroupKey !== departmentsKey && (
+          <Field label="Grupo" required>
+            <select
+              required
+              value={groupKey}
+              disabled={busy}
+              onChange={(event) => {
+                setGroupKey(event.target.value);
+                setSelection("all");
+                setSelected([]);
+              }}
+            >
+              <option value="">Selecione o grupo</option>
+              {groupOptions.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
+        {choosingDepartments && (
+          <details className="meeting-department-picker">
+            <summary
+              aria-label={
+                selectedDepartments.length
+                  ? `Selecionar departamentos: ${departmentPickerLabel}`
+                  : undefined
+              }
+            >
+              {departmentPickerLabel}
+            </summary>
+            <fieldset className="meeting-candidate-checks" disabled={busy}>
+              <legend className="sr-only">Departamentos da reunião</legend>
+              <label className="meeting-select-all">
+                <input
+                  type="checkbox"
+                  checked={allDepartmentsSelected}
+                  ref={(checkbox) => {
+                    if (checkbox) {
+                      checkbox.indeterminate =
+                        selectedDepartments.length > 0 &&
+                        !allDepartmentsSelected;
+                    }
+                  }}
+                  onChange={(event) =>
+                    setChosenDepartmentIds(
+                      event.target.checked
+                        ? departments.map(({ id }) => id)
+                        : [],
+                    )
+                  }
+                />
+                <span>Selecionar todos</span>
+              </label>
+              {departments.map(({ id, label }) => (
+                <label key={id}>
+                  <input
+                    type="checkbox"
+                    checked={chosenDepartmentIds.includes(id)}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setChosenDepartmentIds((previous) =>
+                        checked
+                          ? [...previous, id]
+                          : previous.filter((selectedId) => selectedId !== id),
+                      );
+                    }}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </fieldset>
+          </details>
+        )}
         {candidates.loading && <Loading />}
         {candidates.error && <Notice>{candidates.error}</Notice>}
         {candidates.data && (
           <div className="meeting-candidates">
             <p>
               {candidates.data.total}{" "}
-              {group?.groupKind === "COORDINATORS"
+              {target?.groupKind === "COORDINATORS"
                 ? "coordenadores disponíveis"
-                : "participantes aceitos ou confirmados"}
+                : candidates.data.total === 1
+                  ? "participante disponível para a chamada"
+                  : "participantes disponíveis para a chamada"}
               .
             </p>
-            {group?.groupKind === "COORDINATORS" && (
+            {target?.groupKind === "COORDINATORS" && (
               <>
                 <Field label="Participantes">
                   <select
@@ -531,7 +634,7 @@ function CreateMeeting({
             type="submit"
             className="button primary"
             disabled={
-              busy || !group || candidates.loading || Boolean(candidates.error)
+              busy || !target || candidates.loading || Boolean(candidates.error)
             }
           >
             {busy ? "Criando…" : "Criar reunião"}

@@ -4,17 +4,19 @@ O módulo registra reuniões e a chamada feita pelos gestores. Não altera a pre
 
 ## Acesso e participantes
 
-| Gestor atual                | Reuniões acessíveis                                   |
-| --------------------------- | ----------------------------------------------------- |
-| Administração               | Todas as organizações.                                |
-| Organizador                 | Todas as reuniões das próprias organizações.          |
-| Coordenação geral           | Todas as reuniões dos eventos atribuídos.             |
-| Coordenação de departamento | Somente reuniões dos departamentos atribuídos.        |
-| Coordenação de equipe       | Somente reuniões das equipes de campistas atribuídas. |
+| Gestor atual                | Reuniões acessíveis                                                              |
+| --------------------------- | -------------------------------------------------------------------------------- |
+| Administração               | Todas as organizações.                                                           |
+| Organizador                 | Todas as reuniões das próprias organizações.                                     |
+| Coordenação geral           | Todas as reuniões dos eventos atribuídos.                                        |
+| Coordenação de departamento | Lista de presença dos departamentos atribuídos, inclusive em reuniões conjuntas. |
+| Coordenação de equipe       | Somente reuniões das equipes de campistas atribuídas.                            |
 
 Secretaria e Saúde não recebem permissão automática. Cargos explícitos independentes continuam se somando. A autorização é verificada no servidor em cada operação, inclusive nas gravações; o criador perde acesso se deixar de possuir o vínculo necessário. Ser convidado para a reunião não dá acesso à gestão.
 
-Cada reunião tem um único grupo fixo: departamento, equipe de campistas ou coordenação do evento. A lista de departamento/equipe começa com os participantes aceitos ou confirmados e alocados naquele grupo, inclusive importados sem conta. A coordenação geral pode reunir todos ou alguns coordenadores de departamento/equipe do mesmo evento. Reservas de cargo elegíveis podem constar na chamada, sem adquirir acesso ao sistema.
+Uma reunião pode reunir um ou vários departamentos de servos, uma equipe de campistas ou a coordenação do evento. A chamada de departamentos e equipes começa com os participantes aceitos ou confirmados que estão alocados nos grupos selecionados, incluindo importados sem conta. A Coordenação Geral pode reunir todos ou alguns coordenadores do evento. Reservas de cargo elegíveis podem constar na chamada.
+
+As inscrições avulsas pendentes aparecem desde a criação do convite nas reuniões abertas do departamento ou da equipe indicada. O coordenador pode anotar sua presença enquanto a ficha é preenchida. A inscrição concluída é ligada pelo mesmo convite e a chamada conserva a marcação já registrada.
 
 Uma pessoa com vários cargos aparece uma vez na reunião de coordenadores. Identificadores verificados da conta, pessoa e inscrição são utilizados; nomes iguais não unem pessoas. ANJOS não dá acesso automático às equipes de campistas.
 
@@ -22,13 +24,21 @@ Uma pessoa com vários cargos aparece uma vez na reunião de coordenadores. Iden
 
 Em **Minha organização → Reuniões**, selecione o evento e use **Criar reunião**. Informe título, data, horário, grupo e, se necessário, observação geral. Data e horário usam **America/Sao_Paulo**, independentemente do fuso do navegador. São permitidas reuniões antes/depois das datas do evento e o registro de encontros já realizados.
 
+Para reunir servos, escolha **Departamentos** e marque os departamentos que participarão. **Selecionar todos** marca os departamentos disponíveis no momento da criação, dentro do alcance do gestor. A chamada de uma reunião conjunta é dividida em seções por departamento. Cada pessoa aparece uma vez.
+
+Em uma reunião aberta, **Editar reunião** permite ajustar título, data, horário e observação geral. O autor precisa continuar com acesso ao grupo. Outro gestor precisa ter acesso ao mesmo escopo e estar em um nível superior ao do autor. A ordem vai de Administração a Organizador, Coordenação Geral do evento e coordenação do grupo. Gestores do mesmo nível continuam podendo consultar a reunião e usar os controles de chamada que seu cargo permite.
+
 Na chamada, marque **Presente**, **Ausente** ou **Não marcada**. Cada marcação é salva imediatamente. As observações gerais e individuais são salvas por ação explícita; a navegação protege texto ainda não salvo. Pesquisa e filtro por presença facilitam a chamada em computador e celular.
+
+Cada coordenador de departamento pode marcar presença e registrar observações individuais nas seções atribuídas a ele. A listagem, os totais e as respostas da API refletem somente os departamentos aos quais ele tem acesso. As ações sobre toda a reunião, como concluir ou atualizar a composição da chamada, exigem acesso a todos os departamentos incluídos. O histórico completo de reuniões conjuntas é restrito a gestores com acesso ao evento inteiro.
 
 **Concluir reunião** torna a reunião somente leitura. Pessoas sem marcação continuam assim; não viram ausentes automaticamente. Gestores atualmente autorizados podem reabrir. Cancelar preserva a lista e o histórico. Não há exclusão definitiva.
 
 ### Mudanças de equipe e correções
 
-A lista é uma fotografia histórica. Mudanças de equipe, departamento, situação ou cargo não reescrevem a chamada. Use **Atualizar participantes** para conferir entradas e saídas e aplicar a seleção explicitamente.
+A lista registra o departamento de cada participante no momento em que ele entra na chamada. Mudanças de equipe, departamento, situação ou cargo não transferem a seção histórica. Use **Atualizar participantes** para conferir entradas e saídas e aplicar a seleção explicitamente.
+
+Use **Imprimir lista de presença** na reunião para gerar uma folha A4 com título, data, horário, nomes e espaço para assinaturas. A folha inclui todos os participantes da lista que a conta pode consultar, mesmo quando houver uma pesquisa ou filtro de presença na tela. As seções usam os departamentos ou a equipe da reunião.
 
 Pessoas com marcação ou observação são preservadas mesmo fora do grupo atual. Pessoas sem marcação e sem observação podem ser retiradas da lista vigente, mantendo registro histórico. O grupo e o evento não mudam depois da criação: cancele e crie outra reunião se a classificação estiver errada.
 
@@ -38,35 +48,36 @@ Edições simultâneas usam revisões. Uma revisão desatualizada recebe 409; o 
 
 Prefixo `/api/v1/organizations/:organizationId/events/:eventId`.
 
-| Operação                                           | Contrato                                                                                                                                                                    |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /meeting-options`                             | Grupos que o gestor pode administrar.                                                                                                                                       |
-| `GET /meeting-options/candidates`                  | Participantes elegíveis do grupo informado, com identificação mínima.                                                                                                       |
-| `GET /meetings`                                    | Lista com `q`, `status`, `groupKey`, `from`, `to`, `page`, `pageSize`; autorização antes da contagem e paginação.                                                           |
-| `POST /meetings`                                   | `title`, `startsAt` ISO com fuso, `timeZone`, `groupKind`, `departmentId`/`camperTeamId`, `notes` e `participantKeys` opcional; omitir a seleção inclui todos os elegíveis. |
-| `GET /meetings/:meetingId`                         | Reunião, participantes, contadores, histórico e capacidades.                                                                                                                |
-| `PATCH /meetings/:meetingId`                       | Metadados/observação geral com `revision`. Não troca evento/grupo.                                                                                                          |
-| `PATCH /meetings/:meetingId/attendees/:attendeeId` | `revision` e `presence` e/ou `notes`.                                                                                                                                       |
-| `POST /meetings/:meetingId/roster-preview`         | Prévia das mudanças com a revisão atual.                                                                                                                                    |
-| `POST /meetings/:meetingId/roster`                 | Seleção explícita `addKeys`, `removeIds` e `revision`.                                                                                                                      |
-| `POST /meetings/:meetingId/lifecycle`              | `revision`, `action`: `complete`, `reopen` ou `cancel`.                                                                                                                     |
+| Operação                                           | Contrato                                                                                                                                                                                                             |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /meeting-options`                             | Grupos que o gestor pode administrar.                                                                                                                                                                                |
+| `GET /meeting-options/candidates`                  | Participantes elegíveis, com identificação mínima. Aceita `departmentIds` separados por vírgula para uma prévia conjunta.                                                                                            |
+| `GET /meetings`                                    | Lista com `q`, `status`, `groupKey`, `from`, `to`, `page`, `pageSize`; autorização antes da contagem e paginação.                                                                                                    |
+| `POST /meetings`                                   | `title`, `startsAt` ISO com fuso, `timeZone`, `groupKind`, `departmentIds`/`camperTeamId`, `notes` e `participantKeys` opcional. O campo legado `departmentId` continua disponível para reuniões de um departamento. |
+| `GET /meetings/:meetingId`                         | Reunião, participantes, contadores, histórico e capacidades.                                                                                                                                                         |
+| `PATCH /meetings/:meetingId`                       | Título, horário e observação geral da reunião aberta com `revision`. Disponível para o autor e gestores de nível superior que tenham acesso ao grupo.                                                                |
+| `PATCH /meetings/:meetingId/attendees/:attendeeId` | `revision` e `presence` e/ou `notes`.                                                                                                                                                                                |
+| `POST /meetings/:meetingId/roster-preview`         | Prévia das mudanças com a revisão atual.                                                                                                                                                                             |
+| `POST /meetings/:meetingId/roster`                 | Seleção explícita `addKeys`, `removeIds` e `revision`.                                                                                                                                                               |
+| `POST /meetings/:meetingId/lifecycle`              | `revision`, `action`: `complete`, `reopen` ou `cancel`.                                                                                                                                                              |
 
 Situações da reunião: `OPEN`, `COMPLETED`, `CANCELLED`. Presença: `NOT_MARKED`, `PRESENT`, `ABSENT`. Horários são armazenados como instantes e apresentados em Brasília. Escritas retornam o detalhe atualizado. Ausência de permissão não é resolvida por mudar identificadores na URL.
 
 As respostas não incluem telefone, saúde, tokens, links pessoais ou fichas privadas. As novas capacidades `meeting.read` e `meeting.manage` complementam a autorização existente; operações ainda precisam conferir o departamento/equipe exatos.
+
+No detalhe da reunião, `meeting.departments` identifica as seções visíveis e `attendees[].departmentId` indica a seção histórica de cada pessoa. `capabilities.edit` habilita a marcação de presença e as observações individuais, `capabilities.manageMeeting` habilita ações sobre toda a reunião e `capabilities.editMetadata` indica a permissão de editar os dados gerais. O filtro por departamento usa as seções acessíveis ao gestor.
 
 ## Banco, ativação e retorno
 
 Passo a passo para o Supabase atual: [Ativação do SQL 24](../deploy/supabase/ATUALIZACAO_24_REUNIOES.txt).
 
 1. Validar tipos, compilação, testes de interface/API, PostgreSQL descartável e percurso local do navegador antes de publicar.
-2. Guardar a referência da versão anterior e as flags atuais. A referência anterior ao módulo é `41336ed0f9430e3d8ec6216b93c658da6b88d63a`. Cópia local: `.local/rollback-reunioes-20261209-41336ed.zip`.
-3. Na instalação gradual existente, executar **somente** `database/manual/24_reunioes_presencas.sql` completo, após o SQL 23. Para instalações Prisma, aplicar a nova migration pelo processo existente. Não executar migrations históricas na base manual.
-4. O SQL é aditivo: novas tabelas privadas, índices, integridade e RLS, sem transformar respostas antigas em chamadas. Não altera campanhas, cargos ou inscrições.
-5. Publicar inicialmente com `MEETINGS_ENABLED=false`. Conferir login, inscrições, página inicial e readiness; as demais flags permanecem preservadas.
-6. Depois de conferir o banco, habilitar `MEETINGS_ENABLED=true`, reiniciar e exigir `meetingsReady:true`. Validar gestores de cada escopo antes de uso real.
+2. Guardar a referência da versão anterior e as flags atuais. Para esta atualização, a tag `rollback-reunioes-avulsas-20261210` aponta para `826e9016c8b3d88babf0dfad5e4baeadfc5fea5f`, publicada na Hostinger na implantação `01a260de-eec5-7f1a-b0de-a147baa21b95`.
+3. Na instalação gradual existente, com os SQLs 24 e 25 aplicados, executar [SQL 26](../database/manual/26_reunioes_multiplos_departamentos.sql) e [SQL 27](../database/manual/27_avulsas_na_chamada.sql) antes de publicar. Para instalações Prisma, aplicar as migrações `202612100001_meeting_departments` e `202612100002_pending_invitations_attendance`.
+4. O SQL adiciona vínculos de departamento, índices e proteção de acesso. Nas reuniões existentes de um único departamento, preenche a seção das chamadas antigas a partir do próprio vínculo da reunião.
+5. Conferir o banco, publicar e verificar `meetingsReady:true` e `registrationInvitationsReady:true`. Em uma instalação nova, ativar `MEETINGS_ENABLED` depois dessas verificações. Na produção do FAC, a opção já está ativada.
 
-Para retornar, desligar `MEETINGS_ENABLED` e restaurar o código anterior. **Manter tabelas e auditoria**, sem SQL destrutivo ou remoção de chamadas. A versão anterior continua usando suas estruturas existentes.
+Para voltar à tag acima, desligar `MEETINGS_ENABLED` na Hostinger e confirmar que as reuniões foram desativadas antes de restaurar a implantação anterior ou publicar um commit que reverta esta atualização. Isso impede que a versão antiga exiba a chamada de uma reunião conjunta para quem só coordena um dos departamentos. Manter os SQLs 26 e 27, os vínculos, as presenças e a auditoria no banco. Reativar as reuniões somente em uma versão que reconheça as seções e a presença das pré-inscrições.
 
 ## Verificação
 

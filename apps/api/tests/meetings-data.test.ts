@@ -168,14 +168,14 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       const tables = await db.$queryRaw<{ name: string; rls: boolean }[]>`
       SELECT c.relname AS name,c.relrowsecurity AS rls FROM pg_class c
       JOIN pg_namespace n ON n.oid=c.relnamespace
-      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao')`;
-      expect(tables).toHaveLength(2);
+      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao','departamentos_reuniao')`;
+      expect(tables).toHaveLength(3);
       expect(tables.every((row) => row.rls)).toBe(true);
       const grants = await db.$queryRaw<{ count: bigint }[]>`
       SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
       CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) p
       LEFT JOIN pg_roles r ON r.oid=p.grantee
-      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao')
+      WHERE n.nspname='eventos' AND c.relname IN ('reunioes','participantes_reuniao','departamentos_reuniao')
         AND (p.grantee=0 OR r.rolname IN ('anon','authenticated'))`;
       expect(Number(grants[0].count)).toBe(0);
       const functions = await db.$queryRaw<
@@ -186,8 +186,8 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         LEFT JOIN pg_roles r ON r.oid=a.grantee
         WHERE a.privilege_type='EXECUTE' AND (a.grantee=0 OR r.rolname IN ('anon','authenticated'))
       ) AS "publicExecute" FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='eventos' AND p.proname IN ('validar_escopo_reuniao','validar_participante_reuniao')`;
-      expect(functions).toHaveLength(2);
+      WHERE n.nspname='eventos' AND p.proname IN ('validar_escopo_reuniao','validar_participante_reuniao','validar_departamento_reuniao','validar_departamento_participante_reuniao')`;
+      expect(functions).toHaveLength(4);
       expect(
         functions.every((row) => !row.privileged && !row.publicExecute),
       ).toBe(true);
@@ -247,12 +247,52 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       ).toBe(departmentId);
     });
 
+    it("mantém os departamentos adicionais no evento e impede duplicar ou remover um vínculo por exclusão do departamento", async () => {
+      const meeting = await db.eventMeeting.create({ data: meetingData() });
+      const additional = await db.team.create({
+        data: { eventId, name: "COZINHA", capacity: 10 },
+      });
+      const attach = (meetingId: string, departmentId: string) =>
+        db.meetingDepartment.create({ data: { meetingId, departmentId } });
+      await expect(attach(meeting.id, departmentId)).rejects.toThrow(
+        'code: "23514"',
+      );
+      await expect(attach(meeting.id, otherDepartmentId)).rejects.toThrow(
+        'code: "23514"',
+      );
+
+      const coordinatorMeeting = await db.eventMeeting.create({
+        data: {
+          ...meetingData(),
+          groupKind: "COORDINATORS",
+          departmentId: null,
+        },
+      });
+      await expect(
+        attach(coordinatorMeeting.id, additional.id),
+      ).rejects.toThrow('code: "23514"');
+
+      await attach(meeting.id, additional.id);
+      await expect(attach(meeting.id, additional.id)).rejects.toMatchObject({
+        code: "P2002",
+      });
+      await expect(
+        db.team.delete({ where: { id: additional.id } }),
+      ).rejects.toMatchObject({ code: "P2003" });
+      expect(
+        await db.meetingDepartment.findMany({
+          where: { meetingId: meeting.id },
+        }),
+      ).toEqual([{ meetingId: meeting.id, departmentId: additional.id }]);
+    });
+
     it("aceita importado sem conta e bloqueia identidade duplicada ou de outro escopo", async () => {
       const meeting = await db.eventMeeting.create({ data: meetingData() });
       const participant = await db.meetingAttendee.create({
         data: attendeeData(meeting.id),
       });
       expect(participant.accountId).toBeNull();
+      expect(participant.departmentId).toBe(departmentId);
       await expect(
         db.meetingAttendee.create({ data: attendeeData(meeting.id) }),
       ).rejects.toThrow();
@@ -282,6 +322,42 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
           },
         }),
       ).rejects.toThrow();
+    });
+
+    it("restringe o departamento da chamada conjunta aos departamentos selecionados e preserva o vínculo histórico", async () => {
+      const meeting = await db.eventMeeting.create({ data: meetingData() });
+      const additional = await db.team.create({
+        data: { eventId, name: "RECEPÇÃO", capacity: 10 },
+      });
+      const excluded = await db.team.create({
+        data: { eventId, name: "ORIENTAÇÃO", capacity: 10 },
+      });
+      await db.meetingDepartment.create({
+        data: { meetingId: meeting.id, departmentId: additional.id },
+      });
+
+      for (const invalidId of [
+        null,
+        otherDepartmentId,
+        excluded.id,
+        additional.id,
+      ]) {
+        await expect(
+          db.meetingAttendee.create({
+            data: { ...attendeeData(meeting.id), departmentId: invalidId },
+          }),
+        ).rejects.toThrow('code: "23514"');
+      }
+      const attendee = await db.meetingAttendee.create({
+        data: { ...attendeeData(meeting.id), departmentId },
+      });
+      expect(attendee.departmentId).toBe(departmentId);
+      await expect(
+        db.meetingAttendee.update({
+          where: { id: attendee.id },
+          data: { departmentId: additional.id },
+        }),
+      ).rejects.toThrow('code: "23514"');
     });
 
     it("preserva a fotografia e permite chamada após mudanças na inscrição original", async () => {
@@ -322,6 +398,14 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       await expect(
         db.eventMeeting.delete({ where: { id: meeting.id } }),
       ).rejects.toThrow();
+      await db.registration.update({
+        where: { id: registrationId },
+        data: { accountId: null, teamId: departmentId, status: "APPROVED" },
+      });
+      await db.person.update({
+        where: { id: personId },
+        data: { name: "Pessoa importada" },
+      });
     });
 
     it("exige evidência da marcação e protege observações e identidade histórica", async () => {

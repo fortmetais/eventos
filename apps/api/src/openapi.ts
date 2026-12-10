@@ -104,8 +104,9 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/meeting-options/candidates",
     security: "account",
-    summary: "Participantes elegíveis do grupo, incluindo importados sem conta",
-    query: ["groupKind", "departmentId", "camperTeamId"],
+    summary:
+      "Participantes elegíveis dos departamentos ou do grupo selecionado",
+    query: ["groupKind", "departmentId", "departmentIds", "camperTeamId"],
   },
   {
     method: "get",
@@ -120,6 +121,7 @@ const operations: Operation[] = [
     security: "account",
     summary:
       "Criar reunião e lista histórica de participantes na mesma transação",
+    body: "Para reuniões de departamento, aceita departmentIds como lista de IDs ou departmentId para um único departamento.",
   },
   ...["get", "patch"].map((method) => ({
     method,
@@ -127,14 +129,15 @@ const operations: Operation[] = [
     security: "account" as const,
     summary:
       method === "get"
-        ? "Consultar chamada, observações e histórico da reunião"
-        : "Editar título, horário ou observação com revisão concorrente",
+        ? "Consultar as seções de presença e os totais autorizados para o gestor"
+        : "Editar dados da reunião aberta pelo autor ou por um gestor de nível superior no mesmo escopo",
   })),
   {
     method: "patch",
     path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}",
     security: "account",
-    summary: "Marcar presença ou salvar observação individual com revisão",
+    summary:
+      "Marcar presença ou salvar observação individual no departamento autorizado",
   },
   ...["lifecycle", "roster-preview", "roster"].map((action) => ({
     method: "post",
@@ -627,6 +630,7 @@ const operations: Operation[] = [
       "status",
       "origin",
       "completeness",
+      "includePendingInvitations",
       "page",
       "pageSize",
     ],

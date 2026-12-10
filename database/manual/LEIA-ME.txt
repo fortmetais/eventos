@@ -218,6 +218,25 @@ mensagens. Retorno preserva tabelas, inscrições e auditoria.
 Guia: deploy/supabase/ATUALIZACAO_25_INSCRICOES_AVULSAS.txt e
 docs/inscricoes-avulsas.md.
 
+REUNIÕES COM VÁRIOS DEPARTAMENTOS — ETAPA 26
+
+Com a etapa 24 aplicada, executar inteiro
+26_reunioes_multiplos_departamentos.sql antes da publicação. A etapa cria
+a tabela de vínculos adicionais e registra o departamento histórico da
+chamada. Reuniões de um departamento já existentes recebem esse vínculo.
+Depois da publicação, conferir meetingsReady:true em readiness.
+Para voltar a uma versão anterior à etapa 26, desligar MEETINGS_ENABLED
+antes de restaurar o código e manter as estruturas e as presenças no banco.
+
+AVULSAS NA CHAMADA — ETAPA 27
+
+Executar inteiro 27_avulsas_na_chamada.sql após as etapas 25 e 26.
+Acrescenta à chamada uma referência ao convite e inclui as pré-inscrições
+ativas nas reuniões abertas do departamento ou da equipe indicada.
+As presenças já registradas ficam vinculadas ao mesmo convite após o envio
+da ficha. Manter o SQL aplicado ao voltar de versão. Desligar reuniões
+antes de restaurar uma versão que não reconheça participantes por convite.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data

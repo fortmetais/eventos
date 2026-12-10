@@ -37,6 +37,7 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       db,
       eventsEnabled: true,
       scopedAccessEnabled: true,
+      meetingsEnabled: true,
       rateLimits: false,
       decisionNotificationsEnabled: true,
       decisionLinkSecret: "secret-of-isolated-registration-invitation-tests",
@@ -425,6 +426,93 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       });
       expect(stored.teamId).toBeNull();
       expect(stored.camperTeamId).toBe(camperTeamId);
+      const going = await request(app)
+        .get(`/api/v1/organizations/${organizationId}/registrations`)
+        .query({ campaignId: camperCampaign, presence: "VOU" })
+        .set(auth())
+        .expect(200);
+      expect(going.body.items).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: result.id })]),
+      );
+      const confirmed = await request(app)
+        .patch(
+          `/api/v1/organizations/${organizationId}/registrations/${result.id}/status`,
+        )
+        .set(auth())
+        .send({ status: "CONFIRMED", reason: "Confirmação pela organização" })
+        .expect(200);
+      expect(confirmed.body.status).toBe("CONFIRMED");
+    });
+    it("considera a avulsa concluída na presença padrão e prioriza a recusa explícita", async () => {
+      const register = `/api/v1/organizations/${organizationId}/registrations`;
+      const dashboard = async () =>
+        (
+          await request(app)
+            .get(
+              `/api/v1/organizations/${organizationId}/events/${eventId}/registration-summary`,
+            )
+            .set(auth())
+            .expect(200)
+        ).body;
+      const list = async (presence: "VOU" | "NAO_IREI" | "SEM_RESPOSTA") =>
+        (
+          await request(app)
+            .get(register)
+            .query({
+              campaignId: volunteerCampaign,
+              origin: "ADMIN_INVITE",
+              presence,
+            })
+            .set(auth())
+            .expect(200)
+        ).body.items;
+      const initial = await dashboard();
+      const credential = await open(await create());
+      await fill(credential);
+      const { id } = (await submit(credential).expect(200)).body;
+
+      const { notice } = (
+        await request(app)
+          .get(`${register}/${id}/decision-notice`)
+          .set(auth())
+          .expect(200)
+      ).body;
+      expect(notice).toMatchObject({ confirmedAt: null, declinedAt: null });
+      const matchingRegistration = expect.objectContaining({ id });
+      expect(await list("VOU")).toContainEqual(matchingRegistration);
+      expect(await list("SEM_RESPOSTA")).not.toContainEqual(
+        matchingRegistration,
+      );
+      expect((await dashboard()).totals.candidateGoing).toBe(
+        initial.totals.candidateGoing + 1,
+      );
+
+      const token = new URLSearchParams(new URL(notice.link).hash.slice(1)).get(
+        "token",
+      );
+      await request(app)
+        .post(`/api/v1/public/decision-responses/${notice.id}`)
+        .send({ token, resposta: "NAO_IREI" })
+        .expect(200);
+      await db.decisionNotice.update({
+        where: { id: notice.id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      expect(await list("NAO_IREI")).toContainEqual(matchingRegistration);
+      expect(await list("VOU")).not.toContainEqual(matchingRegistration);
+      expect(await list("SEM_RESPOSTA")).not.toContainEqual(
+        matchingRegistration,
+      );
+      expect((await dashboard()).totals.candidateGoing).toBe(
+        initial.totals.candidateGoing,
+      );
+      const blocked = await request(app)
+        .patch(`${register}/${id}/status`)
+        .set(auth())
+        .send({ status: "CONFIRMED", reason: "Conferência da organização" })
+        .expect(409);
+      expect(blocked.body.error.code).toBe("CANDIDATE_CONFIRMATION_REQUIRED");
+      expect(send).not.toHaveBeenCalled();
     });
     it("renova e revoga em todas as credenciais, preservando as respostas", async () => {
       const invitation = await create();
@@ -576,6 +664,183 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         .post(`/api/v1/public/registration-invitations/${invitation.id}/open`)
         .send({ token: credential.token })
         .expect(410);
+    });
+    it("inclui avulsas pendentes nas reuniões e mantém a mesma presença após o envio da ficha", async () => {
+      const eventPath = `/api/v1/organizations/${organizationId}/events/${eventId}`;
+      const meetings = `${eventPath}/meetings`;
+      const group = { groupKind: "DEPARTMENT", departmentId };
+      const name = "Convidado para reunião";
+      const first = await create({ name, phone: "43998881234" });
+      const second = await create({ name });
+      const anotherGroup = await create({ teamId: otherDepartmentId });
+      const revoked = await create();
+      await request(app)
+        .post(`${base()}/${revoked.id}/revoke`)
+        .set(auth())
+        .send({ revision: revoked.revision })
+        .expect(200);
+      await db.registrationInvitation.update({
+        where: { id: second.id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+
+      const options = await request(app)
+        .get(`${eventPath}/meeting-options/candidates`)
+        .set(auth())
+        .query(group)
+        .expect(200);
+      const pendingKeys = [first.id, second.id].map((id) => `invitation:${id}`);
+      expect(options.body.items).toEqual(
+        expect.arrayContaining(
+          pendingKeys.map((identityKey) =>
+            expect.objectContaining({
+              name,
+              identityKey,
+              invitationPending: true,
+            }),
+          ),
+        ),
+      );
+      expect(JSON.stringify(options.body)).not.toMatch(
+        /43998881234|tokenHash|#token=/,
+      );
+      expect(JSON.stringify(options.body)).not.toContain(anotherGroup.id);
+      expect(JSON.stringify(options.body)).not.toContain(revoked.id);
+      const camper = await create({
+        campaign: camperCampaign,
+        teamId: camperTeamId,
+      });
+      const camperOptions = await request(app)
+        .get(`${eventPath}/meeting-options/candidates`)
+        .set(auth())
+        .query({ groupKind: "CAMPER_TEAM", camperTeamId })
+        .expect(200);
+      expect(camperOptions.body.items).toContainEqual(
+        expect.objectContaining({
+          identityKey: `invitation:${camper.id}`,
+          invitationPending: true,
+        }),
+      );
+      expect(JSON.stringify(camperOptions.body)).not.toContain(first.id);
+
+      const legacy = await db.eventMeeting.create({
+        data: {
+          ...group,
+          organizationId,
+          eventId,
+          title: "Reunião aberta antes da atualização",
+          startsAt: new Date("2030-01-10T20:30:00.000Z"),
+          createdBy: users.organizer.id,
+          updatedBy: users.organizer.id,
+        },
+      });
+      expect(
+        await db.meetingAttendee.count({ where: { meetingId: legacy.id } }),
+      ).toBe(0);
+      const [backfill] = await db.$queryRaw<{ meetings: bigint }[]>`
+        SELECT eventos.incluir_avulsas_na_chamada(NULL) AS meetings
+      `;
+      expect(backfill.meetings).toBe(1n);
+      const legacyAttendees = await db.meetingAttendee.findMany({
+        where: { meetingId: legacy.id },
+      });
+      expect(legacyAttendees.map((row) => row.identityKey)).toEqual(
+        expect.arrayContaining(pendingKeys),
+      );
+      const [secondBackfill] = await db.$queryRaw<{ meetings: bigint }[]>`
+        SELECT eventos.incluir_avulsas_na_chamada(NULL) AS meetings
+      `;
+      expect(secondBackfill.meetings).toBe(0n);
+
+      const created = await request(app)
+        .post(meetings)
+        .set(auth())
+        .send({
+          ...group,
+          title: "Preparação dos servos",
+          startsAt: "2030-01-12T17:30:00-03:00",
+        })
+        .expect(201);
+      const meeting = created.body.meeting;
+      const selected = created.body.attendees.find(
+        (item: { identityKey: string }) => item.identityKey === pendingKeys[0],
+      );
+      expect(selected).toMatchObject({
+        invitationPending: true,
+        presence: "NOT_MARKED",
+      });
+      const marked = await request(app)
+        .patch(`${meetings}/${meeting.id}/attendees/${selected.id}`)
+        .set(auth())
+        .send({
+          revision: selected.revision,
+          presence: "PRESENT",
+          notes: "Participou da preparação.",
+        })
+        .expect(200);
+      expect(marked.body.attendees).toContainEqual(
+        expect.objectContaining({ id: selected.id, presence: "PRESENT" }),
+      );
+
+      const credential = await open(first);
+      await fill(credential);
+      const completed = (await submit(credential).expect(200)).body;
+      const final = await request(app)
+        .get(`${meetings}/${meeting.id}`)
+        .set(auth())
+        .expect(200);
+      expect(final.body.attendees).toContainEqual(
+        expect.objectContaining({
+          id: selected.id,
+          identityKey: pendingKeys[0],
+          invitationPending: false,
+          protocol: completed.protocol,
+          presence: "PRESENT",
+          notes: "Participou da preparação.",
+          outsideGroup: false,
+        }),
+      );
+      expect(
+        final.body.attendees.filter(
+          (item: { protocol: string }) => item.protocol === completed.protocol,
+        ),
+      ).toHaveLength(1);
+      const changes = await request(app)
+        .post(`${meetings}/${meeting.id}/roster-preview`)
+        .set(auth())
+        .send({ revision: final.body.meeting.revision })
+        .expect(200);
+      expect(changes.body.additions).toEqual([]);
+      expect(changes.body.departures).toEqual([]);
+      const addedAfterMeeting = await create();
+      const openMeeting = await request(app)
+        .get(`${meetings}/${meeting.id}`)
+        .set(auth())
+        .expect(200);
+      expect(openMeeting.body.attendees).toContainEqual(
+        expect.objectContaining({
+          identityKey: `invitation:${addedAfterMeeting.id}`,
+          invitationPending: true,
+          presence: "NOT_MARKED",
+        }),
+      );
+      await request(app)
+        .post(`${meetings}/${meeting.id}/lifecycle`)
+        .set(auth())
+        .send({
+          revision: openMeeting.body.meeting.revision,
+          action: "complete",
+        })
+        .expect(200);
+      const addedAfterCompletion = await create();
+      const closedMeeting = await request(app)
+        .get(`${meetings}/${meeting.id}`)
+        .set(auth())
+        .expect(200);
+      expect(JSON.stringify(closedMeeting.body.attendees)).not.toContain(
+        addedAfterCompletion.id,
+      );
+      expect(send).not.toHaveBeenCalled();
     });
   },
 );

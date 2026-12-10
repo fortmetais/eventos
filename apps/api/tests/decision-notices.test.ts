@@ -228,7 +228,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       const tables = await db.$queryRaw<
         { tablename: string; rowsecurity: boolean }[]
       >`SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname IN ('acesso','organizacoes','pessoas','eventos','inscricoes','saude','arquivos')`;
-      expect(tables).toHaveLength(35);
+      expect(tables).toHaveLength(36);
       expect(tables.map((table) => table.tablename)).toEqual(
         expect.arrayContaining([
           "concessoes_evento",
@@ -240,6 +240,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
           "convites_inscricao",
           "reunioes",
           "participantes_reuniao",
+          "departamentos_reuniao",
         ]),
       );
       expect(tables.every((t) => t.rowsecurity)).toBe(true);

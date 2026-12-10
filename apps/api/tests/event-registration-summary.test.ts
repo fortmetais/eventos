@@ -101,6 +101,23 @@ describe("Resumo de inscrições — compatibilidade e leitura consistente", () 
       code: "EVENT_REGISTRATION_SUMMARY_SETUP_REQUIRED",
     });
   });
+  it("preserva a contagem de presença quando a base ainda só dispõe de respostas positivas", async () => {
+    const fixture = mocked({ registrations: true, presence: true });
+    fixture.tx.$queryRaw.mockResolvedValueOnce([
+      {
+        campaignId: (await fixture.tx.event.findFirst()).campaigns[0].id,
+        status: "APROVADA",
+        total: 2n,
+        candidateGoing: 1n,
+      },
+    ]);
+    const result = await fixture.service.read(fixture.organizationId, fixture.eventId);
+    expect(result.totals.candidateGoing).toBe(1);
+    const query = fixture.tx.$queryRaw.mock.calls[1][0].sql;
+    expect(query).toContain("a.presenca_confirmada_em");
+    expect(query).not.toContain("a.presenca_recusada_em");
+    expect(query).not.toContain("r.origem");
+  });
   it("agrega capacidade e ocupação somente da campanha proprietária, distinguindo nulo de zero", async () => {
     const firstCampaign = randomUUID(),
       secondCampaign = randomUUID();

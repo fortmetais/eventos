@@ -151,6 +151,17 @@ const candidate = {
   decisionSummary: { ready: true, notice: null },
 } as Registration;
 let events: EventEdition[], items: Registration[], total: number;
+let pendingInvitationPage:
+  | {
+      pendingInvitations: {
+        id: string;
+        name: string;
+        team: { id: string; name: string } | null;
+        status: "PENDING" | "IN_PROGRESS" | "EXPIRED";
+      }[];
+      order: { kind: "invitation" | "registration"; id: string }[];
+    }
+  | undefined;
 let camperTeams: Team[];
 let mobileViewport = false;
 let wideLandscapeViewport = false;
@@ -170,6 +181,64 @@ function Location() {
 }
 
 describe("Entrada de inscrições avulsas", () => {
+  it("mostra avulsas incompletas no resultado ordenado sem ações de candidatura", async () => {
+    pendingInvitationPage = {
+      pendingInvitations: [
+        {
+          id: "invitation",
+          name: "Ana Pendente",
+          team: { id: "team", name: "SECRETARIA" },
+          status: "PENDING",
+        },
+      ],
+      order: [
+        { kind: "invitation", id: "invitation" },
+        { kind: "registration", id: candidate.id },
+      ],
+    };
+    total = 21;
+    mocks.role = "SECRETARY";
+    show();
+    const listedRows = await screen.findAllByRole("row");
+    const pending = listedRows[1];
+    expect(pending).toHaveTextContent("Ana Pendente");
+    expect(pending).toHaveTextContent("Avulsa · Aguardando preenchimento");
+    expect(pending).toHaveTextContent("SECRETARIA");
+    expect(within(pending).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(pending).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(listedRows[2]).toHaveTextContent(candidate.person.name);
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeEnabled();
+    expect(String(queries().at(-1)?.[0])).toContain(
+      "includePendingInvitations=true",
+    );
+  });
+
+  it("exibe a lista em cards quando a página contém apenas convites avulsos", async () => {
+    mobileViewport = true;
+    items = [];
+    total = 2;
+    pendingInvitationPage = {
+      pendingInvitations: [
+        { id: "a", name: "Ana Pendente", team: null, status: "IN_PROGRESS" },
+        { id: "b", name: "Bruna Pendente", team: null, status: "EXPIRED" },
+      ],
+      order: [
+        { kind: "invitation", id: "a" },
+        { kind: "invitation", id: "b" },
+      ],
+    };
+    show();
+    const cards = within(
+      await screen.findByRole("list", { name: "Inscrições em cards" }),
+    );
+    expect(cards.getAllByRole("listitem")).toHaveLength(2);
+    expect(cards.getByText("Avulsa · Em preenchimento")).toBeVisible();
+    expect(cards.getByText("Avulsa · Expirada")).toBeVisible();
+    expect(
+      screen.queryByText("Nenhuma inscrição neste filtro"),
+    ).not.toBeInTheDocument();
+  });
+
   it("oferece a página no cabeçalho somente quando o serviço está pronto", async () => {
     mocks.registrationInvitationsReady = true;
     show();
@@ -204,6 +273,50 @@ describe("Entrada de inscrições avulsas", () => {
     );
     expect(queries().at(-1)?.[0]).toContain("origin=ADMIN_INVITE");
   });
+  it.each(["APPROVED", "CONFIRMED"] as const)(
+    "mostra Vou participar para uma avulsa em %s sem resposta ao convite",
+    async (status) => {
+      items[0].origin = "ADMIN_INVITE";
+      items[0].status = status;
+      items[0].decisionSummary = { ready: false, notice: null };
+      show();
+      await ready();
+      expect(
+        screen.getByRole("button", { name: "Vou participar: Maria Teste" }),
+      ).toHaveClass("confirmed");
+    },
+  );
+  it.each([true, false])(
+    "prioriza uma recusa posterior em um evento concluído (envio disponível: %s)",
+    async (readyToSend) => {
+      items[0].origin = "ADMIN_INVITE";
+      items[0].status = "APPROVED";
+      items[0].decisionSummary = {
+        ready: readyToSend,
+        notice: {
+          id: "notice",
+          kind: "ACEITE",
+          emailStatus: "PENDENTE",
+          emailSentAt: null,
+          whatsappSentAt: null,
+          confirmedAt: null,
+          declinedAt: "2026-11-12",
+          revokedAt: null,
+          expiresAt: "2027-02-01",
+          active: false,
+          expired: true,
+        },
+      };
+      events[0].status = "COMPLETED";
+      show();
+      await ready();
+      expect(
+        screen.getByRole("button", {
+          name: "Não irei — revisar vaga: Maria Teste",
+        }),
+      ).toHaveClass("declined");
+    },
+  );
 });
 
 describe("Convite para acessar a ficha existente", () => {
@@ -417,6 +530,7 @@ beforeEach(() => {
   });
   events = structuredClone([edition]);
   items = structuredClone([candidate]);
+  pendingInvitationPage = undefined;
   total = 1;
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = true;
@@ -443,7 +557,13 @@ beforeEach(() => {
         );
       }
       if (path.includes("/registrations?"))
-        return { items: structuredClone(items), total, page: 1, pageSize: 20 };
+        return {
+          items: structuredClone(items),
+          total,
+          page: 1,
+          pageSize: 20,
+          ...pendingInvitationPage,
+        };
       if (path.endsWith("/status")) {
         items[0].status = options!.body!.status as Registration["status"];
         return items[0];

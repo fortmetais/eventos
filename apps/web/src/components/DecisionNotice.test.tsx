@@ -38,6 +38,49 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Aviso ao candidato", () => {
+  it("mostra a presença pela conclusão da avulsa e mantém as ações de compartilhamento", async () => {
+    render(
+      <DecisionNotice
+        organizationId="org"
+        registrationId="registration"
+        registration={{ origin: "ADMIN_INVITE", status: "APPROVED" }}
+      />,
+    );
+    expect(
+      await screen.findByText("Vou participar. Inscrição avulsa concluída."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Abrir mensagem no WhatsApp" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Copiar link do candidato" }),
+    ).toBeVisible();
+  });
+  it("preserva a recusa conhecida quando os avisos estão indisponíveis", async () => {
+    mocks.api.mockResolvedValue({ ready: false, notice: null });
+    render(
+      <DecisionNotice
+        organizationId="org"
+        registrationId="registration"
+        registration={{
+          origin: "ADMIN_INVITE",
+          status: "APPROVED",
+          decisionSummary: {
+            ready: true,
+            notice: {
+              ...fixture().notice,
+              kind: "ACEITE",
+              declinedAt: "2026-11-12T15:00:00Z",
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      await screen.findByText(/O candidato informou que não irá/),
+    ).toBeVisible();
+    expect(screen.queryByText(/Vou participar/)).not.toBeInTheDocument();
+  });
   it("copia o link compacto sem montar um campo ou mensagem permanentemente", async () => {
     const user = userEvent.setup();
     const state = {

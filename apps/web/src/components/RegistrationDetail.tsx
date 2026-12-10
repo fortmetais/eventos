@@ -20,6 +20,7 @@ import type {
 } from "../lib/types";
 import { date, dateTime, statusLabels } from "../lib/types";
 import { registrationPendingInformation } from "../lib/registration-pending";
+import { effectiveRegistrationPresence } from "../lib/registration-presence";
 import { Badge, Field, Loading, Notice } from "./ui";
 import { GuardianNotice, type GuardianNoticeState } from "./GuardianNotice";
 import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
@@ -376,16 +377,18 @@ export function RegistrationDetail({
     }
   }
   const currentNotice =
-    noticeState?.context === noticeContext
+    noticeState?.context === noticeContext && noticeState.state.ready
       ? noticeState.state.notice
       : registration?.decisionSummary?.notice;
   const notice = currentNotice?.kind === "ACEITE" ? currentNotice : null;
-  const campResponse = notice?.declinedAt
-    ? "Não irei"
-    : notice?.confirmedAt
-      ? "Vou participar"
-      : "Não respondeu";
-  const campRespondedAt = notice?.declinedAt ?? notice?.confirmedAt;
+  const effectivePresence = effectiveRegistrationPresence(registration, notice);
+  const campResponse =
+    effectivePresence?.answer ??
+    (notice?.declinedAt ? "NAO_IREI" : notice?.confirmedAt ? "VOU" : null);
+  const campRespondedAt = effectivePresence
+    ? effectivePresence.respondedAt
+    : (notice?.declinedAt ?? notice?.confirmedAt);
+  const avulsaPresence = effectivePresence?.respondedAt === null;
   const spiritualityAt =
     registration?.campaign.kind === "VOLUNTEER"
       ? (notice?.spirituality?.startsAt ??
@@ -413,10 +416,12 @@ export function RegistrationDetail({
     registration?.status ?? "",
   )
     ? "Não solicitada"
-    : notice?.declinedAt
+    : campResponse === "NAO_IREI"
       ? "Não irei — revisar vaga"
-      : notice?.confirmedAt
-        ? "Confirmada pelo candidato"
+      : campResponse === "VOU"
+        ? avulsaPresence
+          ? "Vou participar"
+          : "Confirmada pelo candidato"
         : notice?.expired
           ? "Convite expirado"
           : notice?.emailSentAt || notice?.whatsappSentAt
@@ -641,7 +646,16 @@ export function RegistrationDetail({
                     <div>
                       <dt>Participação no acampamento</dt>
                       <dd>
-                        <strong>{campResponse}</strong>
+                        <strong>
+                          {campResponse === "VOU"
+                            ? "Vou participar"
+                            : campResponse === "NAO_IREI"
+                              ? "Não irei"
+                              : "Não respondeu"}
+                        </strong>
+                        {avulsaPresence && (
+                          <small>Inscrição avulsa concluída.</small>
+                        )}
                         {campRespondedAt && (
                           <small>
                             Respondido em {dateTime(campRespondedAt)}
@@ -983,6 +997,7 @@ export function RegistrationDetail({
                       key={`${registration.id}:${registration.status}:${registration.team?.id ?? ""}:${registration.team?.name ?? ""}:${correctionRevision}`}
                       organizationId={organizationId}
                       registrationId={registration.id}
+                      registration={registration}
                       embedded
                       onStateChange={onNoticeState}
                       onBusyChange={setNoticeBusy}

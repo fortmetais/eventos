@@ -1,10 +1,10 @@
 # Inscrições avulsas
 
-Administradores e organizadores podem preparar uma pré-inscrição para servos ou campistas. O participante recebe um link pessoal, preenche a ficha publicada sem criar conta e, ao concluir, sua inscrição fica **Aceita e alocada** no departamento/equipe escolhido pela organização.
+Administradores e organizadores podem preparar uma pré-inscrição para servos ou campistas. O participante recebe um link pessoal, preenche a ficha publicada sem criar conta e, ao concluir, sua inscrição fica **Aceita e alocada** no departamento/equipe escolhido pela organização. A intenção de presença passa a **Vou participar**.
 
 ## Utilização
 
-Na campanha de **Inscrições**, abra **Inscrição avulsa**. Informe nome completo, departamento/equipe e, opcionalmente, telefone com DDD. **Gerar link** cria uma pré-inscrição, sem criar pessoa definitiva nem ocupar vaga.
+Na campanha de **Inscrições**, abra **Inscrição avulsa**. Informe nome completo, departamento/equipe e, opcionalmente, telefone com DDD. **Gerar link** cria uma pré-inscrição que já aparece na lista de inscritos com o status **Aguardando preenchimento** e na chamada das reuniões abertas do grupo indicado.
 
 Use **WhatsApp** para preparar a mensagem ou **Copiar link**. Sem telefone, compartilhe a mensagem ou copie o link. Nenhuma mensagem é enviada automaticamente. O endereço não fica permanentemente exposto na listagem.
 
@@ -17,8 +17,9 @@ A organização acompanha as situações **Aguardando preenchimento**, **Em pree
 - O convite individual pode ser preenchido fora do período público ou durante uma pausa, sem reabrir a campanha pública. Exige organização ativa, evento publicado e ficha publicada. Eventos cancelados ou concluídos bloqueiam criação e envio.
 - O participante pode corrigir nome e telefone e responde à versão da ficha selecionada na criação. O departamento/equipe é definido pelo servidor; preferências respondidas na ficha não alteram essa alocação.
 - A capacidade é validada ao concluir. Se o destino lotar, os dados permanecem salvos e a organização precisa ajustar o destino ou disponibilizar vaga. Não há alocação alternativa silenciosa.
-- A pré-inscrição não entra nas contagens operacionais e não reserva vaga. Depois de concluída, aparece como origem **Avulsa**, ocupando capacidade como qualquer inscrição aceita alocada.
-- A confirmação administrativa da vaga continua separada da aceitação e da resposta de presença pelo convite. Os requisitos atuais para menores continuam válidos; não se fabrica autorização ou aceite.
+- Enquanto aguarda preenchimento, a avulsa aparece na lista e na chamada com o destino indicado. A capacidade da campanha e do grupo só muda quando a ficha é concluída e a inscrição fica aceita. A lista de presença mantém a marcação e a observação já registradas no convite quando ele recebe a inscrição definitiva.
+- O envio da ficha avulsa define a intenção padrão **Vou participar** na listagem, na ficha e no painel. Quando houver uma resposta expressa vigente pelo aviso, ela prevalece. A intenção padrão é identificada como conclusão da avulsa e não cria uma resposta no histórico do aviso.
+- A organização continua responsável pela confirmação final da vaga, incluindo os requisitos para menores. Uma resposta vigente **Não irei** impede uma nova confirmação administrativa.
 - Concluir não cria conta, vincula identidade ou concede cargo. O vínculo futuro a uma conta continua exigindo a comprovação existente.
 - Este fluxo cria inscrições novas. Não completa nem transforma candidaturas importadas existentes.
 
@@ -30,9 +31,11 @@ A entrada pública é `/completar-inscricao/:invitationId#token=...`, validada e
 
 A origem definitiva é `ADMIN_INVITE`; não utilizar `IMPORT` para obter exceções. Envio repetido retorna a inscrição já criada. Gravação da inscrição, alocação, aceites e conclusão do convite é transacional; revisão controla conflitos administrativos.
 
+A listagem de inscrições aceita `includePendingInvitations=true`. Nesse modo, `pendingInvitations` contém as pré-inscrições visíveis na página, e `order` ordena suas referências junto às de `items`. Ao concluir a ficha, o convite sai da lista de pendentes e a inscrição definitiva aparece na lista.
+
 ## Implantação e retorno
 
-Aplicar o SQL aditivo 25 antes de publicar a aplicação compatível. O recurso depende também de `REGISTRATION_LINK_SECRET`, já utilizado pelos outros links pessoais. A disponibilidade é indicada por `registrationInvitationsReady` em `/api/v1/config` e `/api/v1/readiness`; não é necessária nova variável de ambiente.
+Aplicar o SQL aditivo 25 antes de publicar a aplicação compatível. Para a chamada das avulsas, aplicar também [SQL 27](../database/manual/27_avulsas_na_chamada.sql) após o SQL 26. O recurso depende de `REGISTRATION_LINK_SECRET`, utilizado pelos links pessoais. A disponibilidade das avulsas é indicada por `registrationInvitationsReady` e a das reuniões por `meetingsReady`.
 
 Preservar uma tag da versão anterior. Antes de retornar a um código que desconheça os convites avulsos, revogar os convites ainda não concluídos pela gestão atual para invalidar também as credenciais dos rascunhos. Depois, restaurar o código anterior e manter as tabelas, rascunhos, inscrições e auditoria do SQL 25. Não excluir dados para reverter uma publicação.
 

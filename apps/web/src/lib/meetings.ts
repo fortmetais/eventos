@@ -8,6 +8,11 @@ export interface MeetingGroup {
   camperTeamId: string | null;
   label: string;
 }
+export interface MeetingGroupTarget {
+  groupKind: MeetingGroupKind;
+  departmentIds?: string[];
+  camperTeamId?: string;
+}
 export interface MeetingCandidate {
   identityKey: string;
   name: string;
@@ -22,6 +27,8 @@ export interface MeetingSummary {
   timeZone: string;
   groupKind: MeetingGroupKind;
   departmentId: string | null;
+  departmentIds?: string[];
+  departments?: { id: string; name: string }[];
   camperTeamId: string | null;
   groupLabel: string;
   status: MeetingStatus;
@@ -33,6 +40,8 @@ export interface MeetingSummary {
 }
 export interface MeetingAttendee extends MeetingCandidate {
   id: string;
+  invitationPending?: boolean;
+  departmentId?: string | null;
   presence: MeetingPresence;
   notes: string;
   revision: number;
@@ -50,7 +59,12 @@ export interface MeetingDetail {
     createdAt: string;
     details: Record<string, unknown> | null;
   }[];
-  capabilities: { edit: boolean; reopen: boolean };
+  capabilities: {
+    edit: boolean;
+    editMetadata?: boolean;
+    manageMeeting?: boolean;
+    reopen: boolean;
+  };
 }
 export interface MeetingRosterPreview {
   revision: number;
@@ -118,9 +132,10 @@ export function meetingDateTime(iso: string) {
 export function meetingBase(organizationId: string, eventId: string) {
   return `/organizations/${organizationId}/events/${eventId}/meetings`;
 }
-export function candidateQuery(group: MeetingGroup) {
+export function candidateQuery(group: MeetingGroupTarget) {
   const query = new URLSearchParams({ groupKind: group.groupKind });
-  if (group.departmentId) query.set("departmentId", group.departmentId);
+  if (group.departmentIds?.length)
+    query.set("departmentIds", group.departmentIds.join(","));
   if (group.camperTeamId) query.set("camperTeamId", group.camperTeamId);
   return query.toString();
 }

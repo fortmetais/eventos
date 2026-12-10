@@ -64,6 +64,15 @@ export class RegistrationInvitationsService {
   async ready() {
     return Boolean(this.secret) && (await this.schemaReady());
   }
+  private async includeInOpenMeetings(
+    tx: Prisma.TransactionClient,
+    invitationId: string,
+  ) {
+    const [meetings] = await tx.$queryRaw<{ ready: boolean }[]>`
+      SELECT to_regprocedure('eventos.incluir_avulsas_na_chamada(uuid)') IS NOT NULL AS ready`;
+    if (meetings?.ready)
+      await tx.$queryRaw`SELECT eventos.incluir_avulsas_na_chamada(${invitationId}::uuid)`;
+  }
   private async requireReady() {
     assert(
       await this.ready(),
@@ -338,6 +347,7 @@ export class RegistrationInvitationsService {
         },
         include: invitationInclude,
       });
+      await this.includeInOpenMeetings(tx, invitation.id);
       await tx.auditLog.create({
         data: {
           organizationId,
@@ -424,6 +434,8 @@ export class RegistrationInvitationsService {
         data: { ...changes, revision: { increment: 1 } },
         include: invitationInclude,
       });
+      if (action === "destination")
+        await this.includeInOpenMeetings(tx, updated.id);
       await tx.auditLog.create({
         data: {
           organizationId,

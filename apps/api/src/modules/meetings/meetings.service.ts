@@ -16,13 +16,20 @@ import {
 import { grantIneligibilityReason } from "../access-management/access-grant-eligibility.js";
 import { json } from "../../core/security.js";
 import {
+  availableMeetingDepartments,
+  hasMeetingEventScope,
   managesMeetingGroup,
+  meetingDepartmentIds,
   meetingGroupKey,
+  meetingManagementLevel,
+  meetingManagementLevels,
   meetingScope,
+  visibleMeetingDepartmentIds,
+  type MeetingScopeGroup,
 } from "./meetings.policy.js";
 import {
   attendeeUpdateInput,
-  groupInput,
+  candidateGroupQuery,
   lifecycleInput,
   meetingCreateInput,
   meetingQuery,
@@ -32,20 +39,44 @@ import {
   type MeetingGroup,
 } from "./meetings.validation.js";
 
+const meetingScopeInclude = {
+  department: { select: { name: true } },
+  additionalDepartments: {
+    orderBy: [{ department: { name: "asc" } }, { departmentId: "asc" }],
+    select: { departmentId: true, department: { select: { name: true } } },
+  },
+} satisfies Prisma.EventMeetingInclude;
+type ScopedMeeting = Prisma.EventMeetingGetPayload<{
+  include: typeof meetingScopeInclude;
+}>;
+type MeetingDepartmentSummary = { id: string; name: string };
+
+const meetingAttendeeInclude = {
+  registrationInvitation: { select: { registrationId: true } },
+} satisfies Prisma.MeetingAttendeeInclude;
+type MeetingAttendeeRow = Prisma.MeetingAttendeeGetPayload<{
+  include: typeof meetingAttendeeInclude;
+}>;
+
 type Candidate = {
   identityKey: string;
   personId: string | null;
   registrationId: string | null;
+  registrationInvitationId: string | null;
   accountId: string | null;
   name: string;
   protocol: string | null;
   groupLabel: string | null;
+  departmentId: string | null;
 };
 const publicCandidate = (c: Candidate) => ({
   identityKey: c.identityKey,
   name: c.name,
   protocol: c.protocol,
   groupLabel: c.groupLabel,
+  ...(c.registrationInvitationId
+    ? { invitationPending: !c.registrationId }
+    : {}),
 });
 const conflict = () =>
   new AppError(
@@ -53,9 +84,24 @@ const conflict = () =>
     "Esta reunião foi alterada por outro gestor. Atualize os dados antes de salvar.",
     "MEETING_CONFLICT",
   );
-const samePerson = (candidate: Candidate, attendee: MeetingAttendee) =>
+type ParticipantIdentity = Pick<
+  Candidate,
+  | "identityKey"
+  | "personId"
+  | "registrationId"
+  | "registrationInvitationId"
+  | "accountId"
+>;
+const samePerson = (
+  candidate: ParticipantIdentity,
+  attendee: ParticipantIdentity,
+) =>
   candidate.identityKey === attendee.identityKey ||
   Boolean(candidate.personId && candidate.personId === attendee.personId) ||
+  Boolean(
+    candidate.registrationInvitationId &&
+    candidate.registrationInvitationId === attendee.registrationInvitationId,
+  ) ||
   Boolean(
     candidate.registrationId &&
     candidate.registrationId === attendee.registrationId,
@@ -72,7 +118,16 @@ export class MeetingsService {
   async ready(db: AccessDatabase = this.db) {
     const [row] = await db.$queryRaw<
       { ready: boolean }[]
-    >`SELECT to_regclass('eventos.reunioes') IS NOT NULL AND to_regclass('eventos.participantes_reuniao') IS NOT NULL AS ready`;
+    >`SELECT to_regclass('eventos.reunioes') IS NOT NULL
+          AND to_regclass('eventos.participantes_reuniao') IS NOT NULL
+          AND to_regclass('eventos.departamentos_reuniao') IS NOT NULL
+          AND to_regclass('inscricoes.convites_inscricao') IS NOT NULL
+          AND to_regprocedure('eventos.incluir_avulsas_na_chamada(uuid)') IS NOT NULL
+          AND (
+            SELECT count(*) = 2 FROM information_schema.columns
+            WHERE table_schema='eventos' AND table_name='participantes_reuniao'
+              AND column_name IN ('departamento_id', 'convite_inscricao_id')
+          ) AS ready`;
     return row?.ready === true;
   }
 
@@ -112,29 +167,23 @@ export class MeetingsService {
     return auth;
   }
 
-  private async group(
+  private async verifyGroup(
     db: AccessDatabase,
     auth: OrganizationAuthorization,
     eventId: string,
-    input: MeetingGroup,
+    group: MeetingGroup,
   ) {
-    const group = groupInput.parse({
-      groupKind: input.groupKind,
-      departmentId: input.departmentId,
-      camperTeamId: input.camperTeamId,
-    });
     assert(
       managesMeetingGroup(auth, eventId, group),
       404,
       "Grupo não encontrado.",
     );
     if (group.groupKind === "DEPARTMENT") {
-      const row = await db.team.findFirst({
-        where: { id: group.departmentId!, eventId },
-        select: { name: true },
+      const ids = meetingDepartmentIds(group);
+      const count = await db.team.count({
+        where: { id: { in: ids }, eventId },
       });
-      assert(row, 404, "Departamento não encontrado.");
-      return row.name;
+      assert(count === ids.length, 404, "Departamento não encontrado.");
     }
     if (group.groupKind === "CAMPER_TEAM") {
       const row = await db.camperTeam.findFirst({
@@ -142,12 +191,10 @@ export class MeetingsService {
           id: group.camperTeamId!,
           campaign: { eventId, kind: "CAMPER" },
         },
-        select: { name: true },
+        select: { id: true },
       });
       assert(row, 404, "Equipe não encontrada.");
-      return row.name;
     }
-    return "Coordenação do evento";
   }
 
   async options(actorId: string, organizationId: string, eventId: string) {
@@ -169,9 +216,7 @@ export class MeetingsService {
             ? {}
             : {
                 id: {
-                  in: auth.departmentScopes
-                    .filter((s) => s.eventId === eventId)
-                    .map((s) => s.id),
+                  in: availableMeetingDepartments(auth, eventId),
                 },
               }),
         },
@@ -229,21 +274,46 @@ export class MeetingsService {
     db: AccessDatabase,
     organizationId: string,
     eventId: string,
-    group: MeetingGroup,
+    group: MeetingScopeGroup,
     existing: MeetingAttendee[] = [],
   ): Promise<Candidate[]> {
     let rows: Candidate[];
     if (group.groupKind !== "COORDINATORS") {
+      const byDepartment = group.groupKind === "DEPARTMENT";
+      if (!byDepartment && !group.camperTeamId) return [];
+      const departmentIds = meetingDepartmentIds(group);
+      const campaign = {
+        eventId,
+        event: { organizationId },
+        kind: byDepartment ? ("VOLUNTEER" as const) : ("CAMPER" as const),
+      };
+      // Read pending invitations first: a concurrent submission can then be
+      // deduplicated by invitation without temporarily losing its attendee.
+      const invitations = await db.registrationInvitation.findMany({
+        where: {
+          organizationId,
+          campaign,
+          completedAt: null,
+          registrationId: null,
+          revokedAt: null,
+          ...(byDepartment
+            ? { departmentId: { in: departmentIds } }
+            : { camperTeamId: group.camperTeamId }),
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          name: true,
+          departmentId: true,
+          camperTeamId: true,
+        },
+      });
       const registrations = await db.registration.findMany({
         where: {
           status: { in: ["APPROVED", "CONFIRMED"] },
-          campaign: {
-            eventId,
-            event: { organizationId },
-            kind: group.groupKind === "DEPARTMENT" ? "VOLUNTEER" : "CAMPER",
-          },
-          ...(group.groupKind === "DEPARTMENT"
-            ? { teamId: group.departmentId }
+          campaign,
+          ...(byDepartment
+            ? { teamId: { in: departmentIds } }
             : { camperTeamId: group.camperTeamId }),
         },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -252,8 +322,9 @@ export class MeetingsService {
           accountId: true,
           personId: true,
           protocol: true,
+          invitation: { select: { id: true } },
           person: { select: { name: true } },
-          team: { select: { name: true } },
+          team: { select: { id: true, name: true } },
           camperTeam: { select: { name: true } },
         },
       });
@@ -261,11 +332,44 @@ export class MeetingsService {
         identityKey: `person:${r.personId}`,
         personId: r.personId,
         registrationId: r.id,
+        registrationInvitationId: r.invitation?.id ?? null,
         accountId: r.accountId,
         name: r.person.name,
         protocol: r.protocol,
         groupLabel: r.team?.name ?? r.camperTeam?.name ?? null,
+        departmentId: byDepartment ? (r.team?.id ?? null) : null,
       }));
+      if (invitations.length) {
+        const groups = byDepartment
+          ? await db.team.findMany({
+              where: { eventId, id: { in: departmentIds } },
+              select: { id: true, name: true },
+            })
+          : await db.camperTeam.findMany({
+              where: {
+                id: group.camperTeamId!,
+                campaign: { eventId, kind: "CAMPER" },
+              },
+              select: { id: true, name: true },
+            });
+        const labels = new Map(groups.map((team) => [team.id, team.name]));
+        for (const invitation of invitations) {
+          rows.push({
+            identityKey: `invitation:${invitation.id}`,
+            personId: null,
+            registrationId: null,
+            registrationInvitationId: invitation.id,
+            accountId: null,
+            name: invitation.name,
+            protocol: null,
+            groupLabel:
+              labels.get(
+                invitation.departmentId ?? invitation.camperTeamId ?? "",
+              ) ?? null,
+            departmentId: invitation.departmentId,
+          });
+        }
+      }
     } else {
       const grants = await db.eventAccessGrant.findMany({
         where: {
@@ -312,22 +416,21 @@ export class MeetingsService {
               identityKey: `person:${r.personId}`,
               personId: r.personId,
               registrationId: r.id,
+              registrationInvitationId: null,
               accountId: r.accountId,
               name: r.person.name,
               protocol: r.protocol,
               groupLabel: g.department?.name ?? g.camperTeam?.name ?? null,
+              departmentId: null,
             },
           ];
         });
     }
     const chosen: Candidate[] = [];
     for (const row of rows) {
-      const duplicate = chosen.find(
-        (c) =>
-          c.personId === row.personId ||
-          Boolean(row.accountId && c.accountId === row.accountId),
-      );
+      const duplicate = chosen.find((c) => samePerson(c, row));
       if (duplicate) {
+        if (group.groupKind === "DEPARTMENT") continue;
         const labels = new Set([
           ...(duplicate.groupLabel?.split(" · ") ?? []),
           ...(row.groupLabel?.split(" · ") ?? []),
@@ -335,7 +438,12 @@ export class MeetingsService {
         duplicate.groupLabel = [...labels].join(" · ") || null;
         continue;
       }
-      const snapshot = existing.find((a) => samePerson(row, a));
+      const snapshot =
+        (row.registrationInvitationId &&
+          existing.find(
+            (a) => a.registrationInvitationId === row.registrationInvitationId,
+          )) ||
+        existing.find((a) => samePerson(row, a));
       chosen.push(
         snapshot ? { ...row, identityKey: snapshot.identityKey } : row,
       );
@@ -349,35 +457,40 @@ export class MeetingsService {
     eventId: string,
     input: unknown,
   ) {
-    const group = groupInput.parse(input);
+    const group = candidateGroupQuery.parse(input);
     const auth = await this.authorize(
       this.db,
       actorId,
       organizationId,
       eventId,
     );
-    await this.group(this.db, auth, eventId, group);
+    await this.verifyGroup(this.db, auth, eventId, group);
     const rows = await this.candidates(this.db, organizationId, eventId, group);
     return { items: rows.map(publicCandidate), total: rows.length };
   }
 
   private async summary(
     db: AccessDatabase,
-    meeting: EventMeeting,
-    rows?: MeetingAttendee[],
+    meeting: ScopedMeeting,
+    rows: MeetingAttendee[],
+    visibleDepartmentIds: string[] | null,
   ) {
-    const attendees = (
-      rows ??
-      (await db.meetingAttendee.findMany({ where: { meetingId: meeting.id } }))
-    ).filter((a) => !a.excludedAt);
+    const attendees = rows.filter((a) => !a.excludedAt);
+    const departments = [
+      ...(meeting.departmentId && meeting.department
+        ? [{ id: meeting.departmentId, name: meeting.department.name }]
+        : []),
+      ...meeting.additionalDepartments.map(({ departmentId, department }) => ({
+        id: departmentId,
+        name: department.name,
+      })),
+    ].filter(
+      ({ id }) =>
+        visibleDepartmentIds === null || visibleDepartmentIds.includes(id),
+    );
     const groupLabel =
       meeting.groupKind === "DEPARTMENT"
-        ? ((
-            await db.team.findUnique({
-              where: { id: meeting.departmentId! },
-              select: { name: true },
-            })
-          )?.name ?? "Departamento")
+        ? departments.map(({ name }) => name).join(", ")
         : meeting.groupKind === "CAMPER_TEAM"
           ? ((
               await db.camperTeam.findUnique({
@@ -393,7 +506,9 @@ export class MeetingsService {
       startsAt: meeting.startsAt,
       timeZone: meeting.timeZone,
       groupKind: meeting.groupKind,
-      departmentId: meeting.departmentId,
+      departmentId: departments[0]?.id ?? null,
+      departmentIds: departments.map(({ id }) => id),
+      departments,
       camperTeamId: meeting.camperTeamId,
       groupLabel,
       status: meeting.status,
@@ -426,25 +541,33 @@ export class MeetingsService {
     const filters: Prisma.Sql[] = [
       Prisma.sql`m.organizacao_id=${organizationId}::uuid AND m.evento_id=${eventId}::uuid`,
     ];
-    if (!(
-      auth.platformAdmin ||
-      auth.organizer ||
-      auth.generalEventIds.includes(eventId)
-    )) {
-      const scopes = [
-        ...auth.departmentScopes
-          .filter((s) => s.eventId === eventId)
-          .map(
-            (s) =>
-              Prisma.sql`(m.tipo_grupo='DEPARTMENT' AND m.departamento_id=${s.id}::uuid)`,
-          ),
-        ...auth.camperTeamScopes
-          .filter((s) => s.eventId === eventId)
-          .map(
-            (s) =>
-              Prisma.sql`(m.tipo_grupo='CAMPER_TEAM' AND m.equipe_campista_id=${s.id}::uuid)`,
-          ),
-      ];
+    const fullEventScope = hasMeetingEventScope(auth, eventId);
+    const departmentIds = availableMeetingDepartments(auth, eventId);
+    const allowedDepartments = departmentIds.length
+      ? Prisma.join(departmentIds.map((id) => Prisma.sql`${id}::uuid`))
+      : null;
+    const visibleDepartment = (column: Prisma.Sql) => {
+      if (fullEventScope) return Prisma.sql`TRUE`;
+      return allowedDepartments
+        ? Prisma.sql`${column} IN (${allowedDepartments})`
+        : Prisma.sql`FALSE`;
+    };
+    if (!fullEventScope) {
+      const scopes = auth.camperTeamScopes
+        .filter((s) => s.eventId === eventId)
+        .map(
+          (s) =>
+            Prisma.sql`(m.tipo_grupo='CAMPER_TEAM' AND m.equipe_campista_id=${s.id}::uuid)`,
+        );
+      if (allowedDepartments) {
+        scopes.push(Prisma.sql`(m.tipo_grupo='DEPARTMENT' AND (
+          ${visibleDepartment(Prisma.sql`m.departamento_id`)}
+          OR EXISTS (
+            SELECT 1 FROM eventos.departamentos_reuniao dr
+            WHERE dr.reuniao_id=m.reuniao_id
+              AND ${visibleDepartment(Prisma.sql`dr.departamento_id`)}
+          )))`);
+      }
       filters.push(
         scopes.length
           ? Prisma.sql`(${Prisma.join(scopes, " OR ")})`
@@ -459,7 +582,14 @@ export class MeetingsService {
       const [kind, id] = input.groupKey.split(":");
       filters.push(
         kind === "DEPARTMENT"
-          ? Prisma.sql`m.tipo_grupo='DEPARTMENT' AND m.departamento_id=${id}::uuid`
+          ? Prisma.sql`m.tipo_grupo='DEPARTMENT'
+            AND ${visibleDepartment(Prisma.sql`${id}::uuid`)}
+            AND (
+              m.departamento_id=${id}::uuid OR EXISTS (
+                SELECT 1 FROM eventos.departamentos_reuniao dr
+                WHERE dr.reuniao_id=m.reuniao_id AND dr.departamento_id=${id}::uuid
+              )
+            )`
           : kind === "CAMPER_TEAM"
             ? Prisma.sql`m.tipo_grupo='CAMPER_TEAM' AND m.equipe_campista_id=${id}::uuid`
             : Prisma.sql`m.tipo_grupo='COORDINATORS'`,
@@ -491,6 +621,8 @@ export class MeetingsService {
       | "createdAt"
       | "updatedAt"
     > & {
+      departmentIds: string[];
+      departments: MeetingDepartmentSummary[];
       groupLabel: string;
       total: number;
       present: number;
@@ -506,15 +638,32 @@ export class MeetingsService {
           COUNT(*) FILTER (WHERE a.presenca='ABSENT')::int AS absent,
           COUNT(*) FILTER (WHERE a.presenca='NOT_MARKED')::int AS "notMarked"
         FROM eventos.participantes_reuniao a JOIN page p ON p.reuniao_id=a.reuniao_id
-        WHERE a.retirado_em IS NULL GROUP BY a.reuniao_id
+        WHERE a.retirado_em IS NULL
+          AND (p.tipo_grupo<>'DEPARTMENT' OR ${visibleDepartment(Prisma.sql`a.departamento_id`)})
+        GROUP BY a.reuniao_id
       ) SELECT p.reuniao_id AS id,p.evento_id AS "eventId",p.titulo AS title,p.inicio_em AS "startsAt",p.fuso_horario AS "timeZone",
-        p.tipo_grupo AS "groupKind",p.departamento_id AS "departmentId",p.equipe_campista_id AS "camperTeamId",
+        p.tipo_grupo AS "groupKind",(dept.ids)[1] AS "departmentId",p.equipe_campista_id AS "camperTeamId",
         p.situacao AS status,p.revisao AS revision,p.observacao AS notes,p.criado_em AS "createdAt",p.atualizado_em AS "updatedAt",
-        COALESCE(d.nome,t.nome,'Coordenação do evento') AS "groupLabel",COALESCE(c.total,0)::int AS total,
+        COALESCE(dept.ids,ARRAY[]::text[]) AS "departmentIds",
+        COALESCE(dept.items,'[]'::json) AS departments,
+        CASE WHEN p.tipo_grupo='DEPARTMENT' THEN dept.names
+          ELSE COALESCE(t.nome,'Coordenação do evento') END AS "groupLabel",COALESCE(c.total,0)::int AS total,
         COALESCE(c.present,0)::int AS present,COALESCE(c.absent,0)::int AS absent,COALESCE(c."notMarked",0)::int AS "notMarked"
         FROM page p LEFT JOIN counts c ON c.reuniao_id=p.reuniao_id
-        LEFT JOIN eventos.equipes d ON d.equipe_id=p.departamento_id
         LEFT JOIN eventos.equipes_campistas t ON t.equipe_campista_id=p.equipe_campista_id
+        LEFT JOIN LATERAL (
+          SELECT ARRAY_AGG(d.equipe_id::text ORDER BY grp.pos,d.nome,d.equipe_id) AS ids,
+            STRING_AGG(d.nome,', ' ORDER BY grp.pos,d.nome,d.equipe_id) AS names,
+            JSON_AGG(JSON_BUILD_OBJECT('id',d.equipe_id,'name',d.nome)
+              ORDER BY grp.pos,d.nome,d.equipe_id) AS items
+          FROM (
+            SELECT p.departamento_id, 0 AS pos
+            UNION ALL
+            SELECT dr.departamento_id, 1 AS pos FROM eventos.departamentos_reuniao dr
+            WHERE dr.reuniao_id=p.reuniao_id
+          ) grp JOIN eventos.equipes d ON d.equipe_id=grp.departamento_id
+          WHERE ${visibleDepartment(Prisma.sql`d.equipe_id`)}
+        ) dept ON p.tipo_grupo='DEPARTMENT'
         ORDER BY p.inicio_em DESC,p.reuniao_id`),
       this.db.$queryRaw<{ total: number }[]>(
         Prisma.sql`${filtered} SELECT COUNT(*)::int AS total FROM filtered`,
@@ -539,57 +688,149 @@ export class MeetingsService {
   ) {
     const meeting = await db.eventMeeting.findFirst({
       where: { AND: [meetingScope(auth, eventId), { id: meetingId }] },
+      include: meetingScopeInclude,
     });
     assert(meeting, 404, "Reunião não encontrada.");
     return meeting;
   }
 
-  private attendee(row: MeetingAttendee, current: Candidate[]) {
+  private attendee(
+    row: MeetingAttendeeRow,
+    current: Candidate[],
+    groupLabel = row.groupLabelSnapshot,
+  ) {
+    const participant = current.find(
+      (c) =>
+        samePerson(c, row) &&
+        (!row.departmentId || row.departmentId === c.departmentId),
+    );
     return {
       id: row.id,
       identityKey: row.identityKey,
       name: row.nameSnapshot,
-      protocol: row.protocolSnapshot,
-      groupLabel: row.groupLabelSnapshot,
+      protocol:
+        row.protocolSnapshot ??
+        (row.registrationInvitationId ? participant?.protocol : null) ??
+        null,
+      groupLabel,
+      departmentId: row.departmentId,
       presence: row.presence,
       notes: row.notes,
       revision: row.revision,
       markedAt: row.markedAt,
       excludedAt: row.excludedAt,
-      outsideGroup: !current.some((c) => samePerson(c, row)),
+      outsideGroup: !participant,
+      ...(row.registrationInvitationId
+        ? {
+            invitationPending: !(
+              row.registrationInvitation?.registrationId ||
+              participant?.registrationId
+            ),
+          }
+        : {}),
     };
   }
 
-  private async detail(db: AccessDatabase, meeting: EventMeeting) {
+  private async canEditMetadata(
+    db: AccessDatabase,
+    auth: OrganizationAuthorization,
+    meeting: ScopedMeeting,
+  ) {
+    const actorLevel = meetingManagementLevel(auth, meeting);
+    if (!actorLevel) return false;
+    if (auth.actorId === meeting.createdBy) return true;
+
+    const minimumCreatorLevel =
+      meeting.groupKind === "COORDINATORS"
+        ? meetingManagementLevels.generalCoordinator
+        : meetingManagementLevels.groupCoordinator;
+    if (actorLevel <= minimumCreatorLevel) return false;
+    try {
+      const creatorAuth = await resolveOrganizationAuthorization(
+        db,
+        meeting.createdBy,
+        meeting.organizationId,
+        this.accessOptions,
+      );
+      const creatorLevel = Math.max(
+        minimumCreatorLevel,
+        meetingManagementLevel(creatorAuth, meeting),
+      );
+      return actorLevel > creatorLevel;
+    } catch (error) {
+      if (error instanceof AppError && error.status === 403) {
+        // A revogação do criador mantém a reunião sob supervisão do mesmo grupo.
+        return actorLevel > minimumCreatorLevel;
+      }
+      throw error;
+    }
+  }
+
+  private async detail(
+    db: AccessDatabase,
+    auth: OrganizationAuthorization,
+    meeting: ScopedMeeting,
+  ) {
+    const visibleDepartmentIds = visibleMeetingDepartmentIds(
+      auth,
+      meeting.eventId,
+      meeting,
+    );
+    const managesMeeting = managesMeetingGroup(auth, meeting.eventId, meeting);
+    const canViewHistory =
+      visibleDepartmentIds === null ||
+      meeting.additionalDepartments.length === 0;
     const rows = await db.meetingAttendee.findMany({
-      where: { meetingId: meeting.id },
+      where: {
+        meetingId: meeting.id,
+        ...(visibleDepartmentIds && {
+          departmentId: { in: visibleDepartmentIds },
+        }),
+      },
+      include: meetingAttendeeInclude,
       orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
     });
     const current = await this.candidates(
       db,
       meeting.organizationId,
       meeting.eventId,
-      meeting as MeetingGroup,
+      visibleDepartmentIds
+        ? { ...meeting, departmentIds: visibleDepartmentIds }
+        : meeting,
       rows,
     );
-    const history = await db.auditLog.findMany({
-      where: {
-        organizationId: meeting.organizationId,
-        entityId: meeting.id,
-        action: { startsWith: "MEETING_" },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: {
-        id: true,
-        action: true,
-        details: true,
-        createdAt: true,
-        actor: { select: { profile: true } },
-      },
-    });
+    const history = canViewHistory
+      ? await db.auditLog.findMany({
+          where: {
+            organizationId: meeting.organizationId,
+            entityId: meeting.id,
+            action: { startsWith: "MEETING_" },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            action: true,
+            details: true,
+            createdAt: true,
+            actor: { select: { profile: true } },
+          },
+        })
+      : [];
+    const summary = await this.summary(db, meeting, rows, visibleDepartmentIds);
+    const departmentNames = new Map(
+      summary.departments.map(({ id, name }) => [id, name]),
+    );
     return {
-      meeting: await this.summary(db, meeting, rows),
-      attendees: rows.map((a) => this.attendee(a, current)),
+      meeting: summary,
+      attendees: rows.map((a) =>
+        this.attendee(
+          a,
+          current,
+          canViewHistory
+            ? a.groupLabelSnapshot
+            : (departmentNames.get(a.departmentId ?? "") ?? null),
+        ),
+      ),
       history: history.map(({ actor, ...entry }) => ({
         ...entry,
         actorName:
@@ -602,7 +843,12 @@ export class MeetingsService {
       })),
       capabilities: {
         edit: meeting.status === "OPEN",
-        reopen: meeting.status === "COMPLETED",
+        manageMeeting: managesMeeting && meeting.status === "OPEN",
+        editMetadata:
+          managesMeeting &&
+          meeting.status === "OPEN" &&
+          (await this.canEditMetadata(db, auth, meeting)),
+        reopen: managesMeeting && meeting.status === "COMPLETED",
       },
     };
   }
@@ -621,6 +867,7 @@ export class MeetingsService {
     );
     return this.detail(
       this.db,
+      auth,
       await this.meeting(this.db, auth, eventId, meetingId),
     );
   }
@@ -669,15 +916,19 @@ export class MeetingsService {
     auth: OrganizationAuthorization,
     eventId: string,
     meetingId: string,
-    revision?: number,
-    allowClosed = false,
+    options: {
+      revision?: number;
+      allowClosed?: boolean;
+      fullAccess?: boolean;
+    } = {},
   ) {
     await tx.$queryRaw`SELECT reuniao_id FROM eventos.reunioes WHERE reuniao_id=${meetingId}::uuid AND organizacao_id=${auth.organizationId}::uuid AND evento_id=${eventId}::uuid FOR UPDATE`;
     const meeting = await this.meeting(tx, auth, eventId, meetingId);
-    if (revision !== undefined && meeting.revision !== revision)
+    if (options.fullAccess) this.assertManagesMeeting(auth, meeting);
+    if (options.revision !== undefined && meeting.revision !== options.revision)
       throw conflict();
     assert(
-      allowClosed || meeting.status === "OPEN",
+      options.allowClosed || meeting.status === "OPEN",
       409,
       "Esta reunião está encerrada. Reabra para alterar.",
       "MEETING_CLOSED",
@@ -685,12 +936,28 @@ export class MeetingsService {
     return meeting;
   }
 
+  private assertManagesMeeting(
+    auth: OrganizationAuthorization,
+    meeting: ScopedMeeting,
+  ) {
+    assert(
+      managesMeetingGroup(auth, meeting.eventId, meeting),
+      403,
+      "A alteração da reunião exige acesso a todos os departamentos envolvidos.",
+      "MEETING_MANAGEMENT_DENIED",
+    );
+  }
+
   private createAttendee(meetingId: string, c: Candidate) {
     return {
       meetingId,
+      departmentId: c.departmentId,
       identityKey: c.identityKey,
       personId: c.personId,
       registrationId: c.registrationId,
+      registrationInvitationId: c.registrationId
+        ? null
+        : c.registrationInvitationId,
       accountId: c.accountId,
       nameSnapshot: c.name,
       protocolSnapshot: c.protocol,
@@ -706,7 +973,7 @@ export class MeetingsService {
   ) {
     const input = meetingCreateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
-      await this.group(tx, auth, eventId, input);
+      await this.verifyGroup(tx, auth, eventId, input);
       const candidates = await this.candidates(
         tx,
         organizationId,
@@ -725,12 +992,24 @@ export class MeetingsService {
         "A lista de participantes mudou. Atualize e confira a seleção.",
         "MEETING_ROSTER_CHANGED",
       );
+      const [departmentId, ...additionalDepartments] =
+        meetingDepartmentIds(input);
       const meeting = await tx.eventMeeting.create({
+        include: meetingScopeInclude,
         data: {
           organizationId,
           eventId,
           groupKind: input.groupKind,
-          departmentId: input.departmentId ?? null,
+          departmentId: departmentId ?? null,
+          additionalDepartments: additionalDepartments.length
+            ? {
+                createMany: {
+                  data: additionalDepartments.map((departmentId) => ({
+                    departmentId,
+                  })),
+                },
+              }
+            : undefined,
           camperTeamId: input.camperTeamId ?? null,
           title: input.title,
           startsAt: new Date(input.startsAt),
@@ -753,7 +1032,7 @@ export class MeetingsService {
         groupKey: meetingGroupKey(input),
         participants: selected.length,
       });
-      return this.detail(tx, meeting);
+      return this.detail(tx, auth, meeting);
     });
   }
 
@@ -766,15 +1045,19 @@ export class MeetingsService {
   ) {
     const input = meetingUpdateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
-      const meeting = await this.locked(
-        tx,
-        auth,
-        eventId,
-        meetingId,
-        input.revision,
+      const meeting = await this.locked(tx, auth, eventId, meetingId, {
+        revision: input.revision,
+        fullAccess: true,
+      });
+      assert(
+        await this.canEditMetadata(tx, auth, meeting),
+        403,
+        "A edição é reservada a quem criou a reunião ou a gestores com nível de acesso superior.",
+        "MEETING_EDIT_DENIED",
       );
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
+        include: meetingScopeInclude,
         data: {
           title: input.title,
           startsAt: input.startsAt ? new Date(input.startsAt) : undefined,
@@ -795,7 +1078,7 @@ export class MeetingsService {
           notes: next.notes,
         },
       });
-      return this.detail(tx, next);
+      return this.detail(tx, auth, next);
     });
   }
 
@@ -810,15 +1093,21 @@ export class MeetingsService {
     const input = attendeeUpdateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
       const meeting = await this.locked(tx, auth, eventId, meetingId);
+      const departmentIds = visibleMeetingDepartmentIds(auth, eventId, meeting);
       const row = await tx.meetingAttendee.findFirst({
-        where: { id: attendeeId, meetingId, excludedAt: null },
+        where: {
+          id: attendeeId,
+          meetingId,
+          excludedAt: null,
+          ...(departmentIds ? { departmentId: { in: departmentIds } } : {}),
+        },
       });
       assert(row, 404, "Participante não encontrado nesta reunião.");
       if (row.revision !== input.revision) throw conflict();
       const nextPresence = input.presence ?? row.presence;
       const changed = nextPresence !== row.presence;
       if (!changed && (input.notes === undefined || input.notes === row.notes))
-        return this.detail(tx, meeting);
+        return this.detail(tx, auth, meeting);
       await tx.meetingAttendee.update({
         where: { id: row.id },
         data: {
@@ -835,15 +1124,17 @@ export class MeetingsService {
       });
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
+        include: meetingScopeInclude,
         data: { revision: { increment: 1 }, updatedBy: actorId },
       });
       await this.audit(tx, actorId, meeting, "MEETING_ATTENDANCE_UPDATED", {
         attendeeId: row.id,
+        departmentId: row.departmentId,
         name: row.nameSnapshot,
         before: { presence: row.presence, notes: row.notes },
         after: { presence: nextPresence, notes: input.notes ?? row.notes },
       });
-      return this.detail(tx, next);
+      return this.detail(tx, auth, next);
     });
   }
 
@@ -856,14 +1147,11 @@ export class MeetingsService {
   ) {
     const input = lifecycleInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
-      const meeting = await this.locked(
-        tx,
-        auth,
-        eventId,
-        meetingId,
-        input.revision,
-        true,
-      );
+      const meeting = await this.locked(tx, auth, eventId, meetingId, {
+        revision: input.revision,
+        allowClosed: true,
+        fullAccess: true,
+      });
       assert(
         input.action === "reopen"
           ? meeting.status === "COMPLETED"
@@ -880,6 +1168,7 @@ export class MeetingsService {
             : "CANCELLED";
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
+        include: meetingScopeInclude,
         data: { status, revision: { increment: 1 }, updatedBy: actorId },
       });
       await this.audit(
@@ -889,26 +1178,43 @@ export class MeetingsService {
         `MEETING_${input.action === "reopen" ? "REOPENED" : input.action === "complete" ? "COMPLETED" : "CANCELLED"}`,
         { before: meeting.status, after: status },
       );
-      return this.detail(tx, next);
+      return this.detail(tx, auth, next);
     });
   }
 
-  private async rosterChanges(db: AccessDatabase, meeting: EventMeeting) {
+  private async rosterChanges(
+    db: AccessDatabase,
+    auth: OrganizationAuthorization,
+    meeting: ScopedMeeting,
+  ) {
     const rows = await db.meetingAttendee.findMany({
       where: { meetingId: meeting.id },
+      include: meetingAttendeeInclude,
     });
+    const departmentIds = visibleMeetingDepartmentIds(
+      auth,
+      meeting.eventId,
+      meeting,
+    );
+    const canAccess = (row: MeetingAttendee) =>
+      departmentIds === null ||
+      (row.departmentId !== null && departmentIds.includes(row.departmentId));
     const candidates = await this.candidates(
       db,
       meeting.organizationId,
       meeting.eventId,
-      meeting as MeetingGroup,
+      meeting,
       rows,
     );
     const additions = candidates.filter(
-      (c) => !rows.some((a) => !a.excludedAt && samePerson(c, a)),
+      (c) =>
+        !rows.some((a) => samePerson(c, a) && (!a.excludedAt || !canAccess(a))),
     );
     const departures = rows.filter(
-      (a) => !a.excludedAt && !candidates.some((c) => samePerson(c, a)),
+      (a) =>
+        canAccess(a) &&
+        !a.excludedAt &&
+        !candidates.some((c) => samePerson(c, a)),
     );
     return { rows, candidates, additions, departures };
   }
@@ -928,6 +1234,7 @@ export class MeetingsService {
       eventId,
     );
     const meeting = await this.meeting(this.db, auth, eventId, meetingId);
+    this.assertManagesMeeting(auth, meeting);
     if (meeting.revision !== input.revision) throw conflict();
     assert(
       meeting.status === "OPEN",
@@ -935,7 +1242,7 @@ export class MeetingsService {
       "Reabra a reunião para atualizar os participantes.",
       "MEETING_CLOSED",
     );
-    const changes = await this.rosterChanges(this.db, meeting);
+    const changes = await this.rosterChanges(this.db, auth, meeting);
     return {
       revision: meeting.revision,
       additions: changes.additions.map(publicCandidate),
@@ -954,14 +1261,11 @@ export class MeetingsService {
   ) {
     const input = rosterInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
-      const meeting = await this.locked(
-        tx,
-        auth,
-        eventId,
-        meetingId,
-        input.revision,
-      );
-      const changes = await this.rosterChanges(tx, meeting);
+      const meeting = await this.locked(tx, auth, eventId, meetingId, {
+        revision: input.revision,
+        fullAccess: true,
+      });
+      const changes = await this.rosterChanges(tx, auth, meeting);
       const addKeys = new Set(input.addKeys),
         removeIds = new Set(input.removeIds);
       assert(
@@ -1004,13 +1308,14 @@ export class MeetingsService {
         });
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
+        include: meetingScopeInclude,
         data: { revision: { increment: 1 }, updatedBy: actorId },
       });
       await this.audit(tx, actorId, meeting, "MEETING_ROSTER_UPDATED", {
         added: [...addKeys],
         excluded: [...removeIds],
       });
-      return this.detail(tx, next);
+      return this.detail(tx, auth, next);
     });
   }
 }

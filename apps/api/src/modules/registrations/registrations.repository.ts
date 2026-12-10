@@ -6,6 +6,10 @@ import {
 import { basicTeam } from "../events/departments.repository.js";
 import { basicCamperTeam } from "./registration-team.js";
 import {
+  registrationPresenceNoticeJoin,
+  registrationPresenceSql,
+} from "./registration-presence.sql.js";
+import {
   registrationSql,
   registrationWhere,
   type OrganizationAuthorization,
@@ -22,7 +26,27 @@ export type RegistrationFilters = {
   q?: string;
   sort?: "NAME_ASC" | "NAME_DESC" | "RECEIVED_ASC" | "ACCEPTED_FIRST";
   includeClosed?: boolean;
+  includePendingInvitations?: boolean;
 };
+
+type RegistrationListEntry = {
+  id: string;
+  kind: "registration" | "invitation";
+};
+
+type PendingInvitationRow = {
+  id: string;
+  kind: "invitation";
+  invitationName: string;
+  campaignId: string;
+  teamId: string | null;
+  teamName: string | null;
+  invitationStatus: "PENDING" | "IN_PROGRESS" | "EXPIRED";
+  invitationCreatedAt: Date;
+};
+
+type MixedReviewRow =
+  (RegistrationListEntry & { kind: "registration" }) | PendingInvitationRow;
 
 // Prisma exposes English enum names, while the existing PostgreSQL enums use
 // the mapped Portuguese labels. Raw SQL must use the storage representation.
@@ -38,9 +62,100 @@ const storedStatus = {
 
 // Built-in functions keep this query usable on gradual installations without
 // adding the unaccent extension. NFC and NFD Portuguese names share the order.
-const normalizedName = Prisma.sql`lower(translate(p.nome,
+const normalizeNameSql = (
+  name: Prisma.Sql,
+) => Prisma.sql`lower(translate(${name},
   'ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäåéèêëíìîïóòôõöúùûüçņ̃́̀̂̃̈̊',
   'AAAAAAEEEEIIIIOOOOOUUUUCNaaaaaaeeeeiiiiooooouuuucn'))`;
+const normalizedName = normalizeNameSql(Prisma.sql`p.nome`);
+const normalizedInvitationName = normalizeNameSql(Prisma.sql`i.nome`);
+
+const normalizeSearch = (value: string) =>
+  value
+    .normalize("NFC")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+const canIncludePendingInvitations = (filters: RegistrationFilters) =>
+  filters.includePendingInvitations &&
+  !filters.status &&
+  (!filters.origin || filters.origin === "ADMIN_INVITE") &&
+  filters.completeness !== "COMPLETE" &&
+  (!filters.presence || filters.presence === "SEM_RESPOSTA") &&
+  (!filters.spirituality || filters.spirituality === "SEM_RESPOSTA");
+
+function pendingInvitationSql(
+  organizationId: string,
+  filters: RegistrationFilters,
+  volunteersOnly: boolean,
+  authorization?: OrganizationAuthorization,
+) {
+  const target = Prisma.sql`CASE WHEN c.publico::text = 'CAMPISTA'
+    THEN ct.equipe_campista_id ELSE d.equipe_id END`;
+  const clauses: Prisma.Sql[] = [
+    Prisma.sql`i.organizacao_id = ${organizationId}::uuid`,
+    Prisma.sql`e.organizacao_id = i.organizacao_id`,
+    Prisma.sql`i.revogado_em IS NULL AND i.concluido_em IS NULL AND i.inscricao_id IS NULL`,
+  ];
+  if (authorization)
+    clauses.push(registrationSql(authorization, "invited_scope", "c"));
+  if (volunteersOnly || filters.spirituality)
+    clauses.push(Prisma.sql`c.publico::text = 'SERVO'`);
+  if (filters.spirituality)
+    clauses.push(Prisma.sql`e.espiritualidade_em IS NOT NULL`);
+  if (filters.eventId)
+    clauses.push(Prisma.sql`e.evento_id = ${filters.eventId}::uuid`);
+  if (filters.campaignId)
+    clauses.push(Prisma.sql`i.campanha_id = ${filters.campaignId}::uuid`);
+  if (filters.teamId)
+    clauses.push(
+      filters.teamId === "NONE"
+        ? Prisma.sql`(${target}) IS NULL`
+        : Prisma.sql`(${target}) = ${filters.teamId}::uuid`,
+    );
+  if (filters.q)
+    clauses.push(
+      Prisma.sql`strpos(${normalizedInvitationName}, ${normalizeSearch(filters.q)}) > 0`,
+    );
+  return Prisma.sql`
+    SELECT i.convite_inscricao_id AS id, 'invitation'::text AS kind,
+      ${normalizedInvitationName} AS sort_name,
+      i.criado_em AT TIME ZONE 'UTC' AS sort_received,
+      i.criado_em AT TIME ZONE 'UTC' AS sort_created,
+      1 AS accepted_rank, i.nome AS "invitationName",
+      i.campanha_id AS "campaignId", (${target}) AS "teamId",
+      CASE WHEN c.publico::text = 'CAMPISTA' THEN ct.nome ELSE d.nome END AS "teamName",
+      CASE WHEN i.expira_em <= CURRENT_TIMESTAMP THEN 'EXPIRED'
+        WHEN i.aberto_em IS NOT NULL THEN 'IN_PROGRESS'
+        ELSE 'PENDING' END AS "invitationStatus",
+      i.criado_em AS "invitationCreatedAt"
+    FROM inscricoes.convites_inscricao i
+    JOIN eventos.campanhas c ON c.campanha_id = i.campanha_id
+    JOIN eventos.eventos e ON e.evento_id = c.evento_id
+    LEFT JOIN eventos.equipes d ON d.equipe_id = i.departamento_id AND d.evento_id = e.evento_id
+    LEFT JOIN eventos.equipes_campistas ct ON ct.equipe_campista_id = i.equipe_campista_id
+      AND ct.campanha_id = c.campanha_id
+    CROSS JOIN LATERAL (
+      SELECT d.equipe_id, ct.equipe_campista_id, NULL::uuid AS conta_id
+    ) invited_scope
+    WHERE ${Prisma.join(clauses, " AND ")}`;
+}
+
+function mixedPageOrder(sort: RegistrationFilters["sort"]) {
+  switch (sort) {
+    case "NAME_ASC":
+      return Prisma.sql`sort_name ASC, id ASC, kind ASC`;
+    case "NAME_DESC":
+      return Prisma.sql`sort_name DESC, id ASC, kind ASC`;
+    case "ACCEPTED_FIRST":
+      return Prisma.sql`accepted_rank ASC, sort_name ASC, id ASC, kind ASC`;
+    case "RECEIVED_ASC":
+      return Prisma.sql`sort_received ASC, id ASC, kind ASC`;
+    default:
+      return Prisma.sql`sort_created DESC, id ASC, kind ASC`;
+  }
+}
 
 // PostgreSQL 12 has no pg_input_is_valid. Validate ISO syntax and the actual
 // calendar day before casting arbitrary historical JSON to a timestamp.
@@ -129,17 +244,10 @@ export class RegistrationsRepository {
       );
     if (filters.origin) clauses.push(Prisma.sql`r.origem = ${filters.origin}`);
     if (filters.presence) {
-      // The partial unique index permits only one unrevoked notice per registration.
-      const matchingResponse = Prisma.sql`EXISTS (
-      SELECT 1 FROM inscricoes.avisos_decisao a
-      WHERE a.inscricao_id = r.inscricao_id AND a.revogado_em IS NULL AND a.tipo = 'ACEITE'
-        AND r.situacao::text IN ('APROVADA', 'CONFIRMADA')
-        AND ${filters.presence === "VOU" ? Prisma.sql`a.presenca_confirmada_em IS NOT NULL` : filters.presence === "NAO_IREI" ? Prisma.sql`a.presenca_recusada_em IS NOT NULL` : Prisma.sql`(a.presenca_confirmada_em IS NOT NULL OR a.presenca_recusada_em IS NOT NULL)`}
-      )`;
       clauses.push(
         filters.presence === "SEM_RESPOSTA"
-          ? Prisma.sql`NOT ${matchingResponse}`
-          : matchingResponse,
+          ? Prisma.sql`(${registrationPresenceSql}) IS NULL`
+          : Prisma.sql`(${registrationPresenceSql}) = ${filters.presence}`,
       );
     }
     if (filters.spirituality) {
@@ -157,13 +265,10 @@ export class RegistrationsRepository {
         Prisma.sql`r.situacao::text NOT IN ('RECUSADA', 'CANCELADA')`,
       );
     if (filters.q) {
-      const value = filters.q
-        .normalize("NFC")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase();
       // strpos uses literal substring matching; % and _ are not SQL wildcards.
-      clauses.push(Prisma.sql`strpos(${normalizedName}, ${value}) > 0`);
+      clauses.push(
+        Prisma.sql`strpos(${normalizedName}, ${normalizeSearch(filters.q)}) > 0`,
+      );
     }
     if (filters.completeness === "PENDING")
       clauses.push(Prisma.sql`
@@ -180,6 +285,7 @@ export class RegistrationsRepository {
       JOIN eventos.campanhas c ON c.campanha_id = r.campanha_id
       JOIN eventos.eventos e ON e.evento_id = c.evento_id
       JOIN pessoas.pessoas p ON p.pessoa_id = r.pessoa_id
+      ${filters.presence ? registrationPresenceNoticeJoin : Prisma.empty}
       WHERE ${Prisma.join(
         clauses.map((clause) => Prisma.sql`(${clause})`),
         " AND ",
@@ -195,28 +301,89 @@ export class RegistrationsRepository {
             : filters.sort === "RECEIVED_ASC"
               ? Prisma.sql`${receivedDate} ASC, r.inscricao_id ASC`
               : Prisma.sql`r.criado_em DESC, r.inscricao_id ASC`;
-    return this.db.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
-        SELECT r.inscricao_id AS id ${from} ORDER BY ${order} OFFSET ${skip} LIMIT ${take}`);
-      const [count] = await tx.$queryRaw<{ total: bigint }[]>(
-        Prisma.sql`SELECT count(*) AS total ${from}`,
-      );
-      const items = rows.length
-        ? await tx.registration.findMany({
-            where: {
-              id: { in: rows.map((row) => row.id) },
-              campaign: { event: { organizationId } },
-              ...(authorization
-                ? { AND: registrationWhere(authorization) }
-                : {}),
-            },
-            include: registrationInclude,
-          })
-        : [];
-      const positions = new Map(rows.map((row, index) => [row.id, index]));
-      items.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
-      return [items, Number(count.total)] as const;
-    });
+    const includePending = canIncludePendingInvitations(filters);
+    return this.db.$transaction(
+      async (tx) => {
+        const [invitationStorage] = includePending
+          ? await tx.$queryRaw<
+              { ready: boolean }[]
+            >`SELECT to_regclass('inscricoes.convites_inscricao') IS NOT NULL AS ready`
+          : [];
+        const mixed = invitationStorage?.ready
+          ? Prisma.sql`
+          SELECT r.inscricao_id AS id, 'registration'::text AS kind,
+            ${normalizedName} AS sort_name, ${receivedDate} AS sort_received,
+            r.criado_em AS sort_created,
+            CASE WHEN r.situacao::text IN ('APROVADA', 'CONFIRMADA') THEN 0 ELSE 1 END AS accepted_rank,
+            NULL::text AS "invitationName", NULL::uuid AS "campaignId",
+            NULL::uuid AS "teamId", NULL::text AS "teamName",
+            NULL::text AS "invitationStatus", NULL::timestamptz AS "invitationCreatedAt"
+          ${from}
+          UNION ALL
+          ${pendingInvitationSql(organizationId, filters, volunteersOnly, authorization)}
+        `
+          : null;
+        const rows = mixed
+          ? await tx.$queryRaw<MixedReviewRow[]>(Prisma.sql`
+          SELECT id, kind, "invitationName", "campaignId", "teamId", "teamName",
+            "invitationStatus", "invitationCreatedAt"
+          FROM (${mixed}) review_entries
+          ORDER BY ${mixedPageOrder(filters.sort)} OFFSET ${skip} LIMIT ${take}`)
+          : (
+              await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
+          SELECT r.inscricao_id AS id ${from} ORDER BY ${order} OFFSET ${skip} LIMIT ${take}`)
+            ).map(({ id }) => ({ id, kind: "registration" as const }));
+        const [count] = await tx.$queryRaw<{ total: bigint }[]>(
+          mixed
+            ? Prisma.sql`SELECT count(*) AS total FROM (${mixed}) review_entries`
+            : Prisma.sql`SELECT count(*) AS total ${from}`,
+        );
+        const registrationIds = rows
+          .filter((row) => row.kind === "registration")
+          .map(({ id }) => id);
+        const items = registrationIds.length
+          ? await tx.registration.findMany({
+              where: {
+                id: { in: registrationIds },
+                campaign: { event: { organizationId } },
+                ...(authorization
+                  ? { AND: registrationWhere(authorization) }
+                  : {}),
+              },
+              include: registrationInclude,
+            })
+          : [];
+        const positions = new Map(
+          registrationIds.map((id, index) => [id, index]),
+        );
+        items.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
+        const supplemental = filters.includePendingInvitations
+          ? {
+              order: rows.map(({ id, kind }) => ({ id, kind })),
+              pendingInvitations: rows
+                .filter(
+                  (row): row is PendingInvitationRow =>
+                    row.kind === "invitation",
+                )
+                .map((row) => ({
+                  id: row.id,
+                  name: row.invitationName,
+                  campaignId: row.campaignId,
+                  team:
+                    row.teamId && row.teamName
+                      ? { id: row.teamId, name: row.teamName }
+                      : null,
+                  status: row.invitationStatus,
+                  createdAt: row.invitationCreatedAt,
+                })),
+            }
+          : undefined;
+        return [items, Number(count.total), supplemental] as const;
+      },
+      includePending
+        ? { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead }
+        : undefined,
+    );
   }
   find(
     organizationId: string,

@@ -437,6 +437,8 @@ try {
       "23_gestao_acessos_hierarquicos.sql",
       "24_reunioes_presencas.sql",
       "25_inscricoes_avulsas.sql",
+      "26_reunioes_multiplos_departamentos.sql",
+      "27_avulsas_na_chamada.sql",
     ])
       run(binary("psql"), [
         "-h",
@@ -497,6 +499,8 @@ try {
       "22_gestao_campistas_por_campanha.sql",
       "24_reunioes_presencas.sql",
       "25_inscricoes_avulsas.sql",
+      "26_reunioes_multiplos_departamentos.sql",
+      "27_avulsas_na_chamada.sql",
     ])
       run(binary("psql"), [
         "-h",

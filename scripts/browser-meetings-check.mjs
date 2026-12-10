@@ -10,7 +10,9 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const orgId = id(1),
   eventId = id(2),
   departmentId = id(3),
-  camperTeamId = id(4);
+  camperTeamId = id(4),
+  kitchenId = id(7),
+  recreationId = id(8);
 const authHost = "auth.meetings.invalid";
 const user = {
   id: id(5),
@@ -73,6 +75,20 @@ const groups = [
     label: "SECRETARIA",
   },
   {
+    key: `DEPARTMENT:${kitchenId}`,
+    groupKind: "DEPARTMENT",
+    departmentId: kitchenId,
+    camperTeamId: null,
+    label: "COZINHA",
+  },
+  {
+    key: `DEPARTMENT:${recreationId}`,
+    groupKind: "DEPARTMENT",
+    departmentId: recreationId,
+    camperTeamId: null,
+    label: "RECREAÇÃO",
+  },
+  {
     key: `CAMPER_TEAM:${camperTeamId}`,
     groupKind: "CAMPER_TEAM",
     departmentId: null,
@@ -80,19 +96,30 @@ const groups = [
     label: "Equipe Verde",
   },
 ];
-const candidates = ["Júlia de Teste", "Fábio Importado", "Marta de Teste"].map(
-  (name, i) => ({
-    identityKey: `person:${id(20 + i)}`,
-    name,
-    protocol: `INS-FICTICIO-${i + 1}`,
-    groupLabel: "SECRETARIA",
-  }),
-);
+const candidates = [
+  ["Júlia de Teste", "SECRETARIA", departmentId],
+  ["Fábio Importado", "SECRETARIA", departmentId],
+  ["Marta de Teste", "COZINHA", kitchenId],
+  ["Paulo de Teste", "RECREAÇÃO", recreationId],
+].map(([name, groupLabel, departmentId], i) => ({
+  identityKey: `person:${id(20 + i)}`,
+  name,
+  protocol: `INS-FICTICIO-${i + 1}`,
+  groupLabel,
+  departmentId,
+}));
+const selectedGroups = (departmentIds) =>
+  groups.filter((group) => departmentIds.includes(group.departmentId));
+const rosterFor = (departmentIds) => {
+  const labels = new Set(selectedGroups(departmentIds).map((g) => g.label));
+  return candidates.filter((person) => labels.has(person.groupLabel));
+};
 const addition = {
   identityKey: `person:${id(25)}`,
   name: "Novo participante fictício",
   protocol: "INS-FICTICIO-4",
   groupLabel: "SECRETARIA",
+  departmentId,
 };
 const permissions = [
   "event.read",
@@ -130,11 +157,14 @@ try {
         meetings: [],
         sequence: 100,
         conflict: false,
+        metadataAllowed: true,
+        limitedDepartment: null,
         displaced: false,
         changes: [],
       };
     const event = {
       id: eventId,
+      slug: "3-fac-2027",
       organizationId: orgId,
       name: "Evento fictício de reuniões",
       startsAt: "2027-02-05",
@@ -164,9 +194,36 @@ try {
       };
       detail.capabilities = {
         edit: detail.meeting.status === "OPEN",
-        reopen: detail.meeting.status === "COMPLETED",
+        editMetadata:
+          !state.limitedDepartment &&
+          state.metadataAllowed &&
+          detail.meeting.status === "OPEN",
+        manageMeeting:
+          !state.limitedDepartment && detail.meeting.status === "OPEN",
+        reopen:
+          !state.limitedDepartment && detail.meeting.status === "COMPLETED",
       };
       return detail;
+    };
+    const visibleDetail = (detail) => {
+      if (!state.limitedDepartment) return counts(detail);
+      const departments = detail.meeting.departments.filter(
+        ({ id }) => id === state.limitedDepartment,
+      );
+      return counts({
+        ...detail,
+        meeting: {
+          ...detail.meeting,
+          departments,
+          departmentId: state.limitedDepartment,
+          departmentIds: departments.map(({ id }) => id),
+          groupLabel: departments.map(({ name }) => name).join(", "),
+        },
+        attendees: detail.attendees.filter(
+          ({ departmentId }) => departmentId === state.limitedDepartment,
+        ),
+        history: [],
+      });
     };
     const attendee = (candidate) => ({
       ...candidate,
@@ -247,8 +304,11 @@ try {
         return json(route, [event]);
       if (url.pathname === `${base}/meeting-options`)
         return json(route, { groups });
-      if (url.pathname === `${base}/meeting-options/candidates`)
-        return json(route, { items: candidates, total: candidates.length });
+      if (url.pathname === `${base}/meeting-options/candidates`) {
+        const departmentIds = url.searchParams.get("departmentIds")?.split(",");
+        const items = departmentIds ? rosterFor(departmentIds) : candidates;
+        return json(route, { items, total: items.length });
+      }
       if (url.pathname === `${base}/meetings` && method === "GET") {
         const fold = (s) =>
           s
@@ -265,7 +325,7 @@ try {
               (!url.searchParams.get("status") ||
                 d.meeting.status === url.searchParams.get("status")),
           )
-          .map((d) => counts(d).meeting);
+          .map((d) => visibleDetail(d).meeting);
         return json(route, {
           items: rows,
           total: rows.length,
@@ -280,12 +340,12 @@ try {
           "2026-12-15T20:45:00.000Z",
           "A entrada 17:45 de Brasília independe do fuso do navegador.",
         );
-        const group = groups.find(
-          (g) =>
-            g.groupKind === body.groupKind &&
-            (!body.departmentId || g.departmentId === body.departmentId),
+        assert.equal(body.groupKind, "DEPARTMENT");
+        assert.deepEqual(
+          [...body.departmentIds].sort(),
+          [departmentId, kitchenId].sort(),
         );
-        assert(group);
+        const departments = selectedGroups(body.departmentIds);
         const detail = {
           meeting: {
             id: id(++state.sequence),
@@ -293,10 +353,17 @@ try {
             title: body.title,
             startsAt: body.startsAt,
             timeZone: body.timeZone,
-            groupKind: group.groupKind,
-            departmentId: group.departmentId,
-            camperTeamId: group.camperTeamId,
-            groupLabel: group.label,
+            groupKind: body.groupKind,
+            departmentId: body.departmentIds[0],
+            departmentIds: body.departmentIds,
+            departments: departments.map(({ departmentId, label }) => ({
+              id: departmentId,
+              name: label,
+            })),
+            camperTeamId: null,
+            groupLabel: departments
+              .map((department) => department.label)
+              .join(" · "),
             status: "OPEN",
             revision: 0,
             notes: body.notes ?? "",
@@ -304,7 +371,7 @@ try {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           },
-          attendees: candidates
+          attendees: rosterFor(body.departmentIds)
             .filter(
               (c) =>
                 !body.participantKeys ||
@@ -312,7 +379,7 @@ try {
             )
             .map(attendee),
           history: [],
-          capabilities: { edit: true, reopen: false },
+          capabilities: { edit: true, editMetadata: true, reopen: false },
         };
         counts(detail);
         history(detail, "MEETING_CREATED");
@@ -326,7 +393,7 @@ try {
           .split("/");
         const detail = state.meetings.find((d) => d.meeting.id === meetingId);
         assert(detail, `Reunião fictícia reconhecida: ${meetingId}`);
-        if (method === "GET") return json(route, counts(detail));
+        if (method === "GET") return json(route, visibleDetail(detail));
         const body = request.postDataJSON();
         if (operation === "roster-preview")
           return json(route, {
@@ -337,6 +404,10 @@ try {
         if (operation === "attendees") {
           const person = detail.attendees.find((p) => p.id === attendeeId);
           assert(person);
+          assert(
+            !state.limitedDepartment ||
+              person.departmentId === state.limitedDepartment,
+          );
           assert.equal(detail.meeting.status, "OPEN");
           if (state.conflict) {
             state.conflict = false;
@@ -368,7 +439,7 @@ try {
             notes: person.notes,
           });
           state.changes.push("attendee");
-          return json(route, counts(detail));
+          return json(route, visibleDetail(detail));
         }
         assert.equal(body.revision, detail.meeting.revision);
         if (operation === "lifecycle") {
@@ -402,6 +473,7 @@ try {
           state.changes.push("roster");
         } else {
           assert.equal(method, "PATCH");
+          assert.equal(state.metadataAllowed, true);
           const before = {
             title: detail.meeting.title,
             notes: detail.meeting.notes,
@@ -446,8 +518,12 @@ try {
       });
     };
     await page.goto(
-      `${target}/organizacao/${orgId}/reunioes?evento=${eventId}`,
+      `${target}/organizacao/${orgId}/reunioes?evento=${eventId}#reunioes`,
     );
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("evento"))
+      .toBe(event.slug);
+    assert.equal(new URL(page.url()).hash, "#reunioes");
     await expect(
       page.getByRole("heading", { name: "Reuniões", exact: true }),
     ).toBeVisible();
@@ -459,16 +535,24 @@ try {
       .getByRole("button", { name: "Criar reunião", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
-    await dialog
-      .getByLabel("Título da reunião")
-      .fill("Preparação da Secretaria");
+    await dialog.getByLabel("Título da reunião").fill("Preparação conjunta");
     await dialog.getByLabel(/^Data/).fill("2026-12-15");
     await dialog.getByLabel(/^Horário/).fill("17:45");
-    await dialog
-      .getByLabel(/^Grupo/)
-      .selectOption(`DEPARTMENT:${departmentId}`);
+    await dialog.getByLabel(/^Grupo/).selectOption("DEPARTMENTS");
+    await dialog.getByText("Selecionar departamentos", { exact: true }).click();
+    await dialog.getByRole("checkbox", { name: "Selecionar todos" }).check();
+    for (const name of ["SECRETARIA", "COZINHA", "RECREAÇÃO"])
+      await expect(
+        dialog.getByRole("checkbox", { name, exact: true }),
+      ).toBeChecked();
     await expect(
-      dialog.getByText("3 participantes aceitos ou confirmados."),
+      dialog.getByText("4 participantes disponíveis para a chamada."),
+    ).toBeVisible();
+    await dialog
+      .getByRole("checkbox", { name: "RECREAÇÃO", exact: true })
+      .uncheck();
+    await expect(
+      dialog.getByText("3 participantes disponíveis para a chamada."),
     ).toBeVisible();
     await capture("criar");
     await dialog
@@ -477,7 +561,30 @@ try {
     await expect(
       page.getByRole("heading", { name: "Lista de presença", exact: true }),
     ).toBeVisible();
+    assert.equal(new URL(page.url()).searchParams.get("evento"), event.slug);
+    const legacyDetailUrl = new URL(page.url());
+    legacyDetailUrl.searchParams.set("evento", eventId);
+    legacyDetailUrl.hash = "chamada";
+    await page.goto(legacyDetailUrl.href);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("evento"))
+      .toBe(event.slug);
+    assert.equal(new URL(page.url()).hash, "#chamada");
     await expect(page.getByLabel(/^Horário/)).toHaveValue("17:45");
+    const secretary = page.getByRole("region", {
+      name: "SECRETARIA",
+      exact: true,
+    });
+    const kitchen = page.getByRole("region", { name: "COZINHA", exact: true });
+    await expect(
+      kitchen.getByRole("article", { name: "Marta de Teste" }),
+    ).toBeVisible();
+    await expect(
+      secretary.getByRole("article", { name: "Marta de Teste" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("article", { name: "Paulo de Teste" }),
+    ).toHaveCount(0);
     const julia = page.getByRole("article", {
       name: candidates[0].name,
       exact: true,
@@ -518,16 +625,126 @@ try {
         exact: true,
       }),
     ).toBeVisible();
+    await expect(
+      page.getByLabel("Observação geral", { exact: true }),
+    ).not.toBeEditable();
+    await page
+      .getByRole("button", { name: "Editar reunião", exact: true })
+      .click();
     await page
       .getByLabel("Observação geral", { exact: true })
       .fill("Trazer o roteiro de preparação.");
+    await capture("editar");
     await page
       .getByRole("button", { name: "Salvar informações", exact: true })
       .click();
     await expect(
       page.getByText("Informações da reunião salvas.", { exact: true }),
     ).toBeVisible();
+    state.metadataAllowed = false;
+    await page
+      .getByRole("button", { name: "Atualizar reunião", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Editar reunião", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByLabel("Observação geral", { exact: true }),
+    ).not.toBeEditable();
+    await expect(
+      fabio.getByRole("button", { name: "Presente", exact: true }),
+    ).toBeEnabled();
     await capture("chamada");
+    const refresh = () =>
+      page
+        .getByRole("button", { name: "Atualizar reunião", exact: true })
+        .click();
+    state.limitedDepartment = departmentId;
+    await refresh();
+    await expect(secretary).toBeVisible();
+    await expect(kitchen).toHaveCount(0);
+    await page.evaluate(() => {
+      window.print = () => {};
+    });
+    await page
+      .getByRole("button", { name: "Imprimir lista de presença" })
+      .click();
+    const printSheet = page.locator(".meeting-attendance-print-sheet");
+    await expect(printSheet).toBeHidden();
+    await page.emulateMedia({ media: "print" });
+    await expect(printSheet).toBeVisible();
+    await expect(page.locator("#root")).toBeHidden();
+    await expect(printSheet).toContainText("Fábio Importado");
+    await expect(printSheet).toContainText("Assinatura");
+    await expect(printSheet).not.toContainText(/Marta de Teste|COZINHA/);
+    await page.emulateMedia({ media: "screen" });
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await expect(printSheet).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Concluir reunião", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", {
+        name: "Atualizar participantes",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await fabio.getByRole("button", { name: "Presente", exact: true }).click();
+    await expect(
+      fabio.getByRole("button", { name: "Presente", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(kitchen).toHaveCount(0);
+    await capture("chamada-coordenador");
+    state.limitedDepartment = kitchenId;
+    await refresh();
+    await expect(kitchen).toBeVisible();
+    await expect(secretary).toHaveCount(0);
+    await page
+      .getByRole("button", { name: "Imprimir lista de presença" })
+      .click();
+    await page.emulateMedia({ media: "print" });
+    await expect(printSheet).toContainText("Marta de Teste");
+    await expect(printSheet).not.toContainText(/Fábio Importado|SECRETARIA/);
+    await page.emulateMedia({ media: "screen" });
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await expect(printSheet).toHaveCount(0);
+    state.limitedDepartment = null;
+    await refresh();
+    await expect(secretary).toBeVisible();
+    await expect(kitchen).toBeVisible();
+    const pendingInvite = attendee({
+      identityKey: `invitation:${id(34)}`,
+      name: "Ana Avulsa",
+      protocol: null,
+      groupLabel: "SECRETARIA",
+      departmentId,
+      invitationPending: true,
+    });
+    state.meetings[0].attendees.push(pendingInvite);
+    await refresh();
+    const pendingAttendee = secretary.getByRole("article", {
+      name: "Ana Avulsa",
+      exact: true,
+    });
+    await expect(
+      pendingAttendee.getByText(/Avulsa · Aguardando preenchimento/),
+    ).toBeVisible();
+    await pendingAttendee
+      .getByRole("button", { name: "Presente", exact: true })
+      .click();
+    await expect(
+      pendingAttendee.getByRole("button", { name: "Presente", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    pendingInvite.invitationPending = false;
+    pendingInvite.protocol = "INS-AVULSA-CONCLUIDA";
+    await refresh();
+    await expect(
+      pendingAttendee.getByText(/INS-AVULSA-CONCLUIDA/),
+    ).toBeVisible();
+    await expect(
+      pendingAttendee.getByRole("button", { name: "Presente", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(pendingAttendee).toHaveCount(1);
     state.displaced = true;
     await page
       .getByRole("button", { name: "Atualizar participantes", exact: true })
@@ -592,7 +809,7 @@ try {
         exact: true,
       }),
     ).toBeVisible();
-    assert.equal(state.meetings[0].attendees.length, 4);
+    assert.equal(state.meetings[0].attendees.length, 5);
     assert(
       state.changes.includes("complete") &&
         state.changes.includes("reopen") &&
@@ -600,7 +817,7 @@ try {
     );
     assert.deepEqual(failures, []);
     console.log(
-      `Reuniões ${width}px: criação, chamada, notas, proteção, atualização, conclusão, reabertura e conflito aprovados.`,
+      `Reuniões ${width}px: criação, edição, chamada por departamento, atualização, conclusão, reabertura e conflito aprovados.`,
     );
     await context.close();
   }

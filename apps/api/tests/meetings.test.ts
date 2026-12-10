@@ -4,10 +4,13 @@ import type { OrganizationAuthorization } from "../src/core/access-policy.js";
 import { authorizationSummary, canAction } from "../src/core/access-policy.js";
 import {
   managesMeetingGroup,
+  meetingManagementLevel,
   meetingScope,
+  visibleMeetingDepartmentIds,
 } from "../src/modules/meetings/meetings.policy.js";
 import {
   attendeeUpdateInput,
+  candidateGroupQuery,
   groupInput,
   meetingCreateInput,
   meetingQuery,
@@ -109,7 +112,83 @@ describe("Reuniões: escopo e contratos", () => {
     expect(summary.permissions).not.toContain("meeting.manage");
     expect(summary.eventPermissions[eventId]).toContain("meeting.manage");
   });
-  it("aceita um grupo por reunião e rejeita tentativas de mover o grupo na edição", () => {
+  it("considera a hierarquia apenas no escopo da reunião consultada", () => {
+    const auth = context({ departmentScopes: [{ id: departmentId, eventId }] });
+    const meeting = {
+      organizationId: auth.organizationId,
+      eventId,
+      groupKind: "DEPARTMENT",
+      departmentId,
+      camperTeamId: null,
+    };
+    const coordinator = { ...auth, generalEventIds: [eventId] };
+    const organizer = { ...auth, organizer: true };
+    const admin = { ...auth, platformAdmin: true };
+
+    expect(meetingManagementLevel(coordinator, meeting)).toBeGreaterThan(
+      meetingManagementLevel(auth, meeting),
+    );
+    expect(meetingManagementLevel(organizer, meeting)).toBeGreaterThan(
+      meetingManagementLevel(coordinator, meeting),
+    );
+    expect(meetingManagementLevel(admin, meeting)).toBeGreaterThan(
+      meetingManagementLevel(organizer, meeting),
+    );
+    expect(
+      meetingManagementLevel(admin, {
+        ...meeting,
+        organizationId: randomUUID(),
+      }),
+    ).toBe(0);
+    expect(
+      meetingManagementLevel(coordinator, {
+        ...meeting,
+        eventId: randomUUID(),
+      }),
+    ).toBe(0);
+    expect(
+      meetingManagementLevel(auth, { ...meeting, departmentId: randomUUID() }),
+    ).toBe(0);
+  });
+  it("distingue a chamada autorizada da gestão integral da reunião conjunta", () => {
+    const other = randomUUID();
+    const auth = context({ departmentScopes: [{ id: departmentId, eventId }] });
+    const group = {
+      groupKind: "DEPARTMENT",
+      departmentId,
+      additionalDepartments: [{ departmentId: other }],
+    };
+    expect(visibleMeetingDepartmentIds(auth, eventId, group)).toEqual([
+      departmentId,
+    ]);
+    expect(visibleMeetingDepartmentIds(auth, randomUUID(), group)).toEqual([]);
+    expect(
+      visibleMeetingDepartmentIds(
+        { ...auth, generalEventIds: [eventId] },
+        eventId,
+        group,
+      ),
+    ).toBeNull();
+    expect(managesMeetingGroup(auth, eventId, group)).toBe(false);
+    expect(
+      managesMeetingGroup(
+        {
+          ...auth,
+          departmentScopes: [...auth.departmentScopes, { id: other, eventId }],
+        },
+        eventId,
+        group,
+      ),
+    ).toBe(true);
+    expect(
+      managesMeetingGroup(
+        { ...auth, generalEventIds: [eventId] },
+        eventId,
+        group,
+      ),
+    ).toBe(true);
+  });
+  it("aceita departamentos selecionados, mantendo equipe e coordenação como grupos exclusivos", () => {
     expect(
       groupInput.safeParse({
         groupKind: "DEPARTMENT",
@@ -119,6 +198,25 @@ describe("Reuniões: escopo e contratos", () => {
     ).toBe(false);
     expect(
       groupInput.safeParse({ groupKind: "COORDINATORS", departmentId }).success,
+    ).toBe(false);
+    const other = randomUUID();
+    const query = candidateGroupQuery.parse({
+      groupKind: "DEPARTMENT",
+      departmentIds: `${departmentId},${other},${departmentId.toUpperCase()}`,
+    });
+    expect(query.departmentIds).toEqual([departmentId, other]);
+    for (const departmentIds of [[], ["invalido"]]) {
+      expect(
+        groupInput.safeParse({ groupKind: "DEPARTMENT", departmentIds })
+          .success,
+      ).toBe(false);
+    }
+    expect(
+      groupInput.safeParse({
+        groupKind: "DEPARTMENT",
+        departmentId,
+        departmentIds: [other],
+      }).success,
     ).toBe(false);
     expect(
       meetingUpdateInput.safeParse({

@@ -414,6 +414,11 @@ try {
       await participant.page
         .getByRole("checkbox", { name: /Li e aceito/ })
         .check();
+      await expect(
+        participant.page.getByText(
+          /Sua intenção de presença ficará como “Vou participar”/,
+        ),
+      ).toBeVisible();
       await participant.page
         .getByRole("button", { name: "Concluir inscrição", exact: true })
         .click();

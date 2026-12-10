@@ -40,7 +40,9 @@ export class DecisionNoticesService {
     private webUrl: string,
   ) {}
   async ready() {
-    if (!this.secret) return false;
+    return Boolean(this.secret) && (await this.storageReady());
+  }
+  private async storageReady() {
     const [result] = await this.db.$queryRaw<
       { ready: boolean }[]
     >`SELECT to_regclass('inscricoes.avisos_decisao') IS NOT NULL AS ready`;
@@ -101,15 +103,24 @@ export class DecisionNoticesService {
       data: { revokedAt: new Date() },
     });
   }
-  async requirePresence(tx: Prisma.TransactionClient, registrationId: string) {
+  async requirePresence(
+    tx: Prisma.TransactionClient,
+    registration: { id: string; origin: string },
+  ) {
     const latest = await tx.decisionNotice.findFirst({
-      where: { registrationId, kind: "ACEITE", revokedAt: null },
+      where: {
+        registrationId: registration.id,
+        kind: "ACEITE",
+        revokedAt: null,
+      },
       orderBy: { createdAt: "desc" },
+      select: { confirmedAt: true, declinedAt: true },
     });
     // Inscrições antigas sem aviso preservam o fluxo de confirmação manual.
     if (latest)
       assert(
-        latest.confirmedAt,
+        !latest.declinedAt &&
+          (latest.confirmedAt || registration.origin === "ADMIN_INVITE"),
         409,
         "Aguarde o candidato confirmar presença pelo link enviado.",
         "CANDIDATE_CONFIRMATION_REQUIRED",
@@ -289,6 +300,7 @@ export class DecisionNoticesService {
         whatsappSentAt: notice.whatsappSentAt,
         confirmedAt: notice.confirmedAt,
         declinedAt: notice.declinedAt,
+        revokedAt: notice.revokedAt,
         expiresAt: notice.expiresAt,
         active,
         expired,
@@ -312,17 +324,19 @@ export class DecisionNoticesService {
         whatsappSentAt: Date | null;
         confirmedAt: Date | null;
         declinedAt: Date | null;
+        revokedAt: Date | null;
         expiresAt: Date;
         active: boolean;
         expired: boolean;
         spirituality: ReturnType<DecisionNoticesService["spiritualitySummary"]>;
       };
     };
-    const ready = await this.ready();
+    const storageReady = await this.storageReady();
+    const ready = Boolean(this.secret) && storageReady;
     const result = new Map<string, Summary>(
       registrationIds.map((id) => [id, { ready, notice: null }]),
     );
-    if (!ready || !registrationIds.length) return result;
+    if (!storageReady || !registrationIds.length) return result;
     // Pick at most one authorization-free summary per registration in SQL.
     // Prisma's distinct can deduplicate in memory; selecting ids here prevents
     // loading an unbounded history of revoked notices for a single page.
@@ -334,6 +348,7 @@ export class DecisionNoticesService {
       JOIN eventos.eventos e ON e.evento_id = c.evento_id
       WHERE a.inscricao_id = ANY(${registrationIds}::uuid[])
         AND e.organizacao_id = ${organizationId}::uuid
+        AND (${ready} OR r.origem = 'ADMIN_INVITE')
       ORDER BY a.inscricao_id, (a.revogado_em IS NULL) DESC,
         a.criado_em DESC, a.aviso_id ASC`;
     if (!latest.length) return result;
@@ -385,7 +400,7 @@ export class DecisionNoticesService {
           ? ["APPROVED", "CONFIRMED"].includes(notice.registration.status)
           : notice.registration.status === "REJECTED");
       result.set(notice.registrationId, {
-        ready: true,
+        ready,
         notice: {
           id: notice.id,
           kind: notice.kind,
@@ -394,6 +409,7 @@ export class DecisionNoticesService {
           whatsappSentAt: notice.whatsappSentAt,
           confirmedAt: notice.confirmedAt,
           declinedAt: notice.declinedAt,
+          revokedAt: notice.revokedAt,
           expiresAt: notice.expiresAt,
           active,
           expired: !notice.confirmedAt && notice.expiresAt <= new Date(),

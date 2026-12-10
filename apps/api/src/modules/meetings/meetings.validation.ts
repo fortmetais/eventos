@@ -4,26 +4,49 @@ import { id, pageQuery } from "../../core/security.js";
 export const groupKind = z.enum(["DEPARTMENT", "CAMPER_TEAM", "COORDINATORS"]);
 export const meetingStatus = z.enum(["OPEN", "COMPLETED", "CANCELLED"]);
 export const presence = z.enum(["NOT_MARKED", "PRESENT", "ABSENT"]);
+const departmentIds = z
+  .array(id.transform((value) => value.toLowerCase()))
+  .min(1)
+  .transform((values) => [...new Set(values)]);
 const groupFields = {
   groupKind,
   departmentId: id.nullish(),
+  departmentIds: departmentIds.optional(),
   camperTeamId: id.nullish(),
 };
-function validGroup(value: z.infer<typeof groupSchema>) {
-  return value.groupKind === "DEPARTMENT"
-    ? Boolean(value.departmentId && !value.camperTeamId)
-    : value.groupKind === "CAMPER_TEAM"
-      ? Boolean(value.camperTeamId && !value.departmentId)
-      : !value.departmentId && !value.camperTeamId;
+function validGroup(value: MeetingGroup) {
+  if (value.groupKind === "DEPARTMENT") {
+    return (
+      !value.camperTeamId &&
+      Boolean(value.departmentId) !== Boolean(value.departmentIds)
+    );
+  }
+  return (
+    !value.departmentId &&
+    !value.departmentIds &&
+    Boolean(value.camperTeamId) === (value.groupKind === "CAMPER_TEAM")
+  );
 }
 export const groupSchema = z.object(groupFields).strict();
-export const groupInput = groupSchema.refine(validGroup, {
-  message: "Selecione um único grupo para a reunião.",
-});
+const invalidGroup = {
+  message: "Selecione os departamentos ou um grupo para a reunião.",
+};
+export const groupInput = groupSchema.refine(validGroup, invalidGroup);
+export const candidateGroupQuery = groupSchema
+  .extend({
+    departmentIds: z
+      .string()
+      .transform((value) => value.split(","))
+      .pipe(departmentIds)
+      .optional(),
+  })
+  .refine(validGroup, invalidGroup);
 const startsAt = z.iso.datetime({ offset: true });
 const notes = z.string().max(5000);
 const revision = z.number().int().min(0);
-const identityKey = z.string().regex(/^(person|account):[a-f0-9-]{36}$/i);
+const identityKey = z
+  .string()
+  .regex(/^(person|account|invitation):[a-f0-9-]{36}$/i);
 export const meetingCreateInput = z
   .object({
     ...groupFields,
@@ -34,7 +57,7 @@ export const meetingCreateInput = z
     participantKeys: z.array(identityKey).max(10000).optional(),
   })
   .strict()
-  .refine(validGroup, { message: "Selecione um único grupo para a reunião." })
+  .refine(validGroup, invalidGroup)
   .refine(
     (value) =>
       value.groupKind === "COORDINATORS" || value.participantKeys === undefined,

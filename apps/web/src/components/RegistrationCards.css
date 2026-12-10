@@ -135,6 +135,13 @@
   padding-bottom: 5px !important;
   border-bottom: 1px solid var(--border);
 }
+.review-card-list .review-pending-invitation-row > td:first-child {
+  min-height: 0;
+  padding-right: 0 !important;
+}
+.review-card-list .review-pending-invitation-empty {
+  display: none;
+}
 .review-card-list
   tr:has(.review-cell-account-invitation button)
   > .review-person {

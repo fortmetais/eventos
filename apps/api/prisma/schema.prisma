@@ -495,6 +495,7 @@ model RegistrationInvitation {
   draft          Draft @relation(fields: [draftId], references: [id], onDelete: Restrict)
   creator        Account @relation(fields: [createdById], references: [id], onDelete: Restrict)
   registration   Registration? @relation(fields: [registrationId], references: [id], onDelete: Restrict)
+  meetingAttendances MeetingAttendee[]
 
   @@index([organizationId, campaignId, createdAt], map: "convites_inscricao_destino_data_idx")
   @@index([departmentId], map: "convites_inscricao_departamento_idx")
@@ -584,6 +585,8 @@ model Team {
   scopedGrants EventAccessGrant[]
   angelsForEvents EventAccessSettings[] @relation("AngelsDepartment")
   meetings EventMeeting[]
+  additionalMeetings MeetingDepartment[]
+  meetingAttendees MeetingAttendee[]
 
   @@unique([eventId, name])
   @@map("equipes")
@@ -801,6 +804,7 @@ model EventMeeting {
   creator Account @relation("MeetingCreator", fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_criador_fk")
   updater Account @relation("MeetingUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_atualizador_fk")
   attendees MeetingAttendee[]
+  additionalDepartments MeetingDepartment[]
 
   @@index([organizationId, eventId, startsAt], map: "reunioes_organizacao_evento_data_idx")
   @@index([eventId, status, startsAt], map: "reunioes_evento_situacao_data_idx")
@@ -812,12 +816,26 @@ model EventMeeting {
   @@schema("eventos")
 }
 
+model MeetingDepartment {
+  meetingId String @map("reuniao_id") @db.Uuid
+  departmentId String @map("departamento_id") @db.Uuid
+  meeting EventMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "departamentos_reuniao_reuniao_fk")
+  department Team @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "departamentos_reuniao_departamento_fk")
+
+  @@id([meetingId, departmentId], map: "departamentos_reuniao_pk")
+  @@index([departmentId], map: "departamentos_reuniao_departamento_idx")
+  @@map("departamentos_reuniao")
+  @@schema("eventos")
+}
+
 model MeetingAttendee {
   id String @id(map: "participantes_reuniao_pk") @default(uuid()) @map("participante_reuniao_id") @db.Uuid
   meetingId String @map("reuniao_id") @db.Uuid
+  departmentId String? @map("departamento_id") @db.Uuid
   identityKey String @map("identidade_chave")
   personId String? @map("pessoa_id") @db.Uuid
   registrationId String? @map("inscricao_id") @db.Uuid
+  registrationInvitationId String? @map("convite_inscricao_id") @db.Uuid
   accountId String? @map("conta_id") @db.Uuid
   nameSnapshot String @map("nome_original")
   protocolSnapshot String? @map("protocolo_original")
@@ -831,15 +849,19 @@ model MeetingAttendee {
   createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
   meeting EventMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_reuniao_fk")
+  department Team? @relation(fields: [departmentId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_departamento_fk")
   person Person? @relation(fields: [personId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_pessoa_fk")
   registration Registration? @relation(fields: [registrationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_inscricao_fk")
+  registrationInvitation RegistrationInvitation? @relation(fields: [registrationInvitationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_convite_inscricao_fk")
   account Account? @relation("MeetingAccount", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_conta_fk")
   marker Account? @relation("MeetingMarker", fields: [markedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "participantes_reuniao_autor_fk")
 
   @@unique([meetingId, identityKey], map: "participantes_reuniao_identidade_uk")
   @@index([meetingId, excludedAt, presence], map: "participantes_reuniao_chamada_idx")
+  @@index([meetingId, departmentId], map: "participantes_reuniao_chamada_departamento_idx")
   @@index([personId], map: "participantes_reuniao_pessoa_idx")
   @@index([registrationId], map: "participantes_reuniao_inscricao_idx")
+  @@index([registrationInvitationId], map: "participantes_reuniao_convite_inscricao_idx")
   @@index([accountId], map: "participantes_reuniao_conta_idx")
   @@index([markedBy], map: "participantes_reuniao_autor_idx")
   @@map("participantes_reuniao")

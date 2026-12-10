@@ -1,13 +1,28 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
-import { CheckCheck, RefreshCw, RotateCcw, Users, X } from "lucide-react";
+import {
+  CheckCheck,
+  Pencil,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Users,
+  X,
+} from "lucide-react";
 import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { api, ApiError, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
-import { eventReference, findEventByReference } from "../lib/event-presentation";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
 import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
-import { canOrganizationAction, hasOrganizationAction } from "../lib/organization-permissions";
+import {
+  canOrganizationAction,
+  hasOrganizationAction,
+} from "../lib/organization-permissions";
 import type { EventEdition } from "../lib/types";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import {
@@ -19,6 +34,7 @@ import {
   PageHeading,
 } from "../components/ui";
 import { Modal } from "../components/Modal";
+import { MeetingAttendancePrintSheet } from "../components/MeetingAttendancePrintSheet";
 import {
   meetingBase,
   meetingDateFields,
@@ -103,6 +119,53 @@ function metadata(data: MeetingData) {
   };
 }
 
+function canEditMetadata(data: MeetingData) {
+  return (
+    data.capabilities.editMetadata === true && data.meeting.status === "OPEN"
+  );
+}
+
+function attendanceByDepartment(
+  departments: NonNullable<MeetingData["meeting"]["departments"]>,
+  attendees: MeetingAttendee[],
+) {
+  const groups = departments.map((department) => ({
+    ...department,
+    attendees: [] as MeetingAttendee[],
+  }));
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const unassigned = {
+    id: "unassigned",
+    name: "Sem departamento identificado",
+    attendees: [] as MeetingAttendee[],
+  };
+  for (const person of attendees) {
+    const group = person.departmentId
+      ? byId.get(person.departmentId)
+      : undefined;
+    (group ?? unassigned).attendees.push(person);
+  }
+  if (unassigned.attendees.length) groups.push(unassigned);
+  return groups;
+}
+
+function AttendanceCounts({
+  counts,
+}: {
+  counts: MeetingData["meeting"]["counts"];
+}) {
+  return (
+    <p>
+      {counts.total} {counts.total === 1 ? "participante" : "participantes"} ·{" "}
+      <strong>
+        {counts.present} {counts.present === 1 ? "presente" : "presentes"}
+      </strong>{" "}
+      · {counts.absent} {counts.absent === 1 ? "ausente" : "ausentes"} ·{" "}
+      {counts.notMarked} sem marcação
+    </p>
+  );
+}
+
 function MeetingWorkspace({
   path,
   backPath,
@@ -114,6 +177,10 @@ function MeetingWorkspace({
   data: MeetingData;
   setData: (data: MeetingData) => void;
 }) {
+  const [editingMetadata, setEditingMetadata] = useState(false);
+  const titleField = useRef<HTMLInputElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
   const [draft, setDraft] = useState(() => metadata(data));
   const [metadataBase, setMetadataBase] = useState(() => ({
     values: metadata(data),
@@ -129,14 +196,20 @@ function MeetingWorkspace({
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
   const [presence, setPresence] = useState("");
+  const [printing, setPrinting] = useState(false);
   const [roster, setRoster] = useState<MeetingRosterPreview | null>(null);
   const [lifecycle, setLifecycle] = useState<
     "complete" | "reopen" | "cancel" | null
   >(null);
+  const mayEditMetadata = canEditMetadata(data);
+  const metadataEditing = mayEditMetadata && editingMetadata;
+  const displayedMetadata = metadataEditing ? draft : metadata(data);
   const saved = metadataBase.values;
-  const metadataDirty = (Object.keys(saved) as (keyof typeof saved)[]).some(
-    (key) => draft[key] !== saved[key],
-  );
+  const metadataDirty =
+    metadataEditing &&
+    (Object.keys(saved) as (keyof typeof saved)[]).some(
+      (key) => draft[key] !== saved[key],
+    );
   const notesDirty = Object.values(noteDrafts).some(
     (note) => note.value !== note.baseValue,
   );
@@ -145,55 +218,112 @@ function MeetingWorkspace({
   });
   const meeting = data.meeting;
   const editable = data.capabilities.edit && meeting.status === "OPEN";
+  const mayManageMeeting =
+    meeting.status === "OPEN" &&
+    (data.capabilities.manageMeeting ?? data.capabilities.edit);
+  const mayReopenMeeting =
+    meeting.status === "COMPLETED" && data.capabilities.reopen;
+  useEffect(() => {
+    if (metadataEditing) titleField.current?.focus();
+    else if (restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      editButton.current?.focus();
+    }
+  }, [metadataEditing]);
+  useEffect(() => {
+    const finishPrinting = () => setPrinting(false);
+    window.addEventListener("afterprint", finishPrinting);
+    return () => window.removeEventListener("afterprint", finishPrinting);
+  }, []);
+
   const active = data.attendees.filter((person) => !person.excludedAt);
   const normalized = (value: string) =>
     value
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLocaleLowerCase("pt-BR");
-  const visible = active.filter(
-    (person) =>
-      normalized(person.name).includes(normalized(search)) &&
-      (!presence || person.presence === presence),
-  );
+  const normalizedSearch = normalized(search.trim());
+  const matchesAttendance = (person: MeetingAttendee) =>
+    normalized(person.name).includes(normalizedSearch) &&
+    (!presence || person.presence === presence);
+  const visible = active.filter(matchesAttendance);
+  const departments =
+    meeting.groupKind === "DEPARTMENT" && meeting.departments
+      ? attendanceByDepartment(meeting.departments, active)
+      : null;
+  const hasAttendanceFilter = Boolean(normalizedSearch || presence);
+  function printAttendance() {
+    // Commit the sheet before the browser opens its print preview.
+    flushSync(() => setPrinting(true));
+    window.print();
+  }
+
   function acceptData(updated: MeetingData) {
     const incoming = metadata(updated);
-    if (!metadataDirty) {
-      setDraft(incoming);
-    }
-    // Attendance changes may advance the meeting/row revision without changing
-    // the edited fields. Rebase only when those fields still match the snapshot.
-    if (
-      !metadataDirty ||
-      (Object.keys(saved) as (keyof typeof saved)[]).every(
-        (key) => incoming[key] === saved[key],
+    if (!canEditMetadata(updated)) {
+      resetMetadata(updated);
+      setEditingMetadata(false);
+      setReview((current) => (current === "metadata" ? null : current));
+    } else {
+      if (!metadataDirty) setDraft(incoming);
+      // Attendance can advance the revision while leaving these fields unchanged.
+      if (
+        !metadataDirty ||
+        (Object.keys(saved) as (keyof typeof saved)[]).every(
+          (key) => incoming[key] === saved[key],
+        )
       )
-    )
-      setMetadataBase({ values: incoming, revision: updated.meeting.revision });
+        setMetadataBase({
+          values: incoming,
+          revision: updated.meeting.revision,
+        });
+    }
     setNoteDrafts((previous) =>
       Object.fromEntries(
-        Object.entries(previous).map(([id, note]) => {
+        Object.entries(previous).flatMap(([id, note]) => {
           const incomingPerson = updated.attendees.find(
             (person) => person.id === id,
           );
+          if (!incomingPerson) return [];
           return [
-            id,
-            incomingPerson?.notes === note.baseValue
-              ? { ...note, revision: incomingPerson.revision }
-              : note,
+            [
+              id,
+              incomingPerson.notes === note.baseValue
+                ? { ...note, revision: incomingPerson.revision }
+                : note,
+            ],
           ];
         }),
       ),
     );
+    setReview((current) =>
+      current &&
+      current !== "metadata" &&
+      !updated.attendees.some((person) => person.id === current)
+        ? null
+        : current,
+    );
     setData(updated);
   }
-  function resetDrafts(updated: MeetingData) {
-    setDraft(metadata(updated));
+  function resetMetadata(updated: MeetingData) {
+    const values = metadata(updated);
+    setDraft(values);
     setMetadataBase({
-      values: metadata(updated),
+      values,
       revision: updated.meeting.revision,
     });
+  }
+
+  function resetDrafts(updated: MeetingData) {
+    resetMetadata(updated);
+    if (!canEditMetadata(updated)) setEditingMetadata(false);
     setNoteDrafts({});
+  }
+
+  function finishMetadataEditing(updated: MeetingData) {
+    resetMetadata(updated);
+    restoreEditFocus.current = true;
+    setEditingMetadata(false);
   }
   function reject(error: unknown) {
     if (error instanceof ApiError && [401, 403, 404].includes(error.status))
@@ -215,7 +345,10 @@ function MeetingWorkspace({
       acceptData(updated);
       return updated;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409) {
+      const conflict = error instanceof ApiError && error.status === 409;
+      const metadataDenied =
+        error instanceof ApiError && error.status === 403 && !suffix;
+      if (conflict || metadataDenied) {
         try {
           acceptData(await api<MeetingData>(path));
         } catch (refreshError) {
@@ -226,7 +359,9 @@ function MeetingWorkspace({
             setDenied(true);
         }
         setError(
-          `${error.message} Seus textos não salvos foram preservados. Confira os dados atualizados antes de salvar novamente.`,
+          conflict
+            ? `${error.message} Seus textos não salvos foram preservados. Confira os dados atualizados antes de salvar novamente.`
+            : error.message,
         );
       } else reject(error);
       return null;
@@ -235,6 +370,7 @@ function MeetingWorkspace({
     }
   }
   async function saveMetadata() {
+    if (!metadataEditing) return;
     const startsAt = meetingStartsAt(draft.date, draft.time);
     if (!startsAt || !draft.title.trim()) {
       setError("Informe o título, uma data e um horário válidos.");
@@ -247,11 +383,7 @@ function MeetingWorkspace({
       notes: draft.notes,
     });
     if (updated) {
-      setDraft(metadata(updated));
-      setMetadataBase({
-        values: metadata(updated),
-        revision: updated.meeting.revision,
-      });
+      finishMetadataEditing(updated);
       setSuccess("Informações da reunião salvas.");
     }
   }
@@ -303,7 +435,7 @@ function MeetingWorkspace({
     });
   }
   async function rosterPreview() {
-    if (busy) return;
+    if (busy || !mayManageMeeting) return;
     await run(async () => {
       resetDrafts(data);
       markSaved();
@@ -325,7 +457,11 @@ function MeetingWorkspace({
     });
   }
   async function changeStatus() {
-    if (!lifecycle) return;
+    if (
+      !lifecycle ||
+      !(lifecycle === "reopen" ? mayReopenMeeting : mayManageMeeting)
+    )
+      return;
     const action = lifecycle;
     await run(async () => {
       const updated = await update(
@@ -347,6 +483,37 @@ function MeetingWorkspace({
     });
   }
 
+  const renderAttendee = (person: MeetingAttendee) => {
+    const note = noteDrafts[person.id];
+    return (
+      <AttendeeRow
+        key={person.id}
+        person={person}
+        draft={note?.value ?? person.notes}
+        editable={editable}
+        busy={Boolean(busy)}
+        saving={busy === person.id}
+        conflict={Boolean(
+          note &&
+          note.value !== note.baseValue &&
+          note.revision !== person.revision,
+        )}
+        onReview={() => setReview(person.id)}
+        onNote={(value) =>
+          setNoteDrafts((previous) => {
+            const existing = previous[person.id];
+            const base =
+              existing && existing.value !== existing.baseValue
+                ? existing
+                : { baseValue: person.notes, revision: person.revision };
+            return { ...previous, [person.id]: { ...base, value } };
+          })
+        }
+        onSave={(body) => void savePerson(person, body)}
+      />
+    );
+  };
+
   if (denied)
     return (
       <>
@@ -362,15 +529,32 @@ function MeetingWorkspace({
       <PageHeading
         title={meeting.title}
         action={
-          <button
-            type="button"
-            className="button outline icon-button"
-            aria-label="Atualizar reunião"
-            disabled={Boolean(busy)}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw size={18} aria-hidden="true" />
-          </button>
+          <div className="meeting-detail-actions">
+            {mayEditMetadata && !metadataEditing && (
+              <button
+                ref={editButton}
+                type="button"
+                className="button outline"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  resetMetadata(data);
+                  setEditingMetadata(true);
+                }}
+              >
+                <Pencil size={18} aria-hidden="true" />
+                Editar reunião
+              </button>
+            )}
+            <button
+              type="button"
+              className="button outline icon-button"
+              aria-label="Atualizar reunião"
+              disabled={Boolean(busy)}
+              onClick={() => void refresh()}
+            >
+              <RefreshCw size={18} aria-hidden="true" />
+            </button>
+          </div>
         }
       >
         {meeting.groupLabel} · {meetingDateTime(meeting.startsAt)} (Brasília)
@@ -393,34 +577,42 @@ function MeetingWorkspace({
         aria-label="Informações da reunião"
       >
         <div className="meetings-detail-fields">
-          <Field label="Título da reunião" required>
+          <Field label="Título da reunião" required={metadataEditing}>
             <input
-              required
+              ref={titleField}
+              required={metadataEditing}
               maxLength={180}
-              value={draft.title}
-              disabled={!editable || Boolean(busy)}
+              value={displayedMetadata.title}
+              readOnly={!metadataEditing}
+              disabled={Boolean(busy)}
               onChange={(event) =>
                 setDraft({ ...draft, title: event.target.value })
               }
             />
           </Field>
-          <Field label="Data" required>
+          <Field label="Data" required={metadataEditing}>
             <input
               type="date"
-              required
-              value={draft.date}
-              disabled={!editable || Boolean(busy)}
+              required={metadataEditing}
+              value={displayedMetadata.date}
+              readOnly={!metadataEditing}
+              disabled={Boolean(busy)}
               onChange={(event) =>
                 setDraft({ ...draft, date: event.target.value })
               }
             />
           </Field>
-          <Field label="Horário" required hint="Horário de Brasília">
+          <Field
+            label="Horário"
+            required={metadataEditing}
+            hint="Horário de Brasília"
+          >
             <input
               type="time"
-              required
-              value={draft.time}
-              disabled={!editable || Boolean(busy)}
+              required={metadataEditing}
+              value={displayedMetadata.time}
+              readOnly={!metadataEditing}
+              disabled={Boolean(busy)}
               onChange={(event) =>
                 setDraft({ ...draft, time: event.target.value })
               }
@@ -431,14 +623,15 @@ function MeetingWorkspace({
           <textarea
             rows={3}
             maxLength={5000}
-            value={draft.notes}
-            disabled={!editable || Boolean(busy)}
+            value={displayedMetadata.notes}
+            readOnly={!metadataEditing}
+            disabled={Boolean(busy)}
             onChange={(event) =>
               setDraft({ ...draft, notes: event.target.value })
             }
           />
         </Field>
-        {editable && (
+        {metadataEditing && (
           <div className="button-row">
             <button
               type="button"
@@ -447,6 +640,14 @@ function MeetingWorkspace({
               onClick={() => void saveMetadata()}
             >
               {busy === "meeting" ? "Salvando…" : "Salvar informações"}
+            </button>
+            <button
+              type="button"
+              className="button outline"
+              disabled={Boolean(busy)}
+              onClick={() => finishMetadataEditing(data)}
+            >
+              Cancelar edição
             </button>
             {metadataDirty && <small>Alterações ainda não salvas.</small>}
             {metadataDirty && metadataBase.revision !== meeting.revision && (
@@ -469,25 +670,41 @@ function MeetingWorkspace({
         <div className="meeting-attendance-heading">
           <div>
             <h2 id="meeting-attendance-title">Lista de presença</h2>
-            <p>
-              {meeting.counts.total} participantes ·{" "}
-              <strong>{meeting.counts.present} presentes</strong> ·{" "}
-              {meeting.counts.absent} ausentes · {meeting.counts.notMarked} sem
-              marcação
-            </p>
+            <AttendanceCounts counts={meeting.counts} />
           </div>
-          {editable && (
+          <div className="meeting-attendance-actions">
             <button
               type="button"
               className="button outline"
-              disabled={Boolean(busy)}
-              onClick={() => void rosterPreview()}
+              disabled={!active.length || Boolean(busy)}
+              onClick={printAttendance}
             >
-              <Users size={17} aria-hidden="true" />
-              Atualizar participantes
+              <Printer size={17} aria-hidden="true" />
+              Imprimir lista de presença
             </button>
-          )}
+            {mayManageMeeting && (
+              <button
+                type="button"
+                className="button outline"
+                disabled={Boolean(busy)}
+                onClick={() => void rosterPreview()}
+              >
+                <Users size={17} aria-hidden="true" />
+                Atualizar participantes
+              </button>
+            )}
+          </div>
         </div>
+        {printing && (
+          <MeetingAttendancePrintSheet
+            meeting={meeting}
+            groups={
+              departments ?? [
+                { id: meeting.id, name: meeting.groupLabel, attendees: active },
+              ]
+            }
+          />
+        )}
         <div className="meetings-attendee-filters">
           <Field label="Pesquisar participante">
             <input
@@ -512,37 +729,41 @@ function MeetingWorkspace({
           </Field>
         </div>
         <div className="meeting-attendees">
-          {visible.map((person) => (
-            <AttendeeRow
-              key={person.id}
-              person={person}
-              draft={noteDrafts[person.id]?.value ?? person.notes}
-              editable={editable}
-              busy={Boolean(busy)}
-              saving={busy === person.id}
-              conflict={Boolean(
-                noteDrafts[person.id] &&
-                noteDrafts[person.id].value !==
-                  noteDrafts[person.id].baseValue &&
-                noteDrafts[person.id].revision !== person.revision,
-              )}
-              onReview={() => setReview(person.id)}
-              onNote={(value) =>
-                setNoteDrafts((previous) => {
-                  const existing = previous[person.id];
-                  const base =
-                    existing && existing.value !== existing.baseValue
-                      ? existing
-                      : { baseValue: person.notes, revision: person.revision };
-                  return { ...previous, [person.id]: { ...base, value } };
-                })
-              }
-              onSave={(body) => void savePerson(person, body)}
-            />
-          ))}
-          {!visible.length && (
+          {departments
+            ? departments.map((department) => {
+                const matching = department.attendees.filter(matchesAttendance);
+                if (!matching.length && hasAttendanceFilter) return null;
+                const total = department.attendees.length;
+                const present = department.attendees.filter(
+                  (person) => person.presence === "PRESENT",
+                ).length;
+                const absent = department.attendees.filter(
+                  (person) => person.presence === "ABSENT",
+                ).length;
+                const headingId = `meeting-department-${department.id}`;
+                return (
+                  <section key={department.id} aria-labelledby={headingId}>
+                    <header className="meeting-department-heading">
+                      <h3 id={headingId}>{department.name}</h3>
+                      <AttendanceCounts
+                        counts={{
+                          total,
+                          present,
+                          absent,
+                          notMarked: total - present - absent,
+                        }}
+                      />
+                    </header>
+                    {matching.map(renderAttendee)}
+                  </section>
+                );
+              })
+            : visible.map(renderAttendee)}
+          {!visible.length && (hasAttendanceFilter || !departments?.length) && (
             <Empty title="Nenhum participante encontrado">
-              Ajuste a pesquisa ou atualize a lista de participantes.
+              {hasAttendanceFilter
+                ? "Ajuste a pesquisa ou o filtro de presença."
+                : "A lista ainda está vazia."}
             </Empty>
           )}
         </div>
@@ -562,69 +783,75 @@ function MeetingWorkspace({
           </details>
         )}
       </section>
-      <section
-        className="panel meeting-lifecycle"
-        aria-label="Situação da reunião"
-      >
-        {editable && (
-          <>
-            <button
-              type="button"
-              className="button primary"
-              disabled={Boolean(busy)}
-              onClick={() => setLifecycle("complete")}
-            >
-              <CheckCheck size={18} aria-hidden="true" />
-              Concluir reunião
-            </button>
+      {(mayManageMeeting || meeting.status !== "OPEN") && (
+        <section
+          className="panel meeting-lifecycle"
+          aria-label="Situação da reunião"
+        >
+          {mayManageMeeting && (
+            <>
+              <button
+                type="button"
+                className="button primary"
+                disabled={Boolean(busy)}
+                onClick={() => setLifecycle("complete")}
+              >
+                <CheckCheck size={18} aria-hidden="true" />
+                Concluir reunião
+              </button>
+              <button
+                type="button"
+                className="button outline"
+                disabled={Boolean(busy)}
+                onClick={() => setLifecycle("cancel")}
+              >
+                <X size={18} aria-hidden="true" />
+                Cancelar reunião
+              </button>
+            </>
+          )}
+          {mayReopenMeeting && (
             <button
               type="button"
               className="button outline"
               disabled={Boolean(busy)}
-              onClick={() => setLifecycle("cancel")}
+              onClick={() => setLifecycle("reopen")}
             >
-              <X size={18} aria-hidden="true" />
-              Cancelar reunião
+              <RotateCcw size={18} aria-hidden="true" />
+              Reabrir reunião
             </button>
-          </>
-        )}
-        {meeting.status === "COMPLETED" && data.capabilities.reopen && (
-          <button
-            type="button"
-            className="button outline"
-            disabled={Boolean(busy)}
-            onClick={() => setLifecycle("reopen")}
-          >
-            <RotateCcw size={18} aria-hidden="true" />
-            Reabrir reunião
-          </button>
-        )}
-        {meeting.status !== "OPEN" && (
-          <p>
-            {meeting.status === "COMPLETED"
-              ? "Reunião concluída. Reabra para corrigir a chamada."
-              : "Reunião cancelada. Os registros foram preservados."}
-          </p>
-        )}
-      </section>
-      <section className="panel meeting-history">
-        <details>
-          <summary>Histórico de alterações ({data.history.length})</summary>
-          <ol>
-            {data.history.map((entry) => (
-              <li key={entry.id}>
-                <strong>{historyLabel(entry.action)}</strong>
-                <small>
-                  {entry.actorName} · {meetingDateTime(entry.createdAt)}
-                </small>
-                {historyChanges(entry.details).map((change, index) => (
-                  <p key={index}>{change}</p>
-                ))}
-              </li>
-            ))}
-          </ol>
-        </details>
-      </section>
+          )}
+          {meeting.status !== "OPEN" && (
+            <p>
+              {meeting.status === "COMPLETED"
+                ? mayReopenMeeting
+                  ? "Reunião concluída. Reabra para corrigir a chamada."
+                  : "Reunião concluída. A chamada está disponível para consulta."
+                : "Reunião cancelada. Os registros foram preservados."}
+            </p>
+          )}
+        </section>
+      )}
+      {data.history.length > 0 && (
+        <section className="panel meeting-history">
+          <details>
+            <summary>Histórico de alterações ({data.history.length})</summary>
+            <ol>
+              {data.history.map((entry) => (
+                <li key={entry.id}>
+                  <strong>{historyLabel(entry.action)}</strong>
+                  <small>
+                    {entry.actorName} · {meetingDateTime(entry.createdAt)}
+                  </small>
+                  {historyChanges(entry.details).map((change, index) => (
+                    <p key={index}>{change}</p>
+                  ))}
+                </li>
+              ))}
+            </ol>
+          </details>
+        </section>
+      )}
       {review && (
         <Modal title="Revisar versão atual" onClose={() => setReview(null)}>
           <p>
@@ -697,7 +924,7 @@ function MeetingWorkspace({
           </div>
         </Modal>
       )}
-      {roster && (
+      {roster && mayManageMeeting && (
         <RosterReview
           preview={roster}
           busy={Boolean(busy)}
@@ -719,58 +946,59 @@ function MeetingWorkspace({
           }}
         />
       )}
-      {lifecycle && (
-        <Modal
-          title={
-            lifecycle === "complete"
-              ? "Concluir reunião?"
-              : lifecycle === "reopen"
-                ? "Reabrir reunião?"
-                : "Cancelar reunião?"
-          }
-          onClose={() => {
-            if (!busy) setLifecycle(null);
-          }}
-        >
-          <p>
-            {lifecycle === "complete"
-              ? "A chamada e as observações ficarão disponíveis para consulta. Será necessário reabrir para fazer alterações."
-              : lifecycle === "reopen"
-                ? "A chamada e as observações poderão ser editadas novamente pelos gestores autorizados."
-                : "A reunião ficará somente para consulta. Participantes, chamada e histórico serão preservados."}
-          </p>
-          {lifecycle === "complete" && meeting.counts.notMarked > 0 && (
-            <Notice kind="info">
-              Há {meeting.counts.notMarked} participantes sem marcação. Eles
-              continuarão como “Não marcada”.
-            </Notice>
-          )}
-          <div className="button-row">
-            <button
-              type="button"
-              className="button primary"
-              disabled={Boolean(busy)}
-              onClick={() => void changeStatus()}
-            >
-              {busy
-                ? "Salvando…"
-                : lifecycle === "complete"
-                  ? "Concluir reunião"
-                  : lifecycle === "reopen"
-                    ? "Reabrir reunião"
-                    : "Cancelar reunião"}
-            </button>
-            <button
-              type="button"
-              className="button outline"
-              disabled={Boolean(busy)}
-              onClick={() => setLifecycle(null)}
-            >
-              Voltar
-            </button>
-          </div>
-        </Modal>
-      )}
+      {lifecycle &&
+        (lifecycle === "reopen" ? mayReopenMeeting : mayManageMeeting) && (
+          <Modal
+            title={
+              lifecycle === "complete"
+                ? "Concluir reunião?"
+                : lifecycle === "reopen"
+                  ? "Reabrir reunião?"
+                  : "Cancelar reunião?"
+            }
+            onClose={() => {
+              if (!busy) setLifecycle(null);
+            }}
+          >
+            <p>
+              {lifecycle === "complete"
+                ? "A chamada e as observações ficarão disponíveis para consulta. Será necessário reabrir para fazer alterações."
+                : lifecycle === "reopen"
+                  ? "A chamada e as observações poderão ser editadas novamente pelos gestores autorizados."
+                  : "A reunião ficará somente para consulta. Participantes, chamada e histórico serão preservados."}
+            </p>
+            {lifecycle === "complete" && meeting.counts.notMarked > 0 && (
+              <Notice kind="info">
+                Há {meeting.counts.notMarked} participantes sem marcação. Eles
+                continuarão como “Não marcada”.
+              </Notice>
+            )}
+            <div className="button-row">
+              <button
+                type="button"
+                className="button primary"
+                disabled={Boolean(busy)}
+                onClick={() => void changeStatus()}
+              >
+                {busy
+                  ? "Salvando…"
+                  : lifecycle === "complete"
+                    ? "Concluir reunião"
+                    : lifecycle === "reopen"
+                      ? "Reabrir reunião"
+                      : "Cancelar reunião"}
+              </button>
+              <button
+                type="button"
+                className="button outline"
+                disabled={Boolean(busy)}
+                onClick={() => setLifecycle(null)}
+              >
+                Voltar
+              </button>
+            </div>
+          </Modal>
+        )}
     </div>
   );
 }
@@ -802,7 +1030,15 @@ function AttendeeRow({
         <div className="meeting-attendee-name">
           <strong>{person.name}</strong>
           <small>
-            {[person.protocol, person.groupLabel].filter(Boolean).join(" · ")}
+            {[
+              person.protocol,
+              person.groupLabel,
+              person.invitationPending
+                ? "Avulsa · Aguardando preenchimento"
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </small>
           {person.outsideGroup && (
             <small className="meeting-outside">

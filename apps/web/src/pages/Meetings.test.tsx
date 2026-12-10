@@ -59,6 +59,20 @@ const groups = [
     label: "Secretaria",
   },
   {
+    key: "DEPARTMENT:kitchen",
+    groupKind: "DEPARTMENT",
+    departmentId: "kitchen",
+    camperTeamId: null,
+    label: "Cozinha",
+  },
+  {
+    key: "DEPARTMENT:welcoming",
+    groupKind: "DEPARTMENT",
+    departmentId: "welcoming",
+    camperTeamId: null,
+    label: "Acolhida",
+  },
+  {
     key: "COORDINATORS",
     groupKind: "COORDINATORS",
     departmentId: null,
@@ -122,14 +136,16 @@ function fixture(): MeetingData {
         details: null,
       },
     ],
-    capabilities: { edit: true, reopen: true },
+    capabilities: { edit: true, editMetadata: true, reopen: true },
   };
 }
 let data: MeetingData;
+let availableGroups = groups;
 beforeEach(() => {
   mocks.enabled = true;
   mocks.permissions = ["meeting.read", "meeting.manage"];
   data = fixture();
+  availableGroups = groups;
   mocks.api
     .mockReset()
     .mockImplementation(
@@ -140,9 +156,14 @@ beforeEach(() => {
         if (url.endsWith("/events"))
           return [
             { id: "event", slug: "3-fac-2027", name: "FAC Exemplo" },
-            { id: "other-event", slug: "outro-fac", name: "Outro evento privado" },
+            {
+              id: "other-event",
+              slug: "outro-fac",
+              name: "Outro evento privado",
+            },
           ];
-        if (url.endsWith("/meeting-options")) return { groups };
+        if (url.endsWith("/meeting-options"))
+          return { groups: availableGroups };
         if (url.includes("/meeting-options/candidates"))
           return {
             items: data.attendees.map(
@@ -196,6 +217,7 @@ beforeEach(() => {
                   ? "CANCELLED"
                   : "OPEN";
             data.capabilities.edit = data.meeting.status === "OPEN";
+            data.capabilities.editMetadata = data.capabilities.edit;
           } else if (url === path || url === base) {
             for (const key of ["title", "startsAt", "notes"] as const)
               if (typeof body[key] === "string")
@@ -349,6 +371,258 @@ describe("Gestão de reuniões", () => {
       ),
     );
   });
+  it.each([
+    { selection: "apenas os departamentos escolhidos", all: false },
+    { selection: "todos os departamentos disponíveis", all: true },
+  ])("cria uma reunião para $selection", async ({ all }) => {
+    view("/reunioes?evento=event");
+    const create = await screen.findByRole("button", { name: "Criar reunião" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Criar reunião" }),
+    );
+    fireEvent.change(
+      dialog.getByRole("textbox", { name: /Título da reunião/ }),
+      {
+        target: { value: "Reunião dos departamentos" },
+      },
+    );
+    fireEvent.change(dialog.getByLabelText(/^Data/), {
+      target: { value: "2027-01-12" },
+    });
+    fireEvent.change(dialog.getByLabelText(/^Horário/), {
+      target: { value: "14:30" },
+    });
+    fireEvent.change(dialog.getByRole("combobox", { name: /Grupo/ }), {
+      target: { value: "DEPARTMENTS" },
+    });
+    const submit = dialog.getByRole("button", { name: "Criar reunião" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(dialog.getByText("Selecionar departamentos"));
+    const selectAll = dialog.getByRole("checkbox", {
+      name: "Selecionar todos",
+    });
+    const secretaria = dialog.getByRole("checkbox", { name: "Secretaria" });
+    const cozinha = dialog.getByRole("checkbox", { name: "Cozinha" });
+    const acolhida = dialog.getByRole("checkbox", { name: "Acolhida" });
+    const departments = ["department", "kitchen"];
+    if (all) {
+      fireEvent.click(selectAll);
+      expect(selectAll).toBeChecked();
+      expect(acolhida).toBeChecked();
+      expect(dialog.getByText("Todos os departamentos")).toBeVisible();
+      departments.push("welcoming");
+    } else {
+      fireEvent.click(secretaria);
+      fireEvent.click(cozinha);
+      expect(acolhida).not.toBeChecked();
+      expect(selectAll).toBePartiallyChecked();
+      expect(dialog.getByText("2 departamentos selecionados")).toBeVisible();
+    }
+    expect(secretaria).toBeChecked();
+    expect(cozinha).toBeChecked();
+    await dialog.findByText("2 participantes disponíveis para a chamada.");
+    expect(mocks.api).toHaveBeenCalledWith(
+      expect.stringContaining(
+        `groupKind=DEPARTMENT&departmentIds=${encodeURIComponent(departments.join(","))}`,
+      ),
+      expect.anything(),
+    );
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith(
+        base,
+        expect.objectContaining({
+          method: "POST",
+          body: expect.objectContaining({
+            groupKind: "DEPARTMENT",
+            departmentIds: departments,
+          }),
+        }),
+      ),
+    );
+  });
+  it("inicia com o único departamento autorizado selecionado", async () => {
+    availableGroups = groups.slice(0, 1);
+    view("/reunioes?evento=event");
+    const create = await screen.findByRole("button", { name: "Criar reunião" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Criar reunião" }),
+    );
+    expect(dialog.queryByRole("combobox", { name: /Grupo/ })).toBeNull();
+    fireEvent.click(dialog.getByText("Secretaria", { selector: "summary" }));
+    const selectAll = dialog.getByRole("checkbox", {
+      name: "Selecionar todos",
+    });
+    expect(selectAll).toBeChecked();
+    expect(dialog.getByRole("checkbox", { name: "Secretaria" })).toBeChecked();
+    expect(dialog.queryByRole("checkbox", { name: "Cozinha" })).toBeNull();
+    fireEvent.click(selectAll);
+    expect(
+      dialog.getByRole("checkbox", { name: "Secretaria" }),
+    ).not.toBeChecked();
+    expect(
+      dialog.getByRole("button", { name: "Criar reunião" }),
+    ).toBeDisabled();
+  });
+  it("agrupa a chamada e os contadores pelos departamentos que o gestor pode ver", async () => {
+    data.meeting.departments = [
+      { id: "department", name: "Secretaria" },
+      { id: "kitchen", name: "Cozinha" },
+      { id: "welcoming", name: "Acolhida" },
+    ];
+    data.attendees[0].departmentId = "department";
+    data.attendees[1].departmentId = "kitchen";
+    data.attendees[1].groupLabel = "Cozinha";
+    view();
+    const secretary = within(
+      await screen.findByRole("region", { name: "Secretaria" }),
+    );
+    const kitchen = within(screen.getByRole("region", { name: "Cozinha" }));
+    expect(
+      secretary.getByRole("article", { name: "Álice Souza" }),
+    ).toBeVisible();
+    expect(secretary.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
+    expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
+    expect(kitchen.getByText("0 presentes")).toBeVisible();
+    expect(
+      within(screen.getByRole("region", { name: "Acolhida" })).getByText(
+        /0 participantes/,
+      ),
+    ).toBeVisible();
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Pesquisar participante" }),
+      { target: { value: "alice" } },
+    );
+    expect(
+      secretary.getByRole("article", { name: "Álice Souza" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Cozinha" })).toBeNull();
+  });
+  it("mantém a marcação disponível ao coordenador sem controles da reunião inteira", async () => {
+    data.meeting.departments = [{ id: "department", name: "Secretaria" }];
+    data.meeting.counts = { total: 1, present: 0, absent: 0, notMarked: 1 };
+    data.attendees = [{ ...data.attendees[0], departmentId: "department" }];
+    data.history = [];
+    data.capabilities = {
+      edit: true,
+      editMetadata: false,
+      manageMeeting: false,
+      reopen: false,
+    };
+    view();
+    const department = within(
+      await screen.findByRole("region", { name: "Secretaria" }),
+    );
+    const person = within(
+      department.getByRole("article", { name: "Álice Souza" }),
+    );
+    expect(screen.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Editar reunião" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Atualizar participantes" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Concluir reunião" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Cancelar reunião" }),
+    ).toBeNull();
+    expect(screen.queryByText(/Histórico de alterações/)).toBeNull();
+    fireEvent.click(person.getByRole("button", { name: "Presente" }));
+    await screen.findByText("Presença de Álice Souza salva.");
+    expect(department.getByText("1 presente")).toBeVisible();
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${path}/attendees/alice`,
+      expect.objectContaining({
+        method: "PATCH",
+        body: { revision: 0, presence: "PRESENT" },
+      }),
+    );
+  });
+  it("imprime a lista autorizada inteira para assinatura, sem observações nem removidos", async () => {
+    data.meeting.departments = [
+      { id: "department", name: "Secretaria" },
+      { id: "welcoming", name: "Acolhida" },
+    ];
+    data.attendees = [
+      {
+        ...data.attendees[0],
+        departmentId: "department",
+        notes: "Observação privada da chamada",
+      },
+      {
+        ...data.attendees[0],
+        id: "carla",
+        identityKey: "invitation:carla",
+        name: "Carla Silva",
+        departmentId: "department",
+        invitationPending: true,
+      },
+      {
+        ...data.attendees[0],
+        id: "removida",
+        name: "Pessoa removida",
+        departmentId: "department",
+        excludedAt: "2027-01-09T15:00:00.000Z",
+      },
+    ];
+    data.capabilities.manageMeeting = false;
+    const print = vi.spyOn(window, "print").mockImplementation(() => {
+      expect(
+        document.body.querySelector(".meeting-attendance-print-sheet"),
+      ).not.toBeNull();
+    });
+    try {
+      view();
+      const button = await screen.findByRole("button", {
+        name: "Imprimir lista de presença",
+      });
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Pesquisar participante" }),
+        { target: { value: "alice" } },
+      );
+      expect(screen.queryByRole("article", { name: "Carla Silva" })).toBeNull();
+
+      fireEvent.click(button);
+      expect(print).toHaveBeenCalledTimes(1);
+      const sheet = document.body.querySelector(
+        ".meeting-attendance-print-sheet",
+      );
+      expect(sheet).toHaveTextContent("Preparação da equipe");
+      expect(sheet).toHaveTextContent("10/01/2027");
+      expect(sheet).toHaveTextContent("14:00");
+      expect(sheet).toHaveTextContent("Secretaria");
+      expect(sheet).toHaveTextContent("Assinatura");
+      expect(sheet).toHaveTextContent("Álice Souza");
+      expect(sheet).toHaveTextContent("Carla Silva");
+      expect(sheet).not.toHaveTextContent(
+        /Bruno Lima|Pessoa removida|Acolhida/,
+      );
+      expect(sheet).not.toHaveTextContent(
+        /INS-1|Observação privada|Levar material/,
+      );
+      expect(sheet?.querySelectorAll("tbody tr")).toHaveLength(2);
+
+      fireEvent(window, new Event("afterprint"));
+      expect(
+        document.body.querySelector(".meeting-attendance-print-sheet"),
+      ).toBeNull();
+    } finally {
+      print.mockRestore();
+    }
+  });
+  it("deixa a impressão indisponível quando não há participantes na lista", async () => {
+    data.attendees = [];
+    data.meeting.counts = { total: 0, present: 0, absent: 0, notMarked: 0 };
+    view();
+    expect(
+      await screen.findByRole("button", { name: "Imprimir lista de presença" }),
+    ).toBeDisabled();
+  });
   it("salva presença imediatamente e mantém observação ainda não salva", async () => {
     view();
     const row = await screen.findByRole("article", { name: "Álice Souza" });
@@ -378,9 +652,81 @@ describe("Gestão de reuniões", () => {
       }),
     );
   });
+  it("identifica a avulsa em preenchimento e permite marcar presença na mesma chamada", async () => {
+    data.attendees[0].invitationPending = true;
+    data.attendees[0].protocol = null;
+    view();
+    const attendee = within(
+      await screen.findByRole("article", { name: "Álice Souza" }),
+    );
+    expect(
+      attendee.getByText(/Avulsa · Aguardando preenchimento/),
+    ).toBeVisible();
+    fireEvent.click(attendee.getByRole("button", { name: "Presente" }));
+    await screen.findByText("Presença de Álice Souza salva.");
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${path}/attendees/alice`,
+      expect.objectContaining({
+        method: "PATCH",
+        body: { revision: 0, presence: "PRESENT" },
+      }),
+    );
+  });
+  it("cancela a edição das informações sem perder o rascunho de presença", async () => {
+    view();
+    const editButton = await screen.findByRole("button", {
+      name: "Editar reunião",
+    });
+    const title = screen.getByRole("textbox", { name: /Título da reunião/ });
+    expect(title).toHaveAttribute("readonly");
+    fireEvent.click(editButton);
+    expect(title).not.toHaveAttribute("readonly");
+    expect(title).toHaveFocus();
+    fireEvent.change(title, { target: { value: "Outro título" } });
+    const attendee = screen.getByRole("article", { name: "Álice Souza" });
+    fireEvent.click(within(attendee).getByText("Observação individual"));
+    const note = within(attendee).getByRole("textbox", {
+      name: "Observação de Álice Souza",
+    });
+    fireEvent.change(note, { target: { value: "Observação ainda não salva" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar edição" }));
+
+    expect(title).toHaveAttribute("readonly");
+    expect(title).toHaveValue("Preparação da equipe");
+    expect(note).toHaveValue("Observação ainda não salva");
+    expect(
+      screen.getByRole("button", { name: "Editar reunião" }),
+    ).toHaveFocus();
+    expect(mocks.api).not.toHaveBeenCalledWith(
+      path,
+      expect.objectContaining({ method: "PATCH" }),
+    );
+  });
+  it("mantém o registro de presença disponível sem permissão para editar a reunião", async () => {
+    data.capabilities.editMetadata = false;
+    view();
+    expect(
+      await screen.findByRole("textbox", { name: /Título da reunião/ }),
+    ).toHaveAttribute("readonly");
+    expect(
+      screen.queryByRole("button", { name: "Editar reunião" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Salvar informações" }),
+    ).not.toBeInTheDocument();
+
+    const attendee = screen.getByRole("article", { name: "Álice Souza" });
+    fireEvent.click(within(attendee).getByRole("button", { name: "Presente" }));
+
+    await screen.findByText("Presença de Álice Souza salva.");
+  });
   it("protege alterações não salvas ao sair e permite continuar editando", async () => {
     view();
-    const notes = await screen.findByRole("textbox", {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar reunião" }),
+    );
+    const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
     fireEvent.change(notes, { target: { value: "Texto pendente" } });
@@ -394,9 +740,39 @@ describe("Gestão de reuniões", () => {
       screen.queryByRole("heading", { name: "Outra página" }),
     ).not.toBeInTheDocument();
   });
+  it("recarrega a permissão quando a edição é recusada e mantém a chamada disponível", async () => {
+    view();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar reunião" }),
+    );
+    const notes = screen.getByRole("textbox", { name: "Observação geral" });
+    fireEvent.change(notes, { target: { value: "Minha observação" } });
+    mocks.api.mockImplementationOnce(async () => {
+      data.capabilities.editMetadata = false;
+      throw new ApiError("Seu vínculo não permite editar esta reunião.", 403);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar informações" }));
+
+    expect(
+      await screen.findByText("Seu vínculo não permite editar esta reunião."),
+    ).toBeVisible();
+    expect(notes).toHaveAttribute("readonly");
+    expect(notes).toHaveValue("Levar material");
+    expect(
+      screen.queryByRole("button", { name: "Editar reunião" }),
+    ).not.toBeInTheDocument();
+    const attendee = screen.getByRole("article", { name: "Álice Souza" });
+    expect(
+      within(attendee).getByRole("button", { name: "Presente" }),
+    ).toBeEnabled();
+  });
   it("preserva os textos locais em conflitos e mostra a revisão atualizada", async () => {
     view();
-    const notes = await screen.findByRole("textbox", {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar reunião" }),
+    );
+    const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
     fireEvent.change(notes, { target: { value: "Minha correção" } });
@@ -422,6 +798,12 @@ describe("Gestão de reuniões", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Salvar informações" }));
     await screen.findByText("Informações da reunião salvas.");
+    expect(notes).toHaveAttribute("readonly");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Editar reunião" }),
+      ).toHaveFocus(),
+    );
     expect(mocks.api).toHaveBeenLastCalledWith(
       path,
       expect.objectContaining({
@@ -431,7 +813,10 @@ describe("Gestão de reuniões", () => {
   });
   it("não adota silenciosamente revisões de textos alterados por outro gestor durante a chamada", async () => {
     view();
-    const notes = await screen.findByRole("textbox", {
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Editar reunião" }),
+    );
+    const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
     fireEvent.change(notes, { target: { value: "Meu texto geral" } });
@@ -565,7 +950,10 @@ describe("Gestão de reuniões", () => {
     view();
     expect(
       await screen.findByRole("textbox", { name: /Título da reunião/ }),
-    ).toBeDisabled();
+    ).toHaveAttribute("readonly");
+    expect(
+      screen.queryByRole("button", { name: "Editar reunião" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Concluir reunião" }),
     ).not.toBeInTheDocument();
