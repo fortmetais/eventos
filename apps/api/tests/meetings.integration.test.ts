@@ -338,6 +338,161 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     expect(data.meeting.startsAt).toBe("2026-12-12T17:00:00.000Z");
     expect(data.history[0].action).toBe("MEETING_CREATED");
   });
+
+  it("pagina a chamada em lotes de 50 com escopo, filtros e totais do conjunto completo", async () => {
+    const created = (
+      await request(app)
+        .post(base())
+        .query({ attendance: "summary" })
+        .set(as("general"))
+        .send({
+          groupKind: "DEPARTMENT",
+          departmentIds: [kitchen, angels],
+          title: "Chamada paginada",
+          startsAt: "2026-12-12T14:00:00-03:00",
+        })
+        .expect(201)
+    ).body;
+    expect(created.attendees).toEqual([]);
+    const people = Array.from({ length: 105 }, (_, index) => ({
+      id: randomUUID(),
+      name:
+        index === 2 || index === 3
+          ? "Ágata Busca"
+          : `Pessoa fictícia ${String(index).padStart(3, "0")}`,
+      organizationId: org,
+      birthDate: new Date("2000-01-01"),
+      phone: "44999999999",
+    }));
+    await db.person.createMany({ data: people });
+    await db.meetingAttendee.createMany({
+      data: people.map(({ id, name }, index) => ({
+        meetingId: created.meeting.id,
+        departmentId: index < 60 ? kitchen : angels,
+        identityKey: `person:${id}`,
+        personId: id,
+        nameSnapshot: name,
+        excludedAt: index === 0 ? new Date() : null,
+      })),
+    });
+    const detail = `${base()}/${created.meeting.id}`;
+    const page = (
+      filters: Record<string, string | number> = {},
+      who = "general",
+    ) => request(app).get(`${detail}/attendees`).query(filters).set(as(who));
+    const [first, second, third, fourth] = await Promise.all([
+      page().expect(200),
+      page({ page: 2 }).expect(200),
+      page({ page: 3 }).expect(200),
+      page({ page: 4 }).expect(200),
+    ]);
+    expect(first.body).toMatchObject({ page: 1, pageSize: 50, total: 107 });
+    expect(first.body.items).toHaveLength(50);
+    expect(second.body.items).toHaveLength(50);
+    expect(third.body.items).toHaveLength(7);
+    expect(fourth.body).toMatchObject({ items: [], total: 107 });
+    const attendees = [
+      ...first.body.items,
+      ...second.body.items,
+      ...third.body.items,
+    ];
+    expect(new Set(attendees.map(({ id }) => id)).size).toBe(107);
+    expect(attendees.map(({ departmentId }) => departmentId)).toEqual([
+      ...Array.from({ length: 61 }, () => kitchen),
+      ...Array.from({ length: 46 }, () => angels),
+    ]);
+    expect(attendees).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "Pessoa importada",
+          outsideGroup: false,
+        }),
+      ]),
+    );
+    expect(JSON.stringify(attendees)).not.toContain(
+      "NAO_EXPOR_SAUDE_TOKEN_LINK",
+    );
+    const scoped = await request(app)
+      .get(detail)
+      .query({ attendance: "summary" })
+      .set(as("department"))
+      .expect(200);
+    expect(scoped.body).toMatchObject({
+      attendees: [],
+      history: [],
+      meeting: { counts: { total: 61 }, departmentIds: [kitchen] },
+      excludedAttendees: [{ name: "Pessoa fictícia 000" }],
+      attendanceDepartmentCounts: {
+        [kitchen]: { total: 61, present: 0, absent: 0, notMarked: 61 },
+      },
+    });
+    expect(scoped.body.attendanceDepartmentCounts[angels]).toBeUndefined();
+    expect(
+      (await page({ departmentId: angels }, "department").expect(200)).body,
+    ).toMatchObject({ items: [], total: 0 });
+    expect((await page({ departmentId: angels }).expect(200)).body.total).toBe(
+      46,
+    );
+    await page({}, "other").expect(403);
+    await request(app)
+      .get(`${base(secondEvent)}/${created.meeting.id}/attendees`)
+      .set(as())
+      .expect(404);
+
+    const match = (await page({ q: "agata busca", pageSize: 1 }).expect(200))
+      .body;
+    const match2 = (
+      await page({ q: "agata busca", pageSize: 1, page: 2 }).expect(200)
+    ).body;
+    expect(match.total).toBe(2);
+    expect(match.items[0].id).not.toBe(match2.items[0].id);
+    expect(match.items[0].id < match2.items[0].id).toBe(true);
+    const attendeeId = match.items[0].id;
+    for (const revision of [0, 1]) {
+      const updated = (
+        await request(app)
+          .patch(`${detail}/attendees/${attendeeId}`)
+          .query({ attendance: "summary" })
+          .set(as("department"))
+          .send({ presence: "PRESENT", revision })
+          .expect(200)
+      ).body;
+      expect(updated.attendees).toMatchObject([
+        { id: attendeeId, presence: "PRESENT", revision: 1 },
+      ]);
+      expect(updated.meeting.counts).toEqual({
+        total: 61,
+        present: 1,
+        absent: 0,
+        notMarked: 60,
+      });
+    }
+    expect(
+      (await page({ presence: "PRESENT" }).expect(200)).body,
+    ).toMatchObject({ total: 1, items: [{ id: attendeeId }] });
+    const print = (
+      await request(app).get(detail).set(as("department")).expect(200)
+    ).body;
+    expect(print.attendees).toHaveLength(62);
+    expect(
+      print.attendees.every(
+        ({ departmentId }: { departmentId: string }) =>
+          departmentId === kitchen,
+      ),
+    ).toBe(true);
+    const teamMeeting = await create("CAMPER_TEAM", "angel");
+    const teamPage = (
+      await request(app)
+        .get(`${base()}/${teamMeeting.meeting.id}/attendees`)
+        .set(as("angel"))
+        .expect(200)
+    ).body;
+    expect(teamPage).toMatchObject({
+      total: 1,
+      items: [{ name: "Campista Azul", outsideGroup: false }],
+    });
+  });
+
   it("cria uma única reunião com a chamada dos departamentos selecionados e filtra por qualquer um deles", async () => {
     const group = {
       groupKind: "DEPARTMENT",

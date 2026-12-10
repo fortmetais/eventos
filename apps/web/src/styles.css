@@ -3384,9 +3384,7 @@ td strong {
   color: #707887;
   border-color: var(--border);
 }
-.review-list-panel .pagination {
-  padding: 20px 22px;
-  margin: 0;
+.review-list-panel .list-load-more {
   border-top: 1px solid var(--border);
 }
 .review-create-team {
@@ -3836,17 +3834,6 @@ td strong {
   }
   .registrations-workspace .review-action-label {
     display: inline;
-  }
-  .registrations-workspace .pagination {
-    padding: 10px 8px;
-    gap: 8px;
-    justify-content: space-between;
-    font-size: 12px;
-  }
-  .registrations-workspace .pagination button {
-    min-height: 44px;
-    min-width: 72px;
-    padding: 7px;
   }
   .registrations-workspace .review-event-grid {
     gap: 12px;

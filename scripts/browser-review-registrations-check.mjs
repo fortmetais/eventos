@@ -9,11 +9,12 @@ import { chromium, expect, webkit } from "@playwright/test";
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
 const historyOnly = process.argv.includes("--history");
 const receiptsOnly = process.argv.includes("--receipts");
+const infiniteScrollOnly = process.argv.includes("--infinite-scroll");
 const scopedFixture = historyOnly || receiptsOnly;
 const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
 const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
-if (historyOnly && receiptsOnly)
-  throw new Error("Execute --history e --receipts separadamente.");
+if ([historyOnly, receiptsOnly, infiniteScrollOnly].filter(Boolean).length > 1)
+  throw new Error("Execute um cenário específico por vez.");
 if (!["chromium", "webkit"].includes(browserEngine))
   throw new Error("BROWSER_ENGINE deve ser chromium ou webkit.");
 if (!["localhost", "127.0.0.1"].includes(new URL(target).hostname))
@@ -151,6 +152,7 @@ try {
     const receipts = new Map();
     const receiptRequestIds = new Set();
     let specialAccessAllowed = true;
+    let failNextScrollBatch = infiniteScrollOnly;
     let emails = 0,
       detailReads = 0,
       noticeReads = 0,
@@ -407,6 +409,17 @@ try {
       }
       return row;
     });
+    const scrollRows = infiniteScrollOnly
+      ? Array.from({ length: 105 }, (_, index) => {
+          const row = structuredClone(rows[0]);
+          const position = String(index + 1).padStart(3, "0");
+          row.id = `00000000-0000-4000-8000-${String(index + 601).padStart(12, "0")}`;
+          row.protocol = `INS-ROLAGEM-${position}`;
+          row.person.name = `Pessoa de rolagem ${position}`;
+          row.snapshot.name = row.person.name;
+          return row;
+        })
+      : [];
     function summary(row) {
       const notice = notices.get(row.id);
       if (!notice) return { ready: true, notice: null };
@@ -686,6 +699,17 @@ try {
           "A listagem deve fixar a campanha.",
         );
         queries.push(url.searchParams.toString());
+        const requestedPage = Number(url.searchParams.get("page") ?? 1);
+        const pageSize = Number(url.searchParams.get("pageSize"));
+        assert.equal(pageSize, 50);
+        if (failNextScrollBatch && requestedPage === 2) {
+          failNextScrollBatch = false;
+          return json(
+            route,
+            { error: { message: "Falha fictícia no segundo lote." } },
+            503,
+          );
+        }
         const q = (url.searchParams.get("q") ?? "")
           .normalize("NFD")
           .replace(/\p{Diacritic}/gu, "")
@@ -693,9 +717,11 @@ try {
         let result = (
           requestedCampaign === camperCampaignId
             ? camperRows
-            : testingResponseFilters
-              ? filteringRows
-              : rows
+            : infiniteScrollOnly
+              ? scrollRows
+              : testingResponseFilters
+                ? filteringRows
+                : rows
         ).filter(
           (row) =>
             (url.searchParams.get("includeClosed") !== "false" ||
@@ -758,29 +784,25 @@ try {
                   a.person.name.localeCompare(b.person.name, "pt-BR")
                 : a.person.name.localeCompare(b.person.name, "pt-BR"),
         );
-        const requestedPage = testingResponseFilters
-          ? Number(url.searchParams.get("page") ?? 1)
-          : 1;
         return json(route, {
-          items: (testingResponseFilters
-            ? result.slice((requestedPage - 1) * 20, requestedPage * 20)
-            : result
-          ).map((row) => ({
-            ...row,
-            decisionSummary: summary(row),
-          })),
+          items: result
+            .slice((requestedPage - 1) * pageSize, requestedPage * pageSize)
+            .map((row) => ({ ...row, decisionSummary: summary(row) })),
           total: result.length,
           page: requestedPage,
-          pageSize: 20,
+          pageSize,
         });
       }
       const match = url.pathname.match(
         new RegExp(`^${base}/registrations/([^/]+)(.*)$`),
       );
       if (match) {
-        const row = [...rows, ...camperRows, ...filteringRows].find(
-            (item) => item.id === match[1],
-          ),
+        const row = [
+            ...rows,
+            ...camperRows,
+            ...filteringRows,
+            ...scrollRows,
+          ].find((item) => item.id === match[1]),
           suffix = match[2];
         if (!row) return json(route, {}, 404);
         if (!suffix) {
@@ -897,6 +919,92 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(15000);
     try {
+      if (infiniteScrollOnly) {
+        const registrationsUrl = `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}&q=rolagem&page=2`;
+        const names = page.locator("tbody .review-person strong");
+        const sentinel = page.getByTestId("load-more-sentinel");
+        const search = page.getByRole("searchbox");
+        const pages = (requests = queries) =>
+          requests.map((request) => new URLSearchParams(request).get("page"));
+        await page.goto(registrationsUrl);
+        await expect(names).toHaveCount(50);
+        await expect(names.first()).toHaveText(scrollRows[0].person.name);
+        await expect(page).toHaveURL((url) => !url.searchParams.has("page"));
+        assert.deepEqual([...new Set(pages())], ["1"]);
+        await expect(
+          page.getByRole("button", { name: "Anterior" }),
+        ).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Próxima" })).toHaveCount(
+          0,
+        );
+        await expect(
+          page.getByText("105 inscrições encontradas", { exact: true }),
+        ).toBeVisible();
+
+        await sentinel.scrollIntoViewIfNeeded();
+        const retry = page.getByRole("button", { name: "Tentar novamente" });
+        await expect(retry).toBeVisible();
+        await expect(names).toHaveCount(50);
+        await retry.click();
+        await expect(names).toHaveCount(100);
+        await expect(names.first()).toHaveText(scrollRows[0].person.name);
+        await expect(names.last()).toHaveText(scrollRows[99].person.name);
+        if (!mobile) {
+          const modes = page.getByRole("group", { name: "Modo de exibição" });
+          await modes.getByRole("button", { name: "Cards" }).click();
+          await expect(
+            page
+              .getByRole("list", { name: "Inscrições em cards" })
+              .getByRole("listitem"),
+          ).toHaveCount(100);
+        }
+        await sentinel.scrollIntoViewIfNeeded();
+        await expect(names).toHaveCount(105);
+        await expect(names).toHaveText(
+          scrollRows.map((row) => row.person.name),
+        );
+        await expect(
+          page.getByRole("button", { name: "Carregar mais inscrições" }),
+        ).toHaveCount(0);
+        assert.equal(pages().filter((number) => number === "2").length, 2);
+        assert.equal(pages().filter((number) => number === "3").length, 1);
+
+        const lastName = scrollRows.at(-1).person.name;
+        await page
+          .getByRole("button", { name: `Abrir ficha de ${lastName}` })
+          .click();
+        const ficha = page.getByRole("dialog", {
+          name: "Ficha do participante",
+        });
+        await expect(
+          ficha.getByRole("heading", { name: lastName }),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(ficha).toHaveCount(0);
+        await expect(names).toHaveCount(105);
+        assert.equal(new URL(page.url()).searchParams.get("q"), "rolagem");
+
+        const beforeRefresh = queries.length;
+        scrollRows.at(-1).team = event.teams[0];
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect
+          .poll(() => [...new Set(pages(queries.slice(beforeRefresh)))].sort())
+          .toEqual(["1", "2", "3"]);
+        await expect(names).toHaveCount(105);
+        await expect(
+          page.getByRole("combobox", { name: `Departamento de ${lastName}` }),
+        ).toHaveValue(teamId);
+        await search.scrollIntoViewIfNeeded();
+        await search.fill("rolagem 105");
+        await expect(search).toHaveValue("rolagem 105");
+        await expect(page).toHaveURL(
+          (url) => url.searchParams.get("q") === "rolagem 105",
+        );
+        await expect(names).toHaveText([lastName]);
+        assert.deepEqual(errors, []);
+        console.log(`Rolagem em lotes de 50 validada em ${screenshotLabel}.`);
+        continue;
+      }
       if (historyOnly) {
         const registrationsUrl = `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}`;
         const historyTab = page.getByRole("tab", {
@@ -1563,7 +1671,9 @@ try {
           name: "Departamento de Ágata Silva",
           exact: true,
         });
-        await expect(page.getByText("Ágata Silva", { exact: true })).toBeInViewport();
+        await expect(
+          page.getByText("Ágata Silva", { exact: true }),
+        ).toBeInViewport();
         await firstDepartment.evaluate((control) =>
           control.scrollIntoView({ block: "center", behavior: "instant" }),
         );
@@ -1703,16 +1813,21 @@ try {
           true,
           "A ficha deve ter rótulo visível no celular.",
         );
-        const whatsappLabel = importedCandidate.getByText("WhatsApp", { exact: true });
+        const whatsappLabel = importedCandidate.getByText("WhatsApp", {
+          exact: true,
+        });
         await expect(whatsappLabel).toBeVisible();
         const whatsappLabelBounds = await whatsappLabel.boundingBox();
         assert(
           whatsappLabelBounds &&
             whatsappLabelBounds.height <= whatsapp.height - 8 &&
-            whatsappLabelBounds.x + whatsappLabelBounds.width <= whatsapp.x + whatsapp.width,
+            whatsappLabelBounds.x + whatsappLabelBounds.width <=
+              whatsapp.x + whatsapp.width,
           "O rótulo de WhatsApp deve caber por inteiro no botão.",
         );
-        await expect(importedCandidate.getByText("Copiar link", { exact: true })).toBeVisible();
+        await expect(
+          importedCandidate.getByText("Copiar link", { exact: true }),
+        ).toBeVisible();
         const name = await firstCard
           .locator(".review-person-heading strong")
           .elementHandle();
@@ -1766,7 +1881,9 @@ try {
       ).toBeVisible();
       if (mobile)
         assert(
-          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
           "A gestão dos departamentos deve caber na largura do celular.",
         );
       await page.getByRole("tab", { name: "Inscrições", exact: true }).click();
@@ -1801,7 +1918,9 @@ try {
       };
       const ordering = page.getByRole("combobox", { name: /^Ordenar/ });
       await expect(ordering).toBeVisible();
-      await expect(page.getByRole("button", { name: "Atualizar inscrições" })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Atualizar inscrições" }),
+      ).toBeVisible();
       await ordering.selectOption("NAME_DESC");
       await expect(
         page.locator("tbody tr .review-person strong").first(),
@@ -1886,12 +2005,18 @@ try {
         ).toHaveAttribute("aria-expanded", String(mobile));
       }
       if (mobile) {
-        const summary = dialog.getByRole("region", { name: "Resumo da inscrição" });
+        const summary = dialog.getByRole("region", {
+          name: "Resumo da inscrição",
+        });
         await expect(summary).toContainText("Decisão gravada");
         await expect(summary).toContainText("Aceita");
         await expect(summary).toContainText("SECRETARIA");
-        await expect(summary.getByRole("button", { name: "Editar ficha" })).toBeVisible();
-        await expect(dialog.getByRole("button", { name: "Anexar comprovante" })).toBeVisible();
+        await expect(
+          summary.getByRole("button", { name: "Editar ficha" }),
+        ).toBeVisible();
+        await expect(
+          dialog.getByRole("button", { name: "Anexar comprovante" }),
+        ).toBeVisible();
       }
       for (const value of [
         "44988776655",
@@ -2050,7 +2175,10 @@ try {
         name: "Responsável e autorização",
         exact: true,
       });
-      await expect(guardianSection).toHaveAttribute("aria-expanded", String(mobile));
+      await expect(guardianSection).toHaveAttribute(
+        "aria-expanded",
+        String(mobile),
+      );
       await expect(
         importedDialog.getByRole("textbox", {
           name: "Link do responsável",
@@ -2469,9 +2597,10 @@ try {
       await page.goto(
         `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}&q=ficticia&sort=NAME_DESC&page=2`,
       );
-      await expect(
-        page.getByText("Página 2 de 2", { exact: true }),
-      ).toBeVisible();
+      await expect(page.locator("tbody tr .review-person strong")).toHaveCount(
+        25,
+      );
+      await expect(page).toHaveURL((url) => !url.searchParams.has("page"));
       const campFilter = page.getByRole("combobox", {
         name: "Participação no acampamento",
         exact: true,
@@ -2504,7 +2633,7 @@ try {
         assert.equal(
           params.get("page"),
           null,
-          "Mudar resposta retorna à primeira página.",
+          "Mudar a resposta reinicia os lotes.",
         );
         await expect
           .poll(() =>
@@ -2574,7 +2703,9 @@ try {
           });
         await page.keyboard.press("Escape");
         await expect(responseDialog).toHaveCount(0);
-        await expect.poll(() => new URL(page.url()).searchParams.has("inscricao")).toBe(false);
+        await expect
+          .poll(() => new URL(page.url()).searchParams.has("inscricao"))
+          .toBe(false);
       };
       await openResponseFilters();
       await campFilter.selectOption("SEM_RESPOSTA");
@@ -2641,11 +2772,11 @@ try {
       await assertResponseQuery("VOU", "SIM");
       await closeFilters();
       await expect(page.locator("tbody tr .review-person strong")).toHaveCount(
-        20,
+        22,
       );
       await expect(
-        page.getByText("Página 1 de 2", { exact: true }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Carregar mais inscrições" }),
+      ).toHaveCount(0);
       await assertResponseDetail(
         filteringRows[0],
         "Vou participar",
@@ -2675,15 +2806,16 @@ try {
       await assertResponseQuery("", "");
       await closeFilters();
       await expect(page.locator("tbody tr .review-person strong")).toHaveCount(
-        20,
+        25,
       );
       const teamQueryStart = queries.length;
       await page.goto(
         `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}&q=ficticia&sort=NAME_DESC&page=2`,
       );
-      await expect(
-        page.getByText("Página 2 de 2", { exact: true }),
-      ).toBeVisible();
+      await expect(page.locator("tbody tr .review-person strong")).toHaveCount(
+        25,
+      );
+      await expect(page).toHaveURL((url) => !url.searchParams.has("page"));
       const teamFilter = page.getByRole("combobox", {
         name: "Equipe/departamento",
         exact: true,
@@ -2711,7 +2843,7 @@ try {
         assert.equal(
           params.get("page"),
           null,
-          "Mudar equipe retorna à primeira página.",
+          "Mudar a equipe reinicia os lotes.",
         );
         await expect
           .poll(() =>
@@ -2775,14 +2907,14 @@ try {
       await assertTeamQuery("NONE", "VOU", "SIM");
       await closeFilters();
       await expect(page.locator("tbody tr .review-person strong")).toHaveCount(
-        20,
+        21,
       );
       await expect(
         page.getByText(filteringRows[0].person.name, { exact: true }),
       ).toHaveCount(0);
       await expect(
-        page.getByText("Página 1 de 2", { exact: true }),
-      ).toBeVisible();
+        page.getByRole("button", { name: "Carregar mais inscrições" }),
+      ).toHaveCount(0);
       await openResponseFilters();
       await campFilter.selectOption("");
       await assertTeamQuery("NONE", "", "SIM");
@@ -2907,7 +3039,7 @@ try {
 
       assert.deepEqual(errors, []);
       console.log(
-        `Inscrições ${screenLabel}: fluxo existente preservado; respostas e filtro de equipe/departamento com indicados/alocados, sem departamento, combinação, URL, recarga, limpeza e paginação aprovados.`,
+        `Inscrições ${screenLabel}: respostas, filtro por equipe ou departamento, URL, recarga e limpeza de filtros aprovados.`,
       );
     } catch (error) {
       if (errors.length) console.error(errors);

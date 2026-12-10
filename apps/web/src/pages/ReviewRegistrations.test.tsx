@@ -204,7 +204,7 @@ describe("Entrada de inscrições avulsas", () => {
         { kind: "registration", id: candidate.id },
       ],
     };
-    total = 21;
+    total = 2;
     mocks.role = "SECRETARY";
     show();
     const listedRows = await screen.findAllByRole("row");
@@ -215,13 +215,15 @@ describe("Entrada de inscrições avulsas", () => {
     expect(within(pending).queryByRole("button")).not.toBeInTheDocument();
     expect(within(pending).queryByRole("combobox")).not.toBeInTheDocument();
     expect(listedRows[2]).toHaveTextContent(candidate.person.name);
-    expect(screen.getByRole("button", { name: "Próxima" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Próxima" }),
+    ).not.toBeInTheDocument();
     expect(String(queries().at(-1)?.[0])).toContain(
       "includePendingInvitations=true",
     );
   });
 
-  it("exibe a lista em cards quando a página contém apenas convites avulsos", async () => {
+  it("exibe a lista em cards quando o resultado contém apenas convites avulsos", async () => {
     mobileViewport = true;
     items = [];
     total = 2;
@@ -681,19 +683,22 @@ describe("Nome curto do evento nas inscrições", () => {
     );
     expect(query.get("eventId")).toBe(edition.id);
     expect(query.get("origin")).toBe("IMPORT");
-    expect(query.get("page")).toBe("2");
+    expect(query.get("page")).toBe("1");
+    expect(query.get("pageSize")).toBe("50");
+    expect(screen.getByTestId("location")).not.toHaveTextContent("page=");
   });
 
   it("converte o link antigo e conserva a aba e o destino da ficha", async () => {
     events[0].slug = "3-fac-2027";
     show(
-      "/organizacao/org/inscricoes?evento=event&campaign=campaign&inscricao=elsewhere&aba=inscricoes#ficha",
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&inscricao=elsewhere&aba=inscricoes&page=9#ficha",
     );
     await screen.findByText("Ficha original elsewhere");
     const location = screen.getByTestId("location");
-    await waitFor(() =>
-      expect(location).toHaveTextContent("evento=3-fac-2027"),
-    );
+    await waitFor(() => {
+      expect(location).toHaveTextContent("evento=3-fac-2027");
+      expect(location).not.toHaveTextContent("page=");
+    });
     expect(location).toHaveTextContent("campaign=campaign");
     expect(location).toHaveTextContent("inscricao=elsewhere");
     expect(location).toHaveTextContent("aba=inscricoes");
@@ -750,14 +755,20 @@ beforeEach(() => {
           campaign?.kind === "CAMPER" ? camperTeams : (event?.teams ?? []),
         );
       }
-      if (path.includes("/registrations?"))
+      if (path.includes("/registrations?")) {
+        const query = new URL(path, "https://example.test").searchParams;
+        const page = Number(query.get("page")) || 1;
+        const pageSize = Number(query.get("pageSize")) || 50;
         return {
-          items: structuredClone(items),
+          items: structuredClone(
+            items.slice((page - 1) * pageSize, page * pageSize),
+          ),
           total,
-          page: 1,
-          pageSize: 20,
+          page,
+          pageSize,
           ...pendingInvitationPage,
         };
+      }
       if (path.endsWith("/status")) {
         items[0].status = options!.body!.status as Registration["status"];
         return items[0];
@@ -801,7 +812,209 @@ beforeEach(() => {
     },
   );
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("Rolagem contínua de inscrições", () => {
+  function populate(count: number) {
+    items = Array.from({ length: count }, (_, index) => ({
+      ...structuredClone(candidate),
+      id: `registration-${index + 1}`,
+      protocol: `INS-LOTE-${index + 1}`,
+      person: { ...candidate.person, name: `Pessoa do lote ${index + 1}` },
+    }));
+    total = items.length;
+  }
+
+  function pageQueries() {
+    return queries().map(
+      ([path]) => new URL(String(path), "https://example.test").searchParams,
+    );
+  }
+
+  const more = () =>
+    screen.getByRole("button", { name: "Carregar mais inscrições" });
+  const readiness = { timeout: 5_000 };
+
+  it("carrega lotes de 50 ao alcançar o final e conserva registros ao alternar Lista e Cards", async () => {
+    populate(105);
+    wideLandscapeViewport = true;
+    let intersect: (() => void) | undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+
+        observe(target: Element) {
+          intersect = () =>
+            this.callback(
+              [{ target, isIntersecting: true } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            );
+        }
+
+        disconnect() {
+          intersect = undefined;
+        }
+      },
+    );
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&page=2&q=lote",
+    );
+    await screen.findByText("Pessoa do lote 50", {}, readiness);
+    expect(pageQueries().map((query) => query.get("page"))).toEqual(["1"]);
+    expect(screen.getByTestId("location")).not.toHaveTextContent("page=");
+    expect(screen.queryByText("Pessoa do lote 51")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Próxima" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Anterior" }),
+    ).not.toBeInTheDocument();
+
+    await waitFor(() => expect(intersect).toBeTypeOf("function"), readiness);
+    act(() => {
+      intersect!();
+      intersect?.();
+    });
+    await screen.findByText("Pessoa do lote 100", {}, readiness);
+    expect(screen.getByText("Pessoa do lote 1")).toBeVisible();
+    expect(screen.queryByText("Pessoa do lote 101")).not.toBeInTheDocument();
+    const modes = screen.getByRole("group", { name: "Modo de exibição" });
+    fireEvent.click(within(modes).getByRole("button", { name: "Cards" }));
+    const cards = screen.getByRole("list", { name: "Inscrições em cards" });
+    expect(cards.querySelectorAll(':scope > [role="listitem"]')).toHaveLength(
+      100,
+    );
+
+    await waitFor(() => expect(intersect).toBeTypeOf("function"), readiness);
+    act(() => intersect!());
+    await screen.findByText("Pessoa do lote 105", {}, readiness);
+    expect(cards.querySelectorAll(':scope > [role="listitem"]')).toHaveLength(
+      105,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Carregar mais inscrições" }),
+    ).not.toBeInTheDocument();
+    expect(pageQueries().map((query) => query.get("page"))).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+    expect(
+      pageQueries().every(
+        (query) => query.get("pageSize") === "50" && query.get("q") === "lote",
+      ),
+    ).toBe(true);
+  }, 15_000);
+
+  it("mantém o lote visível quando o próximo falha e evita repetir linhas na nova tentativa", async () => {
+    populate(52);
+    total = 53;
+    const normal = mocks.api.getMockImplementation()!;
+    let secondPageAttempts = 0;
+    mocks.api.mockImplementation(async (path: string, options) => {
+      if (
+        path.includes("/registrations?") &&
+        new URL(path, "https://example.test").searchParams.get("page") === "2"
+      ) {
+        if (++secondPageAttempts === 1)
+          throw new Error("Falha fictícia ao carregar o lote.");
+        return {
+          items: [items[49], items[51]],
+          pendingInvitations: [
+            {
+              id: "avulsa",
+              name: "Pessoa avulsa do lote",
+              status: "PENDING",
+              team: null,
+            },
+          ],
+          order: [
+            { kind: "registration", id: items[49].id },
+            { kind: "invitation", id: "avulsa" },
+            { kind: "registration", id: items[51].id },
+          ],
+          total,
+          page: 2,
+          pageSize: 50,
+        };
+      }
+      return normal(path, options);
+    });
+    show();
+    await screen.findByText("Pessoa do lote 50", {}, readiness);
+    fireEvent.click(more());
+    const retry = await screen.findByRole("button", {
+      name: "Tentar novamente",
+    });
+    expect(screen.getByText("Pessoa do lote 1")).toBeVisible();
+    fireEvent.click(retry);
+    await screen.findByText("Pessoa do lote 52");
+    expect(screen.getAllByText("Pessoa do lote 50")).toHaveLength(1);
+    expect(
+      screen.getByRole("table").querySelector("tbody > tr:nth-last-child(2)"),
+    ).toHaveTextContent("Pessoa avulsa do lote");
+    expect(pageQueries().map((query) => query.get("page"))).toEqual([
+      "1",
+      "2",
+      "2",
+    ]);
+  });
+
+  it("descarta o lote anterior se a pesquisa mudar enquanto a requisição está em andamento", async () => {
+    populate(51);
+    const normal = mocks.api.getMockImplementation()!;
+    type Batch = {
+      items: Registration[];
+      total: number;
+      page: number;
+      pageSize: number;
+    };
+    let resolveOutstanding!: (batch: Batch) => void;
+    const outstanding = new Promise<Batch>((resolve) => {
+      resolveOutstanding = resolve;
+    });
+    mocks.api.mockImplementation((path: string, options) => {
+      if (path.includes("/registrations?")) {
+        const query = new URL(path, "https://example.test").searchParams;
+        if (query.get("q") === "Maria")
+          return Promise.resolve({
+            items: [candidate],
+            total: 1,
+            page: 1,
+            pageSize: 50,
+          });
+        if (query.get("page") === "2") return outstanding;
+      }
+      return normal(path, options);
+    });
+    show();
+    await screen.findByText("Pessoa do lote 50", {}, readiness);
+    fireEvent.click(more());
+    await waitFor(
+      () => expect(pageQueries().at(-1)?.get("page")).toBe("2"),
+      readiness,
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Maria" },
+    });
+    await waitFor(() => {
+      const current = pageQueries().at(-1);
+      expect(current?.get("q")).toBe("Maria");
+      expect(current?.get("page")).toBe("1");
+    }, readiness);
+    await screen.findByText(candidate.person.name, {}, readiness);
+    await act(async () => {
+      resolveOutstanding({ items: [items[50]], total, page: 2, pageSize: 50 });
+    });
+    expect(screen.queryByText("Pessoa do lote 51")).not.toBeInTheDocument();
+    expect(screen.queryByText("Pessoa do lote 1")).not.toBeInTheDocument();
+    expect(pageQueries().at(-1)?.get("page")).toBe("1");
+  }, 15_000);
+});
 
 function prepareCoordination(
   overrides: Partial<NonNullable<Registration["departmentCoordination"]>> = {},
@@ -1206,7 +1419,7 @@ describe("Gestão de inscrições por evento", () => {
       screen.queryByRole("link", { name: /Preparar campanha/ }),
     ).not.toBeInTheDocument();
   });
-  it("alterna Lista e Cards em tela grande sem perder filtros, página ou recarregar inscrições", async () => {
+  it("alterna Lista e Cards em tela grande sem perder filtros ou recarregar inscrições", async () => {
     wideLandscapeViewport = true;
     total = 45;
     show(
@@ -1237,7 +1450,7 @@ describe("Gestão de inscrições por evento", () => {
     expect(params.get("q")).toBe("Maria");
     expect(params.get("sort")).toBe("NAME_DESC");
     expect(params.get("origin")).toBe("IMPORT");
-    expect(params.get("page")).toBe("2");
+    expect(params.has("page")).toBe(false);
     expect(queries()).toHaveLength(before);
     fireEvent.click(within(modes).getByRole("button", { name: "Lista" }));
     expect(screen.getByRole("table")).toBeVisible();
@@ -1525,10 +1738,10 @@ describe("Gestão de inscrições por evento", () => {
     );
     await ready();
     expect(screen.getByRole("searchbox")).toHaveValue("Maria");
+    expect(screen.getByRole("combobox", { name: "Ordenar" })).toBeVisible();
     expect(
-      screen.getByRole("combobox", { name: "Ordenar" }),
+      screen.getByRole("button", { name: "Atualizar inscrições" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Atualizar inscrições" })).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Recusadas e canceladas ocultas" }),
     ).toBeVisible();
@@ -1551,7 +1764,9 @@ describe("Gestão de inscrições por evento", () => {
     const filters = screen.getByRole("button", { name: /^Filtros/ });
     expect(filters).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(filters);
-    expect(screen.queryByRole("combobox", { name: "Origem" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Origem" }),
+    ).not.toBeInTheDocument();
     fireEvent.click(filters);
     expect(screen.getByRole("combobox", { name: "Origem" })).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -1575,17 +1790,13 @@ describe("Gestão de inscrições por evento", () => {
     fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toHaveValue("Maria");
-    expect(
-      screen.getByRole("button", { name: "Filtros" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Filtros" })).toBeVisible();
   });
   it("preserva ordenação ao passar de celular para desktop", async () => {
     mobileViewport = true;
     show();
     await ready();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Filtros/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: /Filtros/ }));
     fireEvent.change(screen.getByRole("combobox", { name: "Ordenar" }), {
       target: { value: "ACCEPTED_FIRST" },
     });
@@ -1712,7 +1923,7 @@ describe("Gestão de inscrições por evento", () => {
       await screen.findByRole("button", { name: /3º Acampamento FAC/ }),
     ).toBeVisible();
   });
-  it("preserva link de ficha fora da página atual e descobre o evento quando omitido", async () => {
+  it("preserva link de ficha fora do lote carregado e descobre o evento quando omitido", async () => {
     items = [];
     total = 0;
     show("/organizacao/org/inscricoes?inscricao=elsewhere");
@@ -1784,7 +1995,7 @@ describe("Gestão de inscrições por evento", () => {
     ["Espiritualidade", "spirituality", "SIM"],
     ["Espiritualidade", "spirituality", "NAO"],
   ])(
-    "filtra %s por %s=%s e volta à primeira página",
+    "filtra %s por %s=%s e carrega o primeiro lote",
     async (label, key, value) => {
       total = 25;
       show(
@@ -1824,8 +2035,9 @@ describe("Gestão de inscrições por evento", () => {
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&presence=VOU&spirituality=SEM_RESPOSTA&q=Maria",
     );
     await ready();
-    expect(screen.getByRole("button", { name: "Filtros, 2 ativos" }))
-      .toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: "Filtros, 2 ativos" }),
+    ).toHaveAttribute("aria-expanded", "true");
     const camp = screen.getByRole("combobox", {
       name: "Participação no acampamento",
     });
@@ -1852,7 +2064,7 @@ describe("Gestão de inscrições por evento", () => {
     expect(meeting).toHaveValue("");
   });
   it.each([false, true])(
-    "filtra equipe/departamento preservando contexto e primeira página (celular: %s)",
+    "filtra equipe/departamento preservando contexto e reiniciando os lotes (celular: %s)",
     async (mobile) => {
       mobileViewport = mobile;
       total = 45;
@@ -1902,8 +2114,9 @@ describe("Gestão de inscrições por evento", () => {
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&team=NONE&presence=VOU&spirituality=SIM&q=Maria",
     );
     await ready();
-    expect(screen.getByRole("button", { name: "Filtros, 3 ativos" }))
-      .toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByRole("button", { name: "Filtros, 3 ativos" }),
+    ).toHaveAttribute("aria-expanded", "true");
     const team = screen.getByRole("combobox", { name: "Equipe/departamento" });
     expect(team).toHaveValue("NONE");
     expect(

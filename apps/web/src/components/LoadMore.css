@@ -1,0 +1,10 @@
+.list-load-more {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+
+.list-load-more > button {
+  min-height: 44px;
+}

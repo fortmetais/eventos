@@ -161,6 +161,8 @@ try {
         limitedDepartment: null,
         displaced: false,
         changes: [],
+        attendanceRequests: [],
+        fullRosterRequests: 0,
       };
     const event = {
       id: eventId,
@@ -224,6 +226,49 @@ try {
         ),
         history: [],
       });
+    };
+    const foldAttendanceName = (value) =>
+      value
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .toLowerCase();
+    const attendanceGroup = (person, departments) =>
+      departments.some(({ id }) => id === person.departmentId)
+        ? person.departmentId
+        : "unassigned";
+    const attendanceSummary = (detail, changed) => {
+      const current = visibleDetail(detail);
+      const departments = current.meeting.departments ?? [];
+      const active = current.attendees.filter((person) => !person.excludedAt);
+      return {
+        ...current,
+        attendees: changed ? [changed] : [],
+        attendanceDepartmentCounts: Object.fromEntries(
+          [...departments.map(({ id }) => id), "unassigned"].map((id) => {
+            const matching = active.filter(
+              (person) => attendanceGroup(person, departments) === id,
+            );
+            return [
+              id,
+              {
+                total: matching.length,
+                present: matching.filter(
+                  (person) => person.presence === "PRESENT",
+                ).length,
+                absent: matching.filter(
+                  (person) => person.presence === "ABSENT",
+                ).length,
+                notMarked: matching.filter(
+                  (person) => person.presence === "NOT_MARKED",
+                ).length,
+              },
+            ];
+          }),
+        ),
+        excludedAttendees: current.attendees
+          .filter((person) => person.excludedAt)
+          .map(({ id, name }) => ({ id, name })),
+      };
     };
     const attendee = (candidate) => ({
       ...candidate,
@@ -385,7 +430,7 @@ try {
         history(detail, "MEETING_CREATED");
         state.meetings.push(detail);
         state.changes.push("create");
-        return json(route, detail, 201);
+        return json(route, attendanceSummary(detail), 201);
       }
       if (url.pathname.startsWith(`${base}/meetings/`)) {
         const [meetingId, operation, attendeeId] = url.pathname
@@ -393,7 +438,57 @@ try {
           .split("/");
         const detail = state.meetings.find((d) => d.meeting.id === meetingId);
         assert(detail, `Reunião fictícia reconhecida: ${meetingId}`);
-        if (method === "GET") return json(route, visibleDetail(detail));
+        const summary = url.searchParams.get("attendance") === "summary";
+        if (method === "GET" && operation === "attendees") {
+          const visible = visibleDetail(detail);
+          const departments = visible.meeting.departments ?? [];
+          const presence = url.searchParams.get("presence");
+          const departmentId = url.searchParams.get("departmentId");
+          const name = foldAttendanceName(url.searchParams.get("q") ?? "");
+          const page = Number(url.searchParams.get("page"));
+          const pageSize = Number(url.searchParams.get("pageSize"));
+          assert.equal(pageSize, 50);
+          assert(page >= 1);
+          state.attendanceRequests.push({
+            page,
+            pageSize,
+            name,
+            presence,
+            departmentId,
+          });
+          const matching = visible.attendees.filter(
+            (person) =>
+              !person.excludedAt &&
+              (!departmentId ||
+                attendanceGroup(person, departments) === departmentId) &&
+              (!presence || person.presence === presence) &&
+              foldAttendanceName(person.name).includes(name),
+          );
+          const order = new Map(
+            departments.map(({ id }, index) => [id, index]),
+          );
+          const rank = (person) =>
+            order.get(person.departmentId) ?? departments.length;
+          matching.sort(
+            (first, second) =>
+              rank(first) - rank(second) ||
+              first.name.localeCompare(second.name, "pt-BR") ||
+              first.id.localeCompare(second.id),
+          );
+          return json(route, {
+            items: matching.slice((page - 1) * pageSize, page * pageSize),
+            total: matching.length,
+            page,
+            pageSize,
+          });
+        }
+        if (method === "GET") {
+          if (!summary) state.fullRosterRequests++;
+          return json(
+            route,
+            summary ? attendanceSummary(detail) : visibleDetail(detail),
+          );
+        }
         const body = request.postDataJSON();
         if (operation === "roster-preview")
           return json(route, {
@@ -439,7 +534,10 @@ try {
             notes: person.notes,
           });
           state.changes.push("attendee");
-          return json(route, visibleDetail(detail));
+          return json(
+            route,
+            summary ? attendanceSummary(detail, person) : visibleDetail(detail),
+          );
         }
         assert.equal(body.revision, detail.meeting.revision);
         if (operation === "lifecycle") {
@@ -487,7 +585,10 @@ try {
           });
           state.changes.push("metadata");
         }
-        return json(route, counts(detail));
+        return json(
+          route,
+          summary ? attendanceSummary(detail) : counts(detail),
+        );
       }
       if (url.pathname.startsWith("/api/v1/")) {
         failures.push(`Chamada inesperada: ${method} ${url.pathname}`);
@@ -870,9 +971,51 @@ try {
         state.changes.includes("reopen") &&
         state.changes.includes("cancel"),
     );
+    const roster = state.meetings[0];
+    roster.attendees.push(
+      ...Array.from({ length: 55 }, (_, index) =>
+        attendee({
+          identityKey: `person:${id(500 + index)}`,
+          name: `Participante Rolagem ${String(index + 1).padStart(2, "0")}`,
+          protocol: null,
+          groupLabel: "SECRETARIA",
+          departmentId,
+        }),
+      ),
+    );
+    const beforePages = state.attendanceRequests.length;
+    const beforeFullRoster = state.fullRosterRequests;
+    await page.reload();
+    const firstLoaded = page.getByRole("article", {
+      name: "Participante Rolagem 01",
+    });
+    const later = page.getByRole("article", {
+      name: "Participante Rolagem 55",
+    });
+    await expect(firstLoaded).toBeVisible();
+    await expect(later).toHaveCount(0);
+    assert.deepEqual(
+      state.attendanceRequests.slice(beforePages).map(({ page }) => page),
+      [1],
+    );
+    assert.equal(state.fullRosterRequests, beforeFullRoster);
+    await page.getByTestId("load-more-sentinel").scrollIntoViewIfNeeded();
+    await expect(later).toBeVisible();
+    assert.deepEqual(
+      state.attendanceRequests.slice(beforePages).map(({ page }) => page),
+      [1, 2],
+    );
+    assert.equal(state.fullRosterRequests, beforeFullRoster);
+    await page
+      .getByRole("searchbox", { name: "Pesquisar participante" })
+      .fill("rolagem 55");
+    await expect(firstLoaded).toHaveCount(0);
+    await expect(later).toBeVisible();
+    assert.equal(state.attendanceRequests.at(-1).page, 1);
+    assert.equal(state.attendanceRequests.at(-1).name, "rolagem 55");
     assert.deepEqual(failures, []);
     console.log(
-      `Reuniões ${width}px: criação, edição, chamada por departamento, atualização, conclusão, reabertura e conflito aprovados.`,
+      `Reuniões ${width}px: criação, edição, chamada por departamento, rolagem e filtros, atualização, conclusão, reabertura e conflito aprovados.`,
     );
     await context.close();
   }

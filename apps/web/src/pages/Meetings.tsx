@@ -425,7 +425,7 @@ function CreateMeeting({
     setBusy(true);
     setError("");
     try {
-      const detail = await api<MeetingDetail>(base, {
+      const detail = await api<MeetingDetail>(`${base}?attendance=summary`, {
         method: "POST",
         body: {
           title: title.trim(),

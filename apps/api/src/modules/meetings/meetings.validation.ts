@@ -123,4 +123,21 @@ export const meetingQuery = pageQuery.extend({
   from: dateBoundary(false).optional(),
   to: dateBoundary(true).optional(),
 });
+export const meetingDetailQuery = z.object({
+  attendance: z.literal("summary").optional(),
+});
+export const meetingAttendanceQuery = pageQuery.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(180).optional(),
+  presence: presence.optional(),
+  departmentId: z
+    .union([
+      id.transform((value) => value.toLowerCase()),
+      z.literal("unassigned"),
+    ])
+    .optional(),
+});
+export type MeetingDetailMode = z.infer<
+  typeof meetingDetailQuery
+>["attendance"];
 export type MeetingGroup = z.infer<typeof groupSchema>;

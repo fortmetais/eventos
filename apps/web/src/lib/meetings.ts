@@ -66,6 +66,16 @@ export interface MeetingDetail {
     reopen: boolean;
   };
 }
+export interface MeetingAttendanceDetail extends MeetingDetail {
+  attendanceDepartmentCounts: Record<string, MeetingSummary["counts"]>;
+  excludedAttendees: Pick<MeetingAttendee, "id" | "name">[];
+}
+export interface MeetingAttendancePage {
+  items: MeetingAttendee[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
 export interface MeetingRosterPreview {
   revision: number;
   additions: MeetingCandidate[];

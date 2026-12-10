@@ -136,6 +136,7 @@ const operations: Operation[] = [
     summary:
       "Criar reunião e lista histórica de participantes na mesma transação",
     body: "Para reuniões de departamento, aceita departmentIds como lista de IDs ou departmentId para um único departamento.",
+    query: ["attendance"],
   },
   ...["get", "patch"].map((method) => ({
     method,
@@ -143,20 +144,32 @@ const operations: Operation[] = [
     security: "account" as const,
     summary:
       method === "get"
-        ? "Consultar as seções de presença e os totais autorizados para o gestor"
+        ? "Consultar a reunião. Use attendance=summary para obter totais autorizados, totais por departamento e participantes retirados sem carregar a chamada completa. A consulta completa pode ser usada para impressão."
         : "Editar dados da reunião aberta pelo autor ou por um gestor de nível superior no mesmo escopo",
+    query: ["attendance"],
   })),
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees",
+    security: "account",
+    summary:
+      "Listar participantes ativos dentro do alcance autorizado. A pesquisa, presença e departamento são aplicados antes da paginação de 50 por padrão. Use departmentId=unassigned para participantes sem departamento identificado.",
+    query: ["page", "pageSize", "q", "presence", "departmentId"],
+    response: "MeetingAttendancePage",
+  },
   {
     method: "patch",
     path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}",
     security: "account",
     summary:
-      "Marcar presença ou salvar observação individual no departamento autorizado",
+      "Marcar presença ou salvar observação individual no departamento autorizado. Com attendance=summary, o retorno traz totais da chamada e apenas o participante atualizado.",
+    query: ["attendance"],
   },
   ...["lifecycle", "roster-preview", "roster"].map((action) => ({
     method: "post",
     path: `/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/${action}`,
     security: "account" as const,
+    query: action === "roster-preview" ? undefined : ["attendance"],
     summary:
       action === "lifecycle"
         ? "Concluir, reabrir ou cancelar sem apagar a chamada"
@@ -872,6 +885,49 @@ const organization = {
   logoUrl: { type: "string", format: "uri", nullable: true },
 };
 const schemas = {
+  MeetingAttendancePage: object(
+    {
+      items: {
+        type: "array",
+        maxItems: 100,
+        items: object(
+          {
+            id: uuid,
+            identityKey: string,
+            name: string,
+            protocol: { ...string, nullable: true },
+            groupLabel: { ...string, nullable: true },
+            departmentId: { ...uuid, nullable: true },
+            presence: { ...string, enum: ["NOT_MARKED", "PRESENT", "ABSENT"] },
+            notes: string,
+            revision: { type: "integer", minimum: 0 },
+            markedAt: { ...string, format: "date-time", nullable: true },
+            excludedAt: { ...string, format: "date-time", nullable: true },
+            outsideGroup: boolean,
+            invitationPending: boolean,
+          },
+          [
+            "id",
+            "identityKey",
+            "name",
+            "protocol",
+            "groupLabel",
+            "departmentId",
+            "presence",
+            "notes",
+            "revision",
+            "markedAt",
+            "excludedAt",
+            "outsideGroup",
+          ],
+        ),
+      },
+      page: { type: "integer", minimum: 1 },
+      pageSize: { type: "integer", minimum: 1, maximum: 100 },
+      total: { type: "integer", minimum: 0 },
+    },
+    ["items", "page", "pageSize", "total"],
+  ),
   RegistrationPaymentReceipt: object(
     {
       id: uuid,

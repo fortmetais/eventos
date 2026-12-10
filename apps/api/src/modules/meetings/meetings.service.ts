@@ -16,6 +16,10 @@ import {
 import { grantIneligibilityReason } from "../access-management/access-grant-eligibility.js";
 import { json } from "../../core/security.js";
 import {
+  normalizeNameSql,
+  normalizeSearch,
+} from "../registrations/registrations.repository.js";
+import {
   availableMeetingDepartments,
   hasMeetingEventScope,
   managesMeetingGroup,
@@ -31,11 +35,13 @@ import {
   attendeeUpdateInput,
   candidateGroupQuery,
   lifecycleInput,
+  meetingAttendanceQuery,
   meetingCreateInput,
   meetingQuery,
   meetingUpdateInput,
   rosterInput,
   rosterPreviewInput,
+  type MeetingDetailMode,
   type MeetingGroup,
 } from "./meetings.validation.js";
 
@@ -50,6 +56,24 @@ type ScopedMeeting = Prisma.EventMeetingGetPayload<{
   include: typeof meetingScopeInclude;
 }>;
 type MeetingDepartmentSummary = { id: string; name: string };
+type AttendanceCounts = ReturnType<typeof emptyAttendanceCounts>;
+const emptyAttendanceCounts = () => ({
+  total: 0,
+  present: 0,
+  absent: 0,
+  notMarked: 0,
+});
+
+function countAttendance(
+  counts: AttendanceCounts,
+  presence: string,
+  quantity = 1,
+) {
+  counts.total += quantity;
+  if (presence === "PRESENT") counts.present += quantity;
+  if (presence === "ABSENT") counts.absent += quantity;
+  if (presence === "NOT_MARKED") counts.notMarked += quantity;
+}
 
 const meetingAttendeeInclude = {
   registrationInvitation: { select: { registrationId: true } },
@@ -472,10 +496,9 @@ export class MeetingsService {
   private async summary(
     db: AccessDatabase,
     meeting: ScopedMeeting,
-    rows: MeetingAttendee[],
+    counts: AttendanceCounts,
     visibleDepartmentIds: string[] | null,
   ) {
-    const attendees = rows.filter((a) => !a.excludedAt);
     const departments = [
       ...(meeting.departmentId && meeting.department
         ? [{ id: meeting.departmentId, name: meeting.department.name }]
@@ -514,12 +537,7 @@ export class MeetingsService {
       status: meeting.status,
       revision: meeting.revision,
       notes: meeting.notes,
-      counts: {
-        total: attendees.length,
-        present: attendees.filter((a) => a.presence === "PRESENT").length,
-        absent: attendees.filter((a) => a.presence === "ABSENT").length,
-        notMarked: attendees.filter((a) => a.presence === "NOT_MARKED").length,
-      },
+      counts,
       createdAt: meeting.createdAt,
       updatedAt: meeting.updatedAt,
     };
@@ -731,6 +749,181 @@ export class MeetingsService {
     };
   }
 
+  private attendeeScope(
+    meetingId: string,
+    visibleDepartmentIds: string[] | null,
+  ) {
+    return {
+      meetingId,
+      ...(visibleDepartmentIds !== null && {
+        departmentId: { in: visibleDepartmentIds },
+      }),
+    } satisfies Prisma.MeetingAttendeeWhereInput;
+  }
+
+  private async displayAttendees(
+    db: AccessDatabase,
+    meeting: ScopedMeeting,
+    rows: MeetingAttendeeRow[],
+    visibleDepartmentIds: string[] | null,
+  ) {
+    if (!rows.length) return [];
+    const current = await this.candidates(
+      db,
+      meeting.organizationId,
+      meeting.eventId,
+      visibleDepartmentIds
+        ? { ...meeting, departmentIds: visibleDepartmentIds }
+        : meeting,
+      rows,
+    );
+    const redactGroupLabel =
+      visibleDepartmentIds !== null && meeting.additionalDepartments.length > 0;
+    const names = new Map(
+      meeting.additionalDepartments.map(({ departmentId, department }) => [
+        departmentId,
+        department.name,
+      ]),
+    );
+    if (meeting.departmentId && meeting.department)
+      names.set(meeting.departmentId, meeting.department.name);
+    return rows.map((row) =>
+      this.attendee(
+        row,
+        current,
+        redactGroupLabel
+          ? (names.get(row.departmentId ?? "") ?? null)
+          : row.groupLabelSnapshot,
+      ),
+    );
+  }
+
+  async attendance(
+    actorId: string,
+    organizationId: string,
+    eventId: string,
+    meetingId: string,
+    query: unknown,
+  ) {
+    const input = meetingAttendanceQuery.parse(query);
+    const auth = await this.authorize(
+      this.db,
+      actorId,
+      organizationId,
+      eventId,
+    );
+    const meeting = await this.meeting(this.db, auth, eventId, meetingId);
+    const visible = visibleMeetingDepartmentIds(auth, eventId, meeting);
+    const departments = visible ?? meetingDepartmentIds(meeting);
+    const departmentOrder =
+      departments.length > 0
+        ? Prisma.sql`array_position(ARRAY[${Prisma.join(departments.map((id) => Prisma.sql`${id}::uuid`))}], a.departamento_id) NULLS LAST,`
+        : Prisma.empty;
+    const clauses = [
+      Prisma.sql`a.reuniao_id = ${meeting.id}::uuid AND a.retirado_em IS NULL`,
+    ];
+    if (visible !== null)
+      clauses.push(
+        visible.length
+          ? Prisma.sql`a.departamento_id IN (${Prisma.join(visible.map((id) => Prisma.sql`${id}::uuid`))})`
+          : Prisma.sql`FALSE`,
+      );
+    if (input.presence)
+      clauses.push(Prisma.sql`a.presenca = ${input.presence}`);
+    if (input.q)
+      clauses.push(
+        Prisma.sql`strpos(${normalizeNameSql(Prisma.sql`a.nome_original`)}, ${normalizeSearch(input.q)}) > 0`,
+      );
+    if (input.departmentId === "unassigned") {
+      clauses.push(
+        meeting.groupKind !== "DEPARTMENT"
+          ? Prisma.sql`FALSE`
+          : departments.length
+            ? Prisma.sql`(a.departamento_id IS NULL OR a.departamento_id NOT IN (${Prisma.join(departments.map((id) => Prisma.sql`${id}::uuid`))}))`
+            : Prisma.sql`TRUE`,
+      );
+    } else if (input.departmentId) {
+      clauses.push(
+        departments.includes(input.departmentId)
+          ? Prisma.sql`a.departamento_id = ${input.departmentId}::uuid`
+          : Prisma.sql`FALSE`,
+      );
+    }
+    const [page] = await this.db.$queryRaw<{ ids: string[]; total: number }[]>`
+      WITH matched AS (
+        SELECT a.participante_reuniao_id, a.nome_original, a.departamento_id
+        FROM eventos.participantes_reuniao a
+        WHERE ${Prisma.join(clauses, " AND ")}
+      ) SELECT
+        (SELECT count(*)::int FROM matched) AS total,
+        ARRAY(SELECT a.participante_reuniao_id FROM matched a
+          ORDER BY ${departmentOrder} a.nome_original ASC, a.participante_reuniao_id ASC
+          LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}) AS ids`;
+    const rows = page.ids.length
+      ? await this.db.meetingAttendee.findMany({
+          where: {
+            ...this.attendeeScope(meeting.id, visible),
+            id: { in: page.ids },
+            excludedAt: null,
+          },
+          include: meetingAttendeeInclude,
+        })
+      : [];
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const ordered = page.ids.flatMap((id) => {
+      const row = byId.get(id);
+      return row ? [row] : [];
+    });
+    return {
+      items: await this.displayAttendees(this.db, meeting, ordered, visible),
+      total: page.total,
+      page: input.page,
+      pageSize: input.pageSize,
+    };
+  }
+
+  private async attendanceSummary(
+    db: AccessDatabase,
+    meeting: ScopedMeeting,
+    visible: string[] | null,
+  ) {
+    const scope = this.attendeeScope(meeting.id, visible);
+    const [groups, excluded] = await Promise.all([
+      db.meetingAttendee.groupBy({
+        by: ["departmentId", "presence"],
+        where: { ...scope, excludedAt: null },
+        _count: { _all: true },
+      }),
+      db.meetingAttendee.findMany({
+        where: { ...scope, excludedAt: { not: null } },
+        select: { id: true, nameSnapshot: true },
+        orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
+      }),
+    ]);
+    const counts = emptyAttendanceCounts();
+    const known = new Set(visible ?? meetingDepartmentIds(meeting));
+    const attendanceDepartmentCounts: Record<string, AttendanceCounts> = {};
+    for (const group of groups) {
+      countAttendance(counts, group.presence, group._count._all);
+      if (meeting.groupKind !== "DEPARTMENT") continue;
+      const id =
+        group.departmentId && known.has(group.departmentId)
+          ? group.departmentId
+          : "unassigned";
+      const department = (attendanceDepartmentCounts[id] ??=
+        emptyAttendanceCounts());
+      countAttendance(department, group.presence, group._count._all);
+    }
+    return {
+      counts,
+      attendanceDepartmentCounts,
+      excludedAttendees: excluded.map(({ id, nameSnapshot }) => ({
+        id,
+        name: nameSnapshot,
+      })),
+    };
+  }
+
   private async canEditMetadata(
     db: AccessDatabase,
     auth: OrganizationAuthorization,
@@ -770,6 +963,8 @@ export class MeetingsService {
     db: AccessDatabase,
     auth: OrganizationAuthorization,
     meeting: ScopedMeeting,
+    mode?: MeetingDetailMode,
+    updatedAttendee?: MeetingAttendeeRow,
   ) {
     const visibleDepartmentIds = visibleMeetingDepartmentIds(
       auth,
@@ -780,25 +975,24 @@ export class MeetingsService {
     const canViewHistory =
       visibleDepartmentIds === null ||
       meeting.additionalDepartments.length === 0;
-    const rows = await db.meetingAttendee.findMany({
-      where: {
-        meetingId: meeting.id,
-        ...(visibleDepartmentIds && {
-          departmentId: { in: visibleDepartmentIds },
-        }),
-      },
-      include: meetingAttendeeInclude,
-      orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
-    });
-    const current = await this.candidates(
-      db,
-      meeting.organizationId,
-      meeting.eventId,
-      visibleDepartmentIds
-        ? { ...meeting, departmentIds: visibleDepartmentIds }
-        : meeting,
-      rows,
-    );
+    const compact = mode === "summary";
+    const rows = compact
+      ? updatedAttendee
+        ? [updatedAttendee]
+        : []
+      : await db.meetingAttendee.findMany({
+          where: this.attendeeScope(meeting.id, visibleDepartmentIds),
+          include: meetingAttendeeInclude,
+          orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
+        });
+    const aggregates = compact
+      ? await this.attendanceSummary(db, meeting, visibleDepartmentIds)
+      : null;
+    const counts = aggregates?.counts ?? emptyAttendanceCounts();
+    if (!aggregates) {
+      for (const row of rows)
+        if (!row.excludedAt) countAttendance(counts, row.presence);
+    }
     const history = canViewHistory
       ? await db.auditLog.findMany({
           where: {
@@ -816,21 +1010,24 @@ export class MeetingsService {
           },
         })
       : [];
-    const summary = await this.summary(db, meeting, rows, visibleDepartmentIds);
-    const departmentNames = new Map(
-      summary.departments.map(({ id, name }) => [id, name]),
+    const summary = await this.summary(
+      db,
+      meeting,
+      counts,
+      visibleDepartmentIds,
     );
     return {
       meeting: summary,
-      attendees: rows.map((a) =>
-        this.attendee(
-          a,
-          current,
-          canViewHistory
-            ? a.groupLabelSnapshot
-            : (departmentNames.get(a.departmentId ?? "") ?? null),
-        ),
+      attendees: await this.displayAttendees(
+        db,
+        meeting,
+        rows,
+        visibleDepartmentIds,
       ),
+      ...(aggregates && {
+        attendanceDepartmentCounts: aggregates.attendanceDepartmentCounts,
+        excludedAttendees: aggregates.excludedAttendees,
+      }),
       history: history.map(({ actor, ...entry }) => ({
         ...entry,
         actorName:
@@ -858,6 +1055,7 @@ export class MeetingsService {
     organizationId: string,
     eventId: string,
     meetingId: string,
+    mode?: MeetingDetailMode,
   ) {
     const auth = await this.authorize(
       this.db,
@@ -869,6 +1067,7 @@ export class MeetingsService {
       this.db,
       auth,
       await this.meeting(this.db, auth, eventId, meetingId),
+      mode,
     );
   }
 
@@ -970,6 +1169,7 @@ export class MeetingsService {
     organizationId: string,
     eventId: string,
     raw: unknown,
+    mode?: MeetingDetailMode,
   ) {
     const input = meetingCreateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
@@ -1032,7 +1232,7 @@ export class MeetingsService {
         groupKey: meetingGroupKey(input),
         participants: selected.length,
       });
-      return this.detail(tx, auth, meeting);
+      return this.detail(tx, auth, meeting, mode);
     });
   }
 
@@ -1042,6 +1242,7 @@ export class MeetingsService {
     eventId: string,
     meetingId: string,
     raw: unknown,
+    mode?: MeetingDetailMode,
   ) {
     const input = meetingUpdateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
@@ -1078,7 +1279,7 @@ export class MeetingsService {
           notes: next.notes,
         },
       });
-      return this.detail(tx, auth, next);
+      return this.detail(tx, auth, next, mode);
     });
   }
 
@@ -1089,6 +1290,7 @@ export class MeetingsService {
     meetingId: string,
     attendeeId: string,
     raw: unknown,
+    mode?: MeetingDetailMode,
   ) {
     const input = attendeeUpdateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
@@ -1101,15 +1303,17 @@ export class MeetingsService {
           excludedAt: null,
           ...(departmentIds ? { departmentId: { in: departmentIds } } : {}),
         },
+        include: meetingAttendeeInclude,
       });
       assert(row, 404, "Participante não encontrado nesta reunião.");
       if (row.revision !== input.revision) throw conflict();
       const nextPresence = input.presence ?? row.presence;
       const changed = nextPresence !== row.presence;
       if (!changed && (input.notes === undefined || input.notes === row.notes))
-        return this.detail(tx, auth, meeting);
-      await tx.meetingAttendee.update({
+        return this.detail(tx, auth, meeting, mode, row);
+      const updated = await tx.meetingAttendee.update({
         where: { id: row.id },
+        include: meetingAttendeeInclude,
         data: {
           presence: input.presence,
           notes: input.notes,
@@ -1134,7 +1338,7 @@ export class MeetingsService {
         before: { presence: row.presence, notes: row.notes },
         after: { presence: nextPresence, notes: input.notes ?? row.notes },
       });
-      return this.detail(tx, auth, next);
+      return this.detail(tx, auth, next, mode, updated);
     });
   }
 
@@ -1144,6 +1348,7 @@ export class MeetingsService {
     eventId: string,
     meetingId: string,
     raw: unknown,
+    mode?: MeetingDetailMode,
   ) {
     const input = lifecycleInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
@@ -1178,7 +1383,7 @@ export class MeetingsService {
         `MEETING_${input.action === "reopen" ? "REOPENED" : input.action === "complete" ? "COMPLETED" : "CANCELLED"}`,
         { before: meeting.status, after: status },
       );
-      return this.detail(tx, auth, next);
+      return this.detail(tx, auth, next, mode);
     });
   }
 
@@ -1258,6 +1463,7 @@ export class MeetingsService {
     eventId: string,
     meetingId: string,
     raw: unknown,
+    mode?: MeetingDetailMode,
   ) {
     const input = rosterInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
@@ -1315,7 +1521,7 @@ export class MeetingsService {
         added: [...addKeys],
         excluded: [...removeIds],
       });
-      return this.detail(tx, auth, next);
+      return this.detail(tx, auth, next, mode);
     });
   }
 }

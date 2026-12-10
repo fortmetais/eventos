@@ -522,9 +522,6 @@
     display: block;
     min-width: 0;
   }
-  .meeting-mobile-department-filtered {
-    display: none;
-  }
   .meeting-attendee {
     padding: 0.7rem 0.9rem 0.2rem;
   }

@@ -781,6 +781,18 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       expect(marked.body.attendees).toContainEqual(
         expect.objectContaining({ id: selected.id, presence: "PRESENT" }),
       );
+      const attendancePath = `${meetings}/${meeting.id}/attendees`;
+      const pendingPage = await request(app)
+        .get(attendancePath)
+        .query({ presence: "PRESENT" })
+        .set(auth())
+        .expect(200);
+      expect(pendingPage.body).toMatchObject({
+        total: 1,
+        items: [
+          { id: selected.id, invitationPending: true, presence: "PRESENT" },
+        ],
+      });
 
       const credential = await open(first);
       await fill(credential);
@@ -805,6 +817,22 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
           (item: { protocol: string }) => item.protocol === completed.protocol,
         ),
       ).toHaveLength(1);
+      const finalPage = await request(app)
+        .get(attendancePath)
+        .query({ presence: "PRESENT" })
+        .set(auth())
+        .expect(200);
+      expect(finalPage.body).toMatchObject({
+        total: 1,
+        items: [
+          {
+            id: selected.id,
+            protocol: completed.protocol,
+            invitationPending: false,
+            outsideGroup: false,
+          },
+        ],
+      });
       const changes = await request(app)
         .post(`${meetings}/${meeting.id}/roster-preview`)
         .set(auth())

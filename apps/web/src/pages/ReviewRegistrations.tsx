@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -37,6 +38,7 @@ import {
   TeamCoordinators,
 } from "../components/EventCoordination";
 import { Modal } from "../components/Modal";
+import { LoadMore } from "../components/LoadMore";
 import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
 import {
   RegistrationCorrectionsHistory,
@@ -49,6 +51,7 @@ import { RegistrationShareActions } from "../components/RegistrationShareActions
 import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
+import { useRemotePages } from "../lib/useRemotePages";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { api } from "../lib/api";
 import {
@@ -225,10 +228,6 @@ export function ReviewRegistrations() {
   const sort = Object.hasOwn(sorts, search.get("sort") ?? "")
     ? (search.get("sort") as Sort)
     : "NAME_ASC";
-  const page = Math.max(
-    1,
-    Math.min(100000, Number.parseInt(search.get("page") ?? "1", 10) || 1),
-  );
   const searchQ = search.get("q") ?? "";
   const [query, setQuery] = useState(searchQ);
   const [showFilters, setShowFilters] = useState(
@@ -364,7 +363,7 @@ export function ReviewRegistrations() {
   useEffect(() => {
     if (query === searchQ) return;
     const timer = window.setTimeout(
-      () => changeSearch({ q: query.trim(), page: null }, true),
+      () => changeSearch({ q: query.trim() }, true),
       300,
     );
     return () => window.clearTimeout(timer);
@@ -375,13 +374,12 @@ export function ReviewRegistrations() {
       nextCampaign && explicitCampaign !== nextCampaign,
     );
     const updates: Record<string, string | null> = {};
+    if (search.has("page")) updates.page = null;
     if (shortEvent && explicitEvent !== shortEvent) updates.evento = shortEvent;
     if (campaignChanged && nextCampaign) updates.campaign = nextCampaign;
     if (campaignChanged && explicitCampaign) updates.team = null;
-    if ((campaignChanged && explicitCampaign) || (camper && spirituality)) {
+    if ((campaignChanged && explicitCampaign) || (camper && spirituality))
       updates.spirituality = null;
-      updates.page = null;
-    }
     if (Object.keys(updates).length) changeSearch(updates, true);
   }, [
     shortEvent,
@@ -390,11 +388,10 @@ export function ReviewRegistrations() {
     directRegistration,
     camper,
     spirituality,
+    search,
     changeSearch,
   ]);
   const params = new URLSearchParams({
-    page: String(page),
-    pageSize: "20",
     eventId,
     sort,
     includeClosed: String(includeClosed),
@@ -408,20 +405,27 @@ export function ReviewRegistrations() {
     ...(presence ? { presence } : {}),
     ...(!camper && spirituality ? { spirituality } : {}),
   });
-  const list = useRemote<ReviewPage>(
+  const list = useRemotePages<ReviewPage>(
     workspace && tab === "inscricoes"
       ? `/organizations/${organizationId}/registrations?${params}`
       : null,
   );
+  const registrationRows = useMemo(
+    () =>
+      new Map(
+        list.pages.flatMap(({ items }) =>
+          items.map((registration) => [registration.id, registration] as const),
+        ),
+      ),
+    [list.pages],
+  );
   useEffect(() => {
-    if (!pendingRegistration || list.loading || !list.data) return;
-    const current = list.data.items.find(
-      (item) => item.id === pendingRegistration.id,
-    );
+    if (!pendingRegistration || list.loading) return;
+    const current = registrationRows.get(pendingRegistration.id);
     if (!current || registrationPendingInformation(current).length === 0)
       setPendingRegistration(null);
     else if (current !== pendingRegistration) setPendingRegistration(current);
-  }, [pendingRegistration, list.data, list.loading]);
+  }, [pendingRegistration, registrationRows, list.loading]);
   const refresh = () => {
     list.refreshInBackground();
     events.refreshInBackground();
@@ -453,19 +457,6 @@ export function ReviewRegistrations() {
     teams.refreshInBackground,
     direct.refreshInBackground,
   ]);
-  useEffect(() => {
-    if (
-      list.data &&
-      !list.loading &&
-      page > 1 &&
-      (page - 1) * 20 >= list.data.total
-    ) {
-      changeSearch(
-        { page: String(Math.max(1, Math.ceil(list.data.total / 20))) },
-        true,
-      );
-    }
-  }, [list.data, list.loading, page, changeSearch]);
   useEffect(() => {
     setRows({});
     setTeamError("");
@@ -571,17 +562,15 @@ export function ReviewRegistrations() {
         },
       );
       if (currentContext.current !== operationContext) return;
-      list.setData((previous) =>
-        previous
-          ? {
-              ...previous,
-              items: previous.items.map((item) =>
-                item.id === registration.id
-                  ? { ...item, departmentCoordination: changed }
-                  : item,
-              ),
-            }
-          : previous,
+      list.setPages((previous) =>
+        previous.map((page) => ({
+          ...page,
+          items: page.items.map((item) =>
+            item.id === registration.id
+              ? { ...item, departmentCoordination: changed }
+              : item,
+          ),
+        })),
       );
       direct.setData((previous) =>
         previous?.id === registration.id
@@ -689,7 +678,6 @@ export function ReviewRegistrations() {
   function filter(key: string, value: string) {
     changeSearch({
       [key]: value,
-      page: null,
       ...(key === "status" && ["REJECTED", "CANCELLED"].includes(value)
         ? { includeClosed: "true" }
         : {}),
@@ -1077,25 +1065,25 @@ export function ReviewRegistrations() {
       </tr>
     );
   }
-  const registrationRows = new Map(
-    list.data?.items.map((registration) => [registration.id, registration]),
-  );
   const invitationRows = new Map(
-    list.data?.pendingInvitations?.map((invitation) => [
-      invitation.id,
-      invitation,
-    ]),
+    list.pages.flatMap(({ pendingInvitations }) =>
+      (pendingInvitations ?? []).map((invitation) => [invitation.id, invitation] as const),
+    ),
   );
-  const reviewRows = list.data?.order
-    ? list.data.order.map(({ kind, id }) => {
-        if (kind === "invitation") {
-          const invitation = invitationRows.get(id);
-          return invitation ? pendingInvitationRow(invitation) : null;
-        }
-        const registration = registrationRows.get(id);
-        return registration ? row(registration) : null;
-      })
-    : list.data?.items.map(row);
+  const rowOrder = new Map(
+    list.pages.flatMap(({ order, items }) =>
+      (order ?? items.map(({ id }) => ({ kind: "registration" as const, id })))
+        .map((entry) => [`${entry.kind}:${entry.id}`, entry] as const),
+    ),
+  );
+  const reviewRows = Array.from(rowOrder.values(), ({ kind, id }) => {
+    if (kind === "invitation") {
+      const invitation = invitationRows.get(id);
+      return invitation ? pendingInvitationRow(invitation) : null;
+    }
+    const registration = registrationRows.get(id);
+    return registration ? row(registration) : null;
+  });
 
   const filterOptions = (
     <>
@@ -1131,7 +1119,6 @@ export function ReviewRegistrations() {
         onClick={() =>
           changeSearch({
             includeClosed: String(!includeClosed),
-            page: null,
             ...(!includeClosed
               ? {}
               : ["REJECTED", "CANCELLED"].includes(status)
@@ -1710,7 +1697,6 @@ export function ReviewRegistrations() {
                           spirituality: null,
                           includeClosed: null,
                           sort: null,
-                          page: null,
                         })
                       }
                     >
@@ -1723,12 +1709,12 @@ export function ReviewRegistrations() {
               <div className="panel review-list-panel">
                 {list.loading ? (
                   <Loading />
-                ) : list.data && reviewRows?.length ? (
+                ) : reviewRows.length ? (
                   <>
                     <div className="review-list-caption">
                       <strong>
-                        {list.data.total}{" "}
-                        {list.data.total === 1
+                        {list.total}{" "}
+                        {list.total === 1
                           ? "inscrição encontrada"
                           : "inscrições encontradas"}
                       </strong>
@@ -1761,24 +1747,13 @@ export function ReviewRegistrations() {
                         {reviewRows}
                       </tbody>
                     </table>
-                    <div className="pagination">
-                      <button
-                        disabled={page === 1}
-                        onClick={() => changeSearch({ page: String(page - 1) })}
-                      >
-                        Anterior
-                      </button>
-                      <span>
-                        Página {page} de{" "}
-                        {Math.max(1, Math.ceil(list.data.total / 20))}
-                      </span>
-                      <button
-                        disabled={page * 20 >= list.data.total}
-                        onClick={() => changeSearch({ page: String(page + 1) })}
-                      >
-                        Próxima
-                      </button>
-                    </div>
+                    <LoadMore
+                      hasMore={list.hasMore}
+                      busy={list.loadingMore || list.refreshing}
+                      error={list.moreError}
+                      onLoad={list.loadMore}
+                      label="inscrições"
+                    />
                   </>
                 ) : (
                   !list.error && (

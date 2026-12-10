@@ -18,7 +18,10 @@ import { UnsavedChangesProvider } from "../lib/unsaved-changes";
 import { ApiError } from "../lib/api";
 import { Meetings } from "./Meetings";
 import { MeetingDetail } from "./MeetingDetail";
-import type { MeetingDetail as MeetingData } from "../lib/meetings";
+import type {
+  MeetingAttendee,
+  MeetingDetail as MeetingData,
+} from "../lib/meetings";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -50,6 +53,7 @@ vi.mock("./Organization", () => ({
 }));
 const base = "/organizations/org/events/event/meetings";
 const path = `${base}/meeting`;
+const summaryPath = `${path}?attendance=summary`;
 const groups = [
   {
     key: "DEPARTMENT:department",
@@ -141,6 +145,41 @@ function fixture(): MeetingData {
 }
 let data: MeetingData;
 let availableGroups = groups;
+
+function attendanceCounts(people: MeetingAttendee[]) {
+  return {
+    total: people.length,
+    present: people.filter((person) => person.presence === "PRESENT").length,
+    absent: people.filter((person) => person.presence === "ABSENT").length,
+    notMarked: people.filter((person) => person.presence === "NOT_MARKED")
+      .length,
+  };
+}
+
+function summary(changed?: MeetingAttendee) {
+  const active = data.attendees.filter((person) => !person.excludedAt);
+  const departmentIds = data.meeting.departments?.map(({ id }) => id) ?? [];
+  return structuredClone({
+    ...data,
+    attendees: changed ? [changed] : [],
+    attendanceDepartmentCounts: Object.fromEntries(
+      [...departmentIds, "unassigned"].map((id) => [
+        id,
+        attendanceCounts(
+          active.filter(({ departmentId }) =>
+            id === "unassigned"
+              ? !departmentIds.includes(departmentId ?? "")
+              : departmentId === id,
+          ),
+        ),
+      ]),
+    ),
+    excludedAttendees: data.attendees
+      .filter((person) => person.excludedAt)
+      .map(({ id, name }) => ({ id, name })),
+  });
+}
+
 beforeEach(() => {
   mocks.enabled = true;
   mocks.permissions = ["meeting.read", "meeting.manage"];
@@ -150,9 +189,13 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(
       async (
-        url: string,
+        rawUrl: string,
         options?: { method?: string; body?: Record<string, unknown> },
       ) => {
+        const { pathname: url, searchParams } = new URL(
+          rawUrl,
+          "https://fac.example.test",
+        );
         if (url.endsWith("/events"))
           return [
             { id: "event", slug: "3-fac-2027", name: "FAC Exemplo" },
@@ -189,8 +232,35 @@ beforeEach(() => {
             ],
             departures: [data.attendees[0]],
           };
+        if (url === `${path}/attendees`) {
+          const fold = (value: string) =>
+            value
+              .normalize("NFD")
+              .replace(/\p{Diacritic}/gu, "")
+              .toLowerCase();
+          const name = fold(searchParams.get("q") ?? "");
+          const presence = searchParams.get("presence");
+          const department = searchParams.get("departmentId");
+          const page = Number(searchParams.get("page") ?? 1);
+          const pageSize = Number(searchParams.get("pageSize") ?? 50);
+          const matching = data.attendees.filter(
+            (person) =>
+              !person.excludedAt &&
+              (!presence || person.presence === presence) &&
+              (!department ||
+                (person.departmentId ?? "unassigned") === department) &&
+              fold(person.name).includes(name),
+          );
+          return structuredClone({
+            items: matching.slice((page - 1) * pageSize, page * pageSize),
+            total: matching.length,
+            page,
+            pageSize,
+          });
+        }
         if (options?.method) {
           const body = options.body ?? {};
+          let changed: MeetingAttendee | undefined;
           if (url.includes("/attendees/")) {
             const person = data.attendees.find((item) =>
               url.endsWith(`/${item.id}`),
@@ -199,16 +269,10 @@ beforeEach(() => {
               person.presence = body.presence as typeof person.presence;
             if (body.notes !== undefined) person.notes = body.notes as string;
             person.revision++;
-            const active = data.attendees.filter((item) => !item.excludedAt);
-            data.meeting.counts = {
-              total: active.length,
-              present: active.filter((item) => item.presence === "PRESENT")
-                .length,
-              absent: active.filter((item) => item.presence === "ABSENT")
-                .length,
-              notMarked: active.filter((item) => item.presence === "NOT_MARKED")
-                .length,
-            };
+            data.meeting.counts = attendanceCounts(
+              data.attendees.filter((item) => !item.excludedAt),
+            );
+            changed = person;
           } else if (url.endsWith("/lifecycle")) {
             data.meeting.status =
               body.action === "complete"
@@ -224,11 +288,15 @@ beforeEach(() => {
                 data.meeting[key] = body[key] as string;
           }
           data.meeting.revision++;
-          return structuredClone(data);
+          return searchParams.get("attendance") === "summary"
+            ? summary(changed)
+            : structuredClone(data);
         }
-        if (url.startsWith(`${base}?`))
+        if (url === base)
           return { items: [data.meeting], total: 1, page: 1, pageSize: 20 };
-        return structuredClone(data);
+        return searchParams.get("attendance") === "summary"
+          ? summary()
+          : structuredClone(data);
       },
     );
 });
@@ -306,7 +374,7 @@ describe("Gestão de reuniões", () => {
       "href",
       "/organizacao/org/reunioes?evento=3-fac-2027&status=OPEN&page=2#lista",
     );
-    expect(mocks.api).toHaveBeenCalledWith(path, expect.anything());
+    expect(mocks.api).toHaveBeenCalledWith(summaryPath, expect.anything());
   });
   it("recusa o nome curto de um evento sem permissão para o detalhe", async () => {
     view("/reunioes/meeting?evento=outro-fac");
@@ -358,7 +426,7 @@ describe("Gestão de reuniões", () => {
     );
     await waitFor(() =>
       expect(mocks.api).toHaveBeenCalledWith(
-        base,
+        `${base}?attendance=summary`,
         expect.objectContaining({
           method: "POST",
           body: expect.objectContaining({
@@ -432,7 +500,7 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(submit);
     await waitFor(() =>
       expect(mocks.api).toHaveBeenCalledWith(
-        base,
+        `${base}?attendance=summary`,
         expect.objectContaining({
           method: "POST",
           body: expect.objectContaining({
@@ -497,10 +565,12 @@ describe("Gestão de reuniões", () => {
       screen.getByRole("searchbox", { name: "Pesquisar participante" }),
       { target: { value: "alice" } },
     );
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Cozinha" })).toBeNull(),
+    );
     expect(
-      secretary.getByRole("article", { name: "Álice Souza" }),
+      await screen.findByRole("article", { name: "Álice Souza" }),
     ).toBeVisible();
-    expect(screen.queryByRole("region", { name: "Cozinha" })).toBeNull();
   });
   it("mantém a marcação disponível ao coordenador sem controles da reunião inteira", async () => {
     data.meeting.departments = [{ id: "department", name: "Secretaria" }];
@@ -536,7 +606,7 @@ describe("Gestão de reuniões", () => {
     await screen.findByText("Presença de Álice Souza salva.");
     expect(department.getByText("1 presente")).toBeVisible();
     expect(mocks.api).toHaveBeenCalledWith(
-      `${path}/attendees/alice`,
+      `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
         method: "PATCH",
         body: { revision: 0, presence: "PRESENT" },
@@ -585,10 +655,14 @@ describe("Gestão de reuniões", () => {
         screen.getByRole("searchbox", { name: "Pesquisar participante" }),
         { target: { value: "alice" } },
       );
-      expect(screen.queryByRole("article", { name: "Carla Silva" })).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("article", { name: "Carla Silva" }),
+        ).toBeNull(),
+      );
 
       fireEvent.click(button);
-      expect(print).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
       const sheet = document.body.querySelector(
         ".meeting-attendance-print-sheet",
       );
@@ -623,6 +697,63 @@ describe("Gestão de reuniões", () => {
       await screen.findByRole("button", { name: "Imprimir lista de presença" }),
     ).toBeDisabled();
   });
+  it("busca a chamada em lotes de 50 e pesquisa registros fora do lote atual", async () => {
+    const template = data.attendees[0];
+    data.attendees = Array.from({ length: 53 }, (_, index) => ({
+      ...template,
+      id: `person-${index + 1}`,
+      name: `Participante ${String(index + 1).padStart(2, "0")}`,
+    }));
+    data.meeting.counts = attendanceCounts(data.attendees);
+    const { container } = view();
+    const renderedRows = () =>
+      container.querySelectorAll("article.meeting-attendee");
+    expect(
+      await screen.findByText("Participante 50", { exact: true }),
+    ).toBeVisible();
+    expect(screen.queryByText("Participante 51", { exact: true })).toBeNull();
+    expect(mocks.api).not.toHaveBeenCalledWith(path, expect.anything());
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      fireEvent.click(
+        screen.getByText("Imprimir lista de presença", { exact: true }),
+      );
+      await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+      const sheet = document.body.querySelector(
+        ".meeting-attendance-print-sheet",
+      );
+      expect(sheet).toHaveTextContent("Participante 53");
+      expect(sheet?.querySelectorAll("tbody tr")).toHaveLength(53);
+      fireEvent(window, new Event("afterprint"));
+    } finally {
+      print.mockRestore();
+    }
+    fireEvent.click(
+      await screen.findByText("Carregar mais participantes", { exact: true }),
+    );
+    expect(
+      await screen.findByText("Participante 53", { exact: true }),
+    ).toBeVisible();
+    expect(renderedRows()).toHaveLength(53);
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${path}/attendees?page=2&pageSize=50`,
+      expect.anything(),
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Pesquisar participante" }),
+      {
+        target: { value: "Participante 53" },
+      },
+    );
+    expect(
+      await screen.findByText("Participante 53", { exact: true }),
+    ).toBeVisible();
+    await waitFor(() => expect(renderedRows()).toHaveLength(1));
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${path}/attendees?q=Participante+53&page=1&pageSize=50`,
+      expect.anything(),
+    );
+  });
   it("salva presença imediatamente e mantém observação ainda não salva", async () => {
     view();
     const row = await screen.findByRole("article", { name: "Álice Souza" });
@@ -635,7 +766,7 @@ describe("Gestão de reuniões", () => {
     await screen.findByText("Presença de Álice Souza salva.");
     expect(note).toHaveValue("Avisou que chegará depois");
     expect(mocks.api).toHaveBeenCalledWith(
-      `${path}/attendees/alice`,
+      `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
         method: "PATCH",
         body: { revision: 0, presence: "PRESENT" },
@@ -646,7 +777,7 @@ describe("Gestão de reuniões", () => {
     );
     await screen.findByText("Observação de Álice Souza salva.");
     expect(mocks.api).toHaveBeenCalledWith(
-      `${path}/attendees/alice`,
+      `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
         body: { revision: 1, notes: "Avisou que chegará depois" },
       }),
@@ -665,7 +796,7 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(attendee.getByRole("button", { name: "Presente" }));
     await screen.findByText("Presença de Álice Souza salva.");
     expect(mocks.api).toHaveBeenCalledWith(
-      `${path}/attendees/alice`,
+      `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
         method: "PATCH",
         body: { revision: 0, presence: "PRESENT" },
@@ -699,7 +830,7 @@ describe("Gestão de reuniões", () => {
       screen.getByRole("button", { name: "Editar reunião" }),
     ).toHaveFocus();
     expect(mocks.api).not.toHaveBeenCalledWith(
-      path,
+      summaryPath,
       expect.objectContaining({ method: "PATCH" }),
     );
   });
@@ -716,7 +847,9 @@ describe("Gestão de reuniões", () => {
       screen.queryByRole("button", { name: "Salvar informações" }),
     ).not.toBeInTheDocument();
 
-    const attendee = screen.getByRole("article", { name: "Álice Souza" });
+    const attendee = await screen.findByRole("article", {
+      name: "Álice Souza",
+    });
     fireEvent.click(within(attendee).getByRole("button", { name: "Presente" }));
 
     await screen.findByText("Presença de Álice Souza salva.");
@@ -805,7 +938,7 @@ describe("Gestão de reuniões", () => {
       ).toHaveFocus(),
     );
     expect(mocks.api).toHaveBeenLastCalledWith(
-      path,
+      summaryPath,
       expect.objectContaining({
         body: expect.objectContaining({ revision: 3, notes: "Minha correção" }),
       }),
@@ -845,7 +978,7 @@ describe("Gestão de reuniões", () => {
     );
     await screen.findByText("Observação de Álice Souza salva.");
     expect(mocks.api).toHaveBeenLastCalledWith(
-      `${path}/attendees/alice`,
+      `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
         body: { revision: 0, notes: "Meu texto individual" },
       }),
@@ -858,16 +991,22 @@ describe("Gestão de reuniões", () => {
       await screen.findByRole("searchbox", { name: "Pesquisar participante" }),
       { target: { value: "alice" } },
     );
-    expect(screen.getByRole("article", { name: "Álice Souza" })).toBeVisible();
     expect(
-      screen.queryByRole("article", { name: "Bruno Lima" }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole("article", { name: "Álice Souza" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "Bruno Lima" }),
+      ).not.toBeInTheDocument(),
+    );
     fireEvent.change(screen.getByRole("combobox", { name: "Presença" }), {
       target: { value: "ABSENT" },
     });
-    expect(
-      screen.queryByRole("article", { name: "Álice Souza" }),
-    ).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "Álice Souza" }),
+      ).not.toBeInTheDocument(),
+    );
   });
   it("conclui com aviso de marcações pendentes sem transformá-las em ausências", async () => {
     view();
@@ -915,7 +1054,7 @@ describe("Gestão de reuniões", () => {
     );
     await screen.findByText(/Lista de participantes atualizada/);
     expect(mocks.api).toHaveBeenCalledWith(
-      `${path}/roster`,
+      `${path}/roster?attendance=summary`,
       expect.objectContaining({
         method: "POST",
         body: { revision: 0, addKeys: ["person:carla"], removeIds: [] },
@@ -979,6 +1118,32 @@ describe("Gestão de reuniões", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Concluir reunião" }),
+    ).not.toBeInTheDocument();
+  });
+  it("retira os lotes anteriores quando o acesso à chamada é revogado durante a rolagem", async () => {
+    data.attendees = Array.from({ length: 51 }, (_, index) => ({
+      ...data.attendees[0],
+      id: `page-${index}`,
+      name: `Testemunha ${index + 1}`,
+    }));
+    data.meeting.counts = attendanceCounts(data.attendees);
+    view();
+    expect(
+      await screen.findByRole("article", { name: "Testemunha 1" }),
+    ).toBeVisible();
+    const more = await screen.findByRole("button", {
+      name: /Carregar mais participantes/i,
+    });
+    mocks.api.mockRejectedValueOnce(new ApiError("Acesso revogado.", 403));
+    fireEvent.click(more);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Esta reunião não está disponível para o seu acesso atual.",
+    );
+    expect(
+      screen.queryByRole("article", { name: "Testemunha 1" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Imprimir lista de presença" }),
     ).not.toBeInTheDocument();
   });
 });

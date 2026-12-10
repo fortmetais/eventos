@@ -4,6 +4,7 @@ import { account } from "../../core/auth.js";
 import { param } from "../../core/security.js";
 import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { MeetingsService } from "./meetings.service.js";
+import { meetingDetailQuery } from "./meetings.validation.js";
 
 export function meetingsRoutes(
   db: PrismaClient,
@@ -22,6 +23,8 @@ export function meetingsRoutes(
       param(req, "organizationId"),
       param(req, "eventId"),
     ] as const;
+  const detailMode = (req: Parameters<RequestHandler>[0]) =>
+    meetingDetailQuery.parse(req.query).attendance;
   router.get(`${event}/meeting-options`, auth, async (req, res) =>
     res.json(await service.options(...args(req))),
   );
@@ -32,14 +35,32 @@ export function meetingsRoutes(
     res.json(await service.list(...args(req), req.query)),
   );
   router.post(base, auth, limit, async (req, res) =>
-    res.status(201).json(await service.create(...args(req), req.body)),
+    res
+      .status(201)
+      .json(await service.create(...args(req), req.body, detailMode(req))),
   );
   router.get(`${base}/:meetingId`, auth, async (req, res) =>
-    res.json(await service.get(...args(req), param(req, "meetingId"))),
+    res.json(
+      await service.get(...args(req), param(req, "meetingId"), detailMode(req)),
+    ),
+  );
+  router.get(`${base}/:meetingId/attendees`, auth, async (req, res) =>
+    res.json(
+      await service.attendance(
+        ...args(req),
+        param(req, "meetingId"),
+        req.query,
+      ),
+    ),
   );
   router.patch(`${base}/:meetingId`, auth, limit, async (req, res) =>
     res.json(
-      await service.update(...args(req), param(req, "meetingId"), req.body),
+      await service.update(
+        ...args(req),
+        param(req, "meetingId"),
+        req.body,
+        detailMode(req),
+      ),
     ),
   );
   router.patch(
@@ -53,12 +74,18 @@ export function meetingsRoutes(
           param(req, "meetingId"),
           param(req, "attendeeId"),
           req.body,
+          detailMode(req),
         ),
       ),
   );
   router.post(`${base}/:meetingId/lifecycle`, auth, limit, async (req, res) =>
     res.json(
-      await service.lifecycle(...args(req), param(req, "meetingId"), req.body),
+      await service.lifecycle(
+        ...args(req),
+        param(req, "meetingId"),
+        req.body,
+        detailMode(req),
+      ),
     ),
   );
   router.post(
@@ -76,7 +103,12 @@ export function meetingsRoutes(
   );
   router.post(`${base}/:meetingId/roster`, auth, limit, async (req, res) =>
     res.json(
-      await service.roster(...args(req), param(req, "meetingId"), req.body),
+      await service.roster(
+        ...args(req),
+        param(req, "meetingId"),
+        req.body,
+        detailMode(req),
+      ),
     ),
   );
   return router;

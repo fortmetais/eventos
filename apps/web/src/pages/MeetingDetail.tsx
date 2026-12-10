@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -14,6 +20,7 @@ import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { api, ApiError, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
+import { useRemotePages } from "../lib/useRemotePages";
 import {
   eventReference,
   findEventByReference,
@@ -34,6 +41,7 @@ import {
   PageHeading,
 } from "../components/ui";
 import { Modal } from "../components/Modal";
+import { LoadMore } from "../components/LoadMore";
 import { MeetingAttendancePrintSheet } from "../components/MeetingAttendancePrintSheet";
 import {
   meetingBase,
@@ -43,11 +51,30 @@ import {
   meetingStatusLabels,
   presenceLabels,
   type MeetingAttendee,
+  type MeetingAttendanceDetail,
+  type MeetingAttendancePage,
   type MeetingDetail as MeetingData,
   type MeetingPresence,
   type MeetingRosterPreview,
 } from "../lib/meetings";
 import "./Meetings.css";
+
+const mobileMeetingQuery = "(max-width: 700px)";
+const unassignedDepartment = {
+  id: "unassigned",
+  name: "Sem departamento identificado",
+};
+const emptyAttendanceCounts = { total: 0, present: 0, absent: 0, notMarked: 0 };
+
+function subscribeToMobileMeeting(onChange: () => void) {
+  const query = window.matchMedia?.(mobileMeetingQuery);
+  query?.addEventListener?.("change", onChange);
+  return () => query?.removeEventListener?.("change", onChange);
+}
+
+function isMobileMeeting() {
+  return window.matchMedia?.(mobileMeetingQuery).matches ?? false;
+}
 
 export function MeetingDetail() {
   const context = useOrganization();
@@ -73,7 +100,9 @@ export function MeetingDetail() {
     event && meetingId && auth.meetingsEnabled
       ? `${meetingBase(context.organizationId, event.id)}/${meetingId}`
       : null;
-  const remote = useRemote<MeetingData>(path);
+  const remote = useRemote<MeetingAttendanceDetail>(
+    path ? `${path}?attendance=summary` : null,
+  );
   const backParams = new URLSearchParams(params);
   if (event) backParams.set("evento", eventReference(event));
   const backPath = `/organizacao/${context.organizationId}/reunioes${backParams.size ? `?${backParams}` : ""}${hash}`;
@@ -125,6 +154,10 @@ function canEditMetadata(data: MeetingData) {
   );
 }
 
+function attendanceDepartmentScope(data: MeetingData) {
+  return data.meeting.departments?.map(({ id }) => id).join(",");
+}
+
 function attendanceByDepartment(
   departments: NonNullable<MeetingData["meeting"]["departments"]>,
   attendees: MeetingAttendee[],
@@ -134,9 +167,8 @@ function attendanceByDepartment(
     attendees: [] as MeetingAttendee[],
   }));
   const byId = new Map(groups.map((group) => [group.id, group]));
-  const unassigned = {
-    id: "unassigned",
-    name: "Sem departamento identificado",
+  const unassigned = byId.get(unassignedDepartment.id) ?? {
+    ...unassignedDepartment,
     attendees: [] as MeetingAttendee[],
   };
   for (const person of attendees) {
@@ -145,7 +177,8 @@ function attendanceByDepartment(
       : undefined;
     (group ?? unassigned).attendees.push(person);
   }
-  if (unassigned.attendees.length) groups.push(unassigned);
+  if (!byId.has(unassigned.id) && unassigned.attendees.length)
+    groups.push(unassigned);
   return groups;
 }
 
@@ -174,8 +207,8 @@ function MeetingWorkspace({
 }: {
   path: string;
   backPath: string;
-  data: MeetingData;
-  setData: (data: MeetingData) => void;
+  data: MeetingAttendanceDetail;
+  setData: (data: MeetingAttendanceDetail) => void;
 }) {
   const [editingMetadata, setEditingMetadata] = useState(false);
   const titleField = useRef<HTMLInputElement>(null);
@@ -195,9 +228,15 @@ function MeetingWorkspace({
   const [denied, setDenied] = useState(false);
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [presence, setPresence] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
-  const [printing, setPrinting] = useState(false);
+  const mobile = useSyncExternalStore(
+    subscribeToMobileMeeting,
+    isMobileMeeting,
+  );
+  const [printData, setPrintData] = useState<MeetingData | null>(null);
+  const printRequest = useRef<AbortController | null>(null);
   const [roster, setRoster] = useState<MeetingRosterPreview | null>(null);
   const [lifecycle, setLifecycle] = useState<
     "complete" | "reopen" | "cancel" | null
@@ -224,6 +263,54 @@ function MeetingWorkspace({
     (data.capabilities.manageMeeting ?? data.capabilities.edit);
   const mayReopenMeeting =
     meeting.status === "COMPLETED" && data.capabilities.reopen;
+  const departmentOptions =
+    meeting.groupKind === "DEPARTMENT" && meeting.departments
+      ? [
+          ...meeting.departments,
+          ...(data.attendanceDepartmentCounts.unassigned?.total
+            ? [unassignedDepartment]
+            : []),
+        ]
+      : null;
+  const selectedDepartment =
+    mobile && departmentOptions && departmentOptions.length > 1
+      ? departmentOptions.find((group) => group.id === departmentFilter)
+      : undefined;
+  const attendanceParams = new URLSearchParams();
+  if (searchQuery) attendanceParams.set("q", searchQuery);
+  if (presence) attendanceParams.set("presence", presence);
+  if (selectedDepartment)
+    attendanceParams.set("departmentId", selectedDepartment.id);
+  const attendancePath = `${path}/attendees${attendanceParams.size ? `?${attendanceParams}` : ""}`;
+  const attendance = useRemotePages<MeetingAttendancePage>(
+    denied ? null : attendancePath,
+  );
+  const attendeeAccessLost =
+    denied || [401, 403, 404].includes(attendance.errorStatus ?? 0);
+  const visible = useMemo(
+    () => [
+      ...new Map(
+        attendance.pages.flatMap((page) =>
+          page.items.map((item) => [item.id, item] as const),
+        ),
+      ).values(),
+    ],
+    [attendance.pages],
+  );
+  const departments = departmentOptions
+    ? attendanceByDepartment(departmentOptions, visible)
+    : null;
+  const hasAttendanceFilter = Boolean(searchQuery || presence);
+  const reviewPerson = visible.find((person) => person.id === review);
+  const printGroups = useMemo(() => {
+    if (!printData) return null;
+    const { meeting, attendees } = printData;
+    const active = attendees.filter((person) => !person.excludedAt);
+    return meeting.groupKind === "DEPARTMENT" && meeting.departments
+      ? attendanceByDepartment(meeting.departments, active)
+      : [{ id: meeting.id, name: meeting.groupLabel, attendees: active }];
+  }, [printData]);
+
   useEffect(() => {
     if (metadataEditing) titleField.current?.focus();
     else if (restoreEditFocus.current) {
@@ -232,38 +319,79 @@ function MeetingWorkspace({
     }
   }, [metadataEditing]);
   useEffect(() => {
-    const finishPrinting = () => setPrinting(false);
+    const timer = window.setTimeout(() => setSearchQuery(search.trim()), 240);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+  useEffect(() => {
+    setNoteDrafts((previous) => {
+      let next: typeof previous | undefined;
+      for (const person of visible) {
+        const note = previous[person.id];
+        if (
+          note &&
+          person.notes === note.baseValue &&
+          person.revision !== note.revision
+        ) {
+          next ??= { ...previous };
+          next[person.id] = { ...note, revision: person.revision };
+        }
+      }
+      return next ?? previous;
+    });
+  }, [visible]);
+  useEffect(() => {
+    const finishPrinting = () => setPrintData(null);
     window.addEventListener("afterprint", finishPrinting);
-    return () => window.removeEventListener("afterprint", finishPrinting);
+    return () => {
+      printRequest.current?.abort();
+      window.removeEventListener("afterprint", finishPrinting);
+    };
   }, []);
+  useEffect(() => {
+    if (!attendeeAccessLost) return;
+    printRequest.current?.abort();
+    setPrintData(null);
+    setNoteDrafts({});
+    setBusy("");
+    setDenied(true);
+  }, [attendeeAccessLost]);
 
-  const active = data.attendees.filter((person) => !person.excludedAt);
-  const normalized = (value: string) =>
-    value
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLocaleLowerCase("pt-BR");
-  const normalizedSearch = normalized(search.trim());
-  const matchesAttendance = (person: MeetingAttendee) =>
-    normalized(person.name).includes(normalizedSearch) &&
-    (!presence || person.presence === presence);
-  const visible = active.filter(matchesAttendance);
-  const departments =
-    meeting.groupKind === "DEPARTMENT" && meeting.departments
-      ? attendanceByDepartment(meeting.departments, active)
-      : null;
-  const selectedDepartment =
-    departments && departments.length > 1
-      ? departments.find((group) => group.id === departmentFilter)
-      : undefined;
-  const hasAttendanceFilter = Boolean(normalizedSearch || presence);
-  function printAttendance() {
-    // Commit the sheet before the browser opens its print preview.
-    flushSync(() => setPrinting(true));
-    window.print();
+  async function printAttendance() {
+    if (busy || printRequest.current) return;
+    const request = new AbortController();
+    printRequest.current = request;
+    setBusy("print");
+    setError("");
+    try {
+      const fullRoster = await api<MeetingData>(path, {
+        signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      flushSync(() => setPrintData(fullRoster));
+      window.print();
+    } catch (error) {
+      if (!request.signal.aborted) {
+        setPrintData(null);
+        reject(error);
+      }
+    } finally {
+      printRequest.current = null;
+      if (!request.signal.aborted) setBusy("");
+    }
   }
 
-  function acceptData(updated: MeetingData) {
+  function refreshAttendance(updated: MeetingAttendanceDetail) {
+    if (
+      attendanceDepartmentScope(data) !== attendanceDepartmentScope(updated)
+    ) {
+      attendance.setPages(() => []);
+      printRequest.current?.abort();
+      setPrintData(null);
+    }
+    attendance.refreshInBackground();
+  }
+
+  function acceptData(updated: MeetingAttendanceDetail) {
     const incoming = metadata(updated);
     if (!canEditMetadata(updated)) {
       resetMetadata(updated);
@@ -283,31 +411,34 @@ function MeetingWorkspace({
           revision: updated.meeting.revision,
         });
     }
-    setNoteDrafts((previous) =>
-      Object.fromEntries(
-        Object.entries(previous).flatMap(([id, note]) => {
-          const incomingPerson = updated.attendees.find(
-            (person) => person.id === id,
-          );
-          if (!incomingPerson) return [];
-          return [
-            [
-              id,
-              incomingPerson.notes === note.baseValue
-                ? { ...note, revision: incomingPerson.revision }
-                : note,
-            ],
-          ];
-        }),
-      ),
-    );
-    setReview((current) =>
-      current &&
-      current !== "metadata" &&
-      !updated.attendees.some((person) => person.id === current)
-        ? null
-        : current,
-    );
+    if (updated.excludedAttendees.length) {
+      const excluded = new Set(updated.excludedAttendees.map(({ id }) => id));
+      setNoteDrafts((previous) =>
+        Object.fromEntries(
+          Object.entries(previous).filter(([id]) => !excluded.has(id)),
+        ),
+      );
+      setReview((current) =>
+        current && excluded.has(current) ? null : current,
+      );
+    }
+    if (updated.attendees.length) {
+      const changed = new Map(
+        updated.attendees.map((person) => [person.id, person]),
+      );
+      attendance.setPages((pages) =>
+        pages.map((page) => ({
+          ...page,
+          items: page.items
+            .map((person) => changed.get(person.id) ?? person)
+            .filter(
+              (person) =>
+                !person.excludedAt &&
+                (!presence || person.presence === presence),
+            ),
+        })),
+      );
+    }
     setData(updated);
   }
   function resetMetadata(updated: MeetingData) {
@@ -342,12 +473,23 @@ function MeetingWorkspace({
     setError("");
     setSuccess("");
     try {
-      const updated = await api<MeetingData>(`${path}${suffix}`, {
-        method:
-          suffix === "/lifecycle" || suffix === "/roster" ? "POST" : "PATCH",
-        body,
-      });
+      const updated = await api<MeetingAttendanceDetail>(
+        `${path}${suffix}?attendance=summary`,
+        {
+          method:
+            suffix === "/lifecycle" || suffix === "/roster" ? "POST" : "PATCH",
+          body,
+        },
+      );
       acceptData(updated);
+      if (
+        attendanceDepartmentScope(data) !==
+          attendanceDepartmentScope(updated) ||
+        suffix === "/roster" ||
+        (presence &&
+          updated.attendees.some((person) => person.presence !== presence))
+      )
+        refreshAttendance(updated);
       return updated;
     } catch (error) {
       const conflict = error instanceof ApiError && error.status === 409;
@@ -355,7 +497,11 @@ function MeetingWorkspace({
         error instanceof ApiError && error.status === 403 && !suffix;
       if (conflict || metadataDenied) {
         try {
-          acceptData(await api<MeetingData>(path));
+          const current = await api<MeetingAttendanceDetail>(
+            `${path}?attendance=summary`,
+          );
+          acceptData(current);
+          refreshAttendance(current);
         } catch (refreshError) {
           if (
             refreshError instanceof ApiError &&
@@ -428,8 +574,11 @@ function MeetingWorkspace({
       setError("");
       setSuccess("");
       try {
-        const updated = await api<MeetingData>(path);
+        const updated = await api<MeetingAttendanceDetail>(
+          `${path}?attendance=summary`,
+        );
         setData(updated);
+        refreshAttendance(updated);
         resetDrafts(updated);
         markSaved();
       } catch (error) {
@@ -519,7 +668,7 @@ function MeetingWorkspace({
     );
   };
 
-  if (denied)
+  if (attendeeAccessLost)
     return (
       <>
         <BackLink to={backPath}>Voltar às reuniões</BackLink>
@@ -681,11 +830,13 @@ function MeetingWorkspace({
             <button
               type="button"
               className="button outline"
-              disabled={!active.length || Boolean(busy)}
-              onClick={printAttendance}
+              disabled={!meeting.counts.total || Boolean(busy)}
+              onClick={() => void printAttendance()}
             >
               <Printer size={17} aria-hidden="true" />
-              Imprimir lista de presença
+              {busy === "print"
+                ? "Preparando impressão…"
+                : "Imprimir lista de presença"}
             </button>
             {mayManageMeeting && (
               <button
@@ -700,20 +851,17 @@ function MeetingWorkspace({
             )}
           </div>
         </div>
-        {printing && (
+        {printData && printGroups && (
           <MeetingAttendancePrintSheet
-            meeting={meeting}
-            groups={
-              departments ?? [
-                { id: meeting.id, name: meeting.groupLabel, attendees: active },
-              ]
-            }
+            meeting={printData.meeting}
+            groups={printGroups}
           />
         )}
         <div className="meetings-attendee-filters">
           <Field label="Pesquisar participante">
             <input
               type="search"
+              maxLength={180}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Nome do participante"
@@ -732,7 +880,7 @@ function MeetingWorkspace({
               ))}
             </select>
           </Field>
-          {departments && departments.length > 1 && (
+          {departmentOptions && departmentOptions.length > 1 && (
             <div className="meeting-mobile-department">
               <Field label="Departamento">
                 <select
@@ -740,7 +888,7 @@ function MeetingWorkspace({
                   onChange={(event) => setDepartmentFilter(event.target.value)}
                 >
                   <option value="">Todos</option>
-                  {departments.map(({ id, name }) => (
+                  {departmentOptions.map(({ id, name }) => (
                     <option key={id} value={id}>
                       {name}
                     </option>
@@ -750,77 +898,95 @@ function MeetingWorkspace({
             </div>
           )}
         </div>
-        <div className="meeting-attendees">
+        <div
+          className="meeting-attendees"
+          aria-busy={attendance.loading || attendance.refreshing}
+        >
+          {attendance.loading && <Loading />}
+          {attendance.error && (
+            <>
+              <Notice>{attendance.error}</Notice>
+              <button
+                type="button"
+                className="button outline"
+                onClick={attendance.refresh}
+              >
+                Tentar novamente
+              </button>
+            </>
+          )}
           {departments
             ? departments.map((department) => {
-                const matching = department.attendees.filter(matchesAttendance);
-                if (!matching.length && hasAttendanceFilter) return null;
-                const total = department.attendees.length;
-                const present = department.attendees.filter(
-                  (person) => person.presence === "PRESENT",
-                ).length;
-                const absent = department.attendees.filter(
-                  (person) => person.presence === "ABSENT",
-                ).length;
+                if (
+                  selectedDepartment &&
+                  selectedDepartment.id !== department.id
+                )
+                  return null;
+                if (
+                  department.attendees.length === 0 &&
+                  (attendance.loading ||
+                    attendance.error ||
+                    attendance.hasMore ||
+                    hasAttendanceFilter ||
+                    selectedDepartment)
+                )
+                  return null;
                 const headingId = `meeting-department-${department.id}`;
                 return (
-                  <section
-                    key={department.id}
-                    aria-labelledby={headingId}
-                    className={
-                      selectedDepartment &&
-                      department.id !== selectedDepartment.id
-                        ? "meeting-mobile-department-filtered"
-                        : undefined
-                    }
-                  >
+                  <section key={department.id} aria-labelledby={headingId}>
                     <header className="meeting-department-heading">
                       <h3 id={headingId}>{department.name}</h3>
                       <AttendanceCounts
-                        counts={{
-                          total,
-                          present,
-                          absent,
-                          notMarked: total - present - absent,
-                        }}
+                        counts={
+                          data.attendanceDepartmentCounts[department.id] ??
+                          emptyAttendanceCounts
+                        }
                       />
                     </header>
-                    {matching.map(renderAttendee)}
+                    {department.attendees.map(renderAttendee)}
                   </section>
                 );
               })
             : visible.map(renderAttendee)}
-          {!visible.length && (hasAttendanceFilter || !departments?.length) && (
-            <Empty title="Nenhum participante encontrado">
-              {hasAttendanceFilter
-                ? "Ajuste a pesquisa ou o filtro de presença."
-                : "A lista ainda está vazia."}
-            </Empty>
-          )}
-          {selectedDepartment &&
-            (visible.length > 0 || !hasAttendanceFilter) &&
-            !selectedDepartment.attendees.some(matchesAttendance) && (
-              <div className="meeting-mobile-department">
-                <Empty title="Nenhum participante neste departamento">
-                  {hasAttendanceFilter
-                    ? "Ajuste a pesquisa ou o filtro de presença."
-                    : "Este departamento ainda está sem participantes na reunião."}
-                </Empty>
-              </div>
+          {!attendance.loading &&
+            !attendance.error &&
+            !visible.length &&
+            (selectedDepartment ||
+              hasAttendanceFilter ||
+              !departments?.length) && (
+              <Empty
+                title={
+                  selectedDepartment
+                    ? "Nenhum participante neste departamento"
+                    : "Nenhum participante encontrado"
+                }
+              >
+                {hasAttendanceFilter
+                  ? "Ajuste a pesquisa ou o filtro de presença."
+                  : selectedDepartment
+                    ? "Este departamento ainda está sem participantes na reunião."
+                    : "A lista ainda está vazia."}
+              </Empty>
             )}
+          <LoadMore
+            hasMore={attendance.hasMore}
+            busy={
+              attendance.loadingMore || attendance.refreshing || Boolean(busy)
+            }
+            error={attendance.moreError}
+            onLoad={attendance.loadMore}
+            label="participantes"
+          />
         </div>
-        {data.attendees.some((person) => person.excludedAt) && (
+        {data.excludedAttendees.length > 0 && (
           <details className="meeting-excluded">
             <summary>
-              Participantes removidos da lista (
-              {data.attendees.filter((person) => person.excludedAt).length})
+              Participantes removidos da lista ({data.excludedAttendees.length})
             </summary>
             <ul>
-              {data.attendees
-                .filter((person) => person.excludedAt)
-                .map((person) => (
-                  <li key={person.id}>{person.name}</li>
-                ))}
+              {data.excludedAttendees.map((person) => (
+                <li key={person.id}>{person.name}</li>
+              ))}
             </ul>
           </details>
         )}
@@ -894,7 +1060,7 @@ function MeetingWorkspace({
           </details>
         </section>
       )}
-      {review && (
+      {(review === "metadata" || reviewPerson) && (
         <Modal title="Revisar versão atual" onClose={() => setReview(null)}>
           <p>
             Confira o que está salvo antes de usar esta revisão para uma nova
@@ -918,12 +1084,12 @@ function MeetingWorkspace({
             ) : (
               <>
                 <h3>Observação salva atualmente</h3>
-                <p>
-                  {data.attendees.find((person) => person.id === review)
-                    ?.notes || "Sem observação."}
-                </p>
+                <p>{reviewPerson?.notes || "Sem observação."}</p>
                 <h3>Sua observação</h3>
-                <p>{noteDrafts[review]?.value || "Sem observação."}</p>
+                <p>
+                  {(reviewPerson && noteDrafts[reviewPerson.id]?.value) ||
+                    "Sem observação."}
+                </p>
               </>
             )}
           </div>
@@ -938,9 +1104,7 @@ function MeetingWorkspace({
                     revision: meeting.revision,
                   });
                 else {
-                  const person = data.attendees.find(
-                    (item) => item.id === review,
-                  );
+                  const person = reviewPerson;
                   if (person)
                     setNoteDrafts((previous) => ({
                       ...previous,
