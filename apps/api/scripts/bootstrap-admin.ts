@@ -1,12 +1,15 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
-import { supabaseAdmin } from "../src/core/supabase.js";
+import {
+  hasVerifiedAccountEmail,
+  supabaseAdmin,
+} from "../src/core/supabase.js";
 import { id } from "../src/core/security.js";
 const db = new PrismaClient();
 try {
   const userId = id.parse(process.env.BOOTSTRAP_ADMIN_USER_ID);
   const { data, error } = await supabaseAdmin().auth.admin.getUserById(userId);
-  if (error || !data.user?.email || !data.user.email_confirmed_at)
+  if (error || !data.user?.email || !hasVerifiedAccountEmail(data.user))
     throw new Error(
       "Informe uma conta Supabase existente com e-mail confirmado.",
     );

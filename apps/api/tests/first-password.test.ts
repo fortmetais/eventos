@@ -3,6 +3,7 @@ import request from "supertest";
 import type { PrismaClient } from "@prisma/client";
 import { createApp } from "../src/app.js";
 import { updateFirstPassword } from "../src/core/first-password.js";
+import { emailVerificationPendingKey } from "../src/core/supabase.js";
 
 const accountId = "bc04aac8-b4ab-4d3e-a248-57fbde4922fc";
 const strongPassword = "UmaSenhaNova!2026";
@@ -162,11 +163,15 @@ describe("troca obrigatória da primeira senha", () => {
 describe("atualização administrativa da primeira senha", () => {
   afterEach(() => vi.useRealTimers());
 
-  function admin(required: unknown) {
+  function admin(
+    required: unknown,
+    extraMetadata: Record<string, unknown> = {},
+  ) {
     let metadata = {
       provider: "email",
       organizationHint: "preserve-me",
       must_change_password: required,
+      ...extraMetadata,
     };
     const getUserById = vi.fn(async () => ({
       data: { user: { id: accountId, app_metadata: metadata } },
@@ -207,6 +212,35 @@ describe("atualização administrativa da primeira senha", () => {
       ),
     ).rejects.toMatchObject({ status: 409, code: "PASSWORD_ALREADY_CHANGED" });
     expect(stub.updateUserById).toHaveBeenCalledOnce();
+  });
+
+  it("libera conta básica somente após a troca assistida", async () => {
+    const awaitingVerification = { [emailVerificationPendingKey]: true };
+    const assisted = admin(true, {
+      ...awaitingVerification,
+      temporary_access_operation_id: "86c269c1-1d37-4f1a-853b-7887044102c1",
+    });
+    const unassisted = admin(true, awaitingVerification);
+    await updateFirstPassword(
+      accountId,
+      strongPassword,
+      assisted as unknown as PasswordAdmin,
+    );
+    await updateFirstPassword(
+      accountId,
+      strongPassword,
+      unassisted as unknown as PasswordAdmin,
+    );
+    expect(
+      assisted.updateUserById.mock.calls[0][1].app_metadata[
+        emailVerificationPendingKey
+      ],
+    ).toBe(false);
+    expect(
+      unassisted.updateUserById.mock.calls[0][1].app_metadata[
+        emailVerificationPendingKey
+      ],
+    ).toBe(true);
   });
 
   it.each([false, "true", undefined])(

@@ -1,6 +1,10 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
-import { organizationAccess, platformAdmin } from "../../core/auth.js";
+import {
+  organizationAccess,
+  platformAdmin,
+  requireVerifiedAccountEmail,
+} from "../../core/auth.js";
 import type { OrganizationsController } from "./organizations.controller.js";
 import multer from "multer";
 import { AppError } from "../../core/errors.js";
@@ -98,6 +102,14 @@ export function organizationsRoutes(
     members,
     controller.updateMember,
   );
-  router.post("/invitations/:token/accept", auth, controller.accept);
+  router.post(
+    "/invitations/:token/accept",
+    auth,
+    (req, res, next) =>
+      req.signupInvitationId
+        ? next()
+        : requireVerifiedAccountEmail(req, res, next),
+    controller.accept,
+  );
   return router;
 }

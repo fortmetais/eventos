@@ -100,7 +100,15 @@ export class OrganizationsController {
       );
   };
   accept = async (req: Request, res: Response) => {
-    res.json(await this.service.accept(invitationToken(req), account(req)));
+    res.json(
+      await this.service.accept(
+        invitationToken(req),
+        account(req),
+        req.emailVerificationPending
+          ? (req.signupInvitationId ?? null)
+          : undefined,
+      ),
+    );
   };
   invitationLink = async (req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");

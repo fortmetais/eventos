@@ -1,8 +1,40 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  createClient,
+  type SupabaseClient,
+  type User,
+} from "@supabase/supabase-js";
 import { config } from "../config.js";
 import { AppError } from "./errors.js";
 import type { IdentityResolver } from "./auth.js";
-import { passwordSessionIsCurrent } from "./password-session.js";
+import {
+  isPasswordSession,
+  passwordSessionIsCurrent,
+} from "./password-session.js";
+import { id } from "./security.js";
+
+export const emailVerificationPendingKey = "fac_email_verification_pending";
+export const signupInvitationKey = "fac_initial_invitation_id";
+
+export function hasVerifiedAccountEmail(user: User | null | undefined) {
+  return (
+    Boolean(user?.email && user.email_confirmed_at) &&
+    user?.app_metadata?.[emailVerificationPendingKey] !== true
+  );
+}
+
+export async function verifyAccountEmail(
+  accountId: string,
+  expectedEmail?: string,
+) {
+  const { data, error } =
+    await supabaseAdmin().auth.admin.getUserById(accountId);
+  return (
+    !error &&
+    hasVerifiedAccountEmail(data.user) &&
+    (expectedEmail === undefined ||
+      data.user?.email?.toLowerCase() === expectedEmail)
+  );
+}
 
 let client: SupabaseClient | undefined;
 export function supabaseAdmin() {
@@ -21,13 +53,23 @@ export function supabaseAdmin() {
 export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
   if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
+  const emailVerificationPending = !hasVerifiedAccountEmail(data.user);
+  const signupInvitation = id.safeParse(
+    data.user.app_metadata?.[signupInvitationKey],
+  );
   if (
+    ((emailVerificationPending || signupInvitation.success) &&
+      !isPasswordSession(token)) ||
     !passwordSessionIsCurrent(token, data.user.app_metadata?.pw_changed_after)
   )
     return null;
   return {
     id: data.user.id,
     email: data.user.email,
+    ...(emailVerificationPending && { emailVerificationPending: true }),
+    ...(signupInvitation.success && {
+      signupInvitationId: signupInvitation.data,
+    }),
     ...(data.user.app_metadata?.must_change_password === true
       ? { passwordChangeRequired: true }
       : {}),

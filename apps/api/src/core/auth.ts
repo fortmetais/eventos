@@ -21,6 +21,8 @@ import {
 export interface VerifiedIdentity {
   id: string;
   email: string;
+  emailVerificationPending?: boolean;
+  signupInvitationId?: string;
   passwordChangeRequired?: boolean;
 }
 export type IdentityResolver = (
@@ -30,6 +32,8 @@ declare global {
   namespace Express {
     interface Request {
       account?: Account;
+      emailVerificationPending?: boolean;
+      signupInvitationId?: string;
       membership?: Membership;
       authorization?: OrganizationAuthorization;
       passwordChangeRequired?: boolean;
@@ -50,6 +54,9 @@ export function authentication(
       "Sessão inválida ou expirada.",
     );
     request.passwordChangeRequired = identity.passwordChangeRequired === true;
+    request.emailVerificationPending =
+      identity.emailVerificationPending === true;
+    request.signupInvitationId = identity.signupInvitationId;
     const path = request.originalUrl.split("?")[0];
     const passwordSetupRoute =
       (request.method === "GET" && path === "/api/v1/me/access") ||
@@ -68,6 +75,19 @@ export function authentication(
     next();
   };
 }
+export const requireVerifiedAccountEmail: RequestHandler = (
+  request,
+  _response,
+  next,
+) => {
+  assert(
+    !request.emailVerificationPending,
+    403,
+    "Confirme sua identidade com a organização antes de vincular um acesso ou uma inscrição existente.",
+    "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
+  );
+  next();
+};
 export const platformAdmin: RequestHandler = (request, _response, next) => {
   assert(
     request.account?.platformAdmin,

@@ -240,7 +240,11 @@ export class OrganizationsService {
       };
     });
   }
-  async accept(token: string, user: Account) {
+  async accept(
+    token: string,
+    user: Account,
+    signupInvitationId?: string | null,
+  ) {
     const target = await this.repo.db.invitation.findUnique({
       where: { tokenHash: hashToken(token) },
       select: { organizationId: true },
@@ -268,6 +272,13 @@ export class OrganizationsService {
         invitation.email === user.email,
         403,
         "Entre com o e-mail que recebeu o convite.",
+      );
+      assert(
+        signupInvitationId === undefined ||
+          signupInvitationId === invitation.id,
+        403,
+        "Confirme sua identidade com a organização para aceitar este convite.",
+        "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
       );
       const selected = invitation.functionId
         ? await tx.organizationFunction.findFirst({

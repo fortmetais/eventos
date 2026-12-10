@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assert } from "./errors.js";
-import { supabaseAdmin } from "./supabase.js";
+import { emailVerificationPendingKey, supabaseAdmin } from "./supabase.js";
 
 type PasswordAdmin = Pick<
   SupabaseClient["auth"]["admin"],
@@ -33,12 +33,17 @@ export async function updateFirstPassword(
     "A senha temporária já foi substituída. Entre novamente com sua nova senha.",
     "PASSWORD_ALREADY_CHANGED",
   );
-  // Password and privileged flag change together. Nothing is sent by the app's mailer.
+  const metadata = current.data.user.app_metadata;
+  const assistedBasicAccount =
+    metadata[emailVerificationPendingKey] === true &&
+    typeof metadata.temporary_access_operation_id === "string";
+  // The temporary-access flow is audited separately and the route blocks unresolved operations.
   const result = await admin.updateUserById(accountId, {
     password,
     app_metadata: {
-      ...current.data.user.app_metadata,
+      ...metadata,
       must_change_password: false,
+      ...(assistedBasicAccount && { [emailVerificationPendingKey]: false }),
       pw_changed_after: new Date(
         Math.floor(Date.now() / 1000) * 1000,
       ).toISOString(),

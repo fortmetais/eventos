@@ -40,11 +40,26 @@ integration(
       },
     };
     const sentInvitations: string[] = [];
+    const pendingAccountEmailIds = new Set<string>();
+    const signupInvitationIds = new Map<string, string>();
     const app = createApp({
       db,
       storage,
-      resolveIdentity: async (token) =>
-        identities[token as keyof typeof identities] ?? null,
+      resolveIdentity: async (token) => {
+        const user = identities[token as keyof typeof identities];
+        if (!user) return null;
+        const signupInvitationId = signupInvitationIds.get(user.id);
+        return signupInvitationId
+          ? { ...user, emailVerificationPending: true, signupInvitationId }
+          : user;
+      },
+      accessAccountVerifier: async (accountId, email) =>
+        !pendingAccountEmailIds.has(accountId) &&
+        Object.values(identities).some(
+          (identity) =>
+            identity.id === accountId &&
+            (email === undefined || identity.email === email),
+        ),
       mail: {
         async send(_email, _org, link) {
           sentInvitations.push(link);
@@ -53,6 +68,14 @@ integration(
       },
       rateLimits: false,
       eventsEnabled: true,
+      invitationLinkSecret:
+        "segredo ficcional exclusivo dos testes descartáveis",
+      decisionLinkSecret: "segredo ficcional das autorizações dos testes",
+      decisionEmail: {
+        async send() {
+          return "SEM_CONFIGURACAO";
+        },
+      },
     });
     const auth = (name: keyof typeof identities) => ({
       Authorization: `Bearer ${name}`,
@@ -283,6 +306,12 @@ integration(
         .post(`/api/v1/invitations/${token}/accept`)
         .set(auth("participant"))
         .expect(403);
+      signupInvitationIds.set(identities.invited.id, randomUUID());
+      await request(app)
+        .post(`/api/v1/invitations/${token}/accept`)
+        .set(auth("invited"))
+        .expect(403);
+      signupInvitationIds.set(identities.invited.id, invitation.body.id);
       const results = await Promise.all([
         request(app)
           .post(`/api/v1/invitations/${token}/accept`)
@@ -1113,6 +1142,20 @@ integration(
         .set(auth("other"))
         .send(body)
         .expect(404);
+      pendingAccountEmailIds.add(identities.other.id);
+      const blocked = await request(app)
+        .post(`/api/v1/organizations/${orgA}/registrations/${record.id}/link`)
+        .set(auth("organizer"))
+        .send(body)
+        .expect(422);
+      expect(blocked.body.error.code).toBe(
+        "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
+      );
+      expect(
+        (await db.registration.findUniqueOrThrow({ where: { id: record.id } }))
+          .accountId,
+      ).toBeNull();
+      pendingAccountEmailIds.delete(identities.other.id);
       await request(app)
         .post(`/api/v1/organizations/${orgA}/registrations/${record.id}/link`)
         .set(auth("organizer"))

@@ -13,7 +13,8 @@ import {
   type ScopedAction,
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
-import { supabaseAdmin } from "../../core/supabase.js";
+import { verifyAccountEmail } from "../../core/supabase.js";
+import { hasAcceptedRegistrationAccountInvitation } from "../registrations/registration-account-invitation-audit.js";
 import {
   grantIneligibilityReason,
   effectiveGrant,
@@ -203,16 +204,13 @@ export class AccessManagementService {
       "SCOPED_ACCESS_NOT_READY",
     );
   }
-  private async verifyAccount(accountId: string) {
-    const verifier =
-      this.options.verifyAccount ??
-      (async (id: string) => {
-        const { data, error } =
-          await supabaseAdmin().auth.admin.getUserById(id);
-        return !error && Boolean(data.user?.email_confirmed_at);
-      });
+  private async verifyAccount(
+    accountId: string,
+    registrationProof?: () => Promise<boolean>,
+  ) {
+    const verifier = this.options.verifyAccount ?? verifyAccountEmail;
     assert(
-      await verifier(accountId),
+      (await verifier(accountId)) || (await registrationProof?.()),
       422,
       "A conta precisa existir e possuir e-mail verificado antes da ativação.",
       "ACCESS_ACCOUNT_NOT_VERIFIED",
@@ -390,7 +388,18 @@ export class AccessManagementService {
         422,
         "Conta não encontrada.",
       );
-      await this.verifyAccount(accountId);
+      await this.verifyAccount(
+        accountId,
+        source?.accountId === accountId
+          ? () =>
+              hasAcceptedRegistrationAccountInvitation(
+                db,
+                organizationId,
+                source.id,
+                accountId,
+              )
+          : undefined,
+      );
     }
     const event = await db.event.findFirstOrThrow({
       where: { id: eventId, organizationId },

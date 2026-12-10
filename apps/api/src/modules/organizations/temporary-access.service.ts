@@ -5,6 +5,7 @@ import { AppError, assert } from "../../core/errors.js";
 import { logOperationalEvent } from "../../core/operational-log.js";
 import { hashToken, id } from "../../core/security.js";
 import { requireResolvedTemporaryAccess } from "../../core/temporary-access-operations.js";
+import { emailVerificationPendingKey } from "../../core/supabase.js";
 import type { TemporaryAccessAuth } from "./temporary-access-auth.js";
 
 export const temporaryAccessInput = z
@@ -168,6 +169,12 @@ export class TemporaryAccessService {
             ...previous,
             must_change_password: true,
             temporary_access_operation_id: data.requestId,
+            ...(previous[emailVerificationPendingKey] === true && {
+              // Reject credentials issued before this assisted reset, including in the same second.
+              pw_changed_after: new Date(
+                (Math.floor(Date.now() / 1000) + 1) * 1000,
+              ).toISOString(),
+            }),
           };
           const temporaryPassword = temporaryAccessPassword();
           assert(

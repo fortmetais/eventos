@@ -102,7 +102,10 @@ export function createApp(
     temporaryAccessAuth?: TemporaryAccessAuth;
     scopedAccessEnabled?: boolean;
     meetingsEnabled?: boolean;
-    accessAccountVerifier?: (accountId: string) => Promise<boolean>;
+    accessAccountVerifier?: (
+      accountId: string,
+      expectedEmail?: string,
+    ) => Promise<boolean>;
   } = {},
 ) {
   const db = dependencies.db ?? database;
@@ -515,6 +518,7 @@ export function createApp(
             guardians,
             accessManagement,
             registrationInvitations,
+            dependencies.accessAccountVerifier,
           ),
         ),
         db,

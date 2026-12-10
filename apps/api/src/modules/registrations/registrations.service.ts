@@ -13,6 +13,7 @@ import {
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { hashToken, newToken, json } from "../../core/security.js";
+import { verifyAccountEmail } from "../../core/supabase.js";
 import {
   campaignIsOpen,
   type FormConfig,
@@ -77,6 +78,7 @@ export class RegistrationsService {
     private guardians?: GuardianService,
     private accessManagement?: AccessManagementService,
     private invitations?: RegistrationInvitationsService,
+    private verifyLinkAccountEmail = verifyAccountEmail,
   ) {}
   summary(
     organizationId: string,
@@ -1424,9 +1426,11 @@ export class RegistrationsService {
         take: 2,
       });
       assert(
-        candidates.length === 1,
+        candidates.length === 1 &&
+          (await this.verifyLinkAccountEmail(candidates[0].id, data.email)),
         422,
         "Peça à pessoa para entrar na plataforma com o e-mail verificado antes de realizar o vínculo.",
+        "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
       );
       await tx.registration.update({
         where: { id: registrationId },
