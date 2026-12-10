@@ -21,6 +21,7 @@ import {
 export interface VerifiedIdentity {
   id: string;
   email: string;
+  sessionExpiresAt?: string;
   emailVerificationPending?: boolean;
   signupInvitationId?: string;
   passwordChangeRequired?: boolean;
@@ -32,6 +33,7 @@ declare global {
   namespace Express {
     interface Request {
       account?: Account;
+      sessionExpiresAt?: string;
       emailVerificationPending?: boolean;
       signupInvitationId?: string;
       membership?: Membership;
@@ -54,6 +56,7 @@ export function authentication(
       "Sessão inválida ou expirada.",
     );
     request.passwordChangeRequired = identity.passwordChangeRequired === true;
+    request.sessionExpiresAt = identity.sessionExpiresAt;
     request.emailVerificationPending =
       identity.emailVerificationPending === true;
     request.signupInvitationId = identity.signupInvitationId;

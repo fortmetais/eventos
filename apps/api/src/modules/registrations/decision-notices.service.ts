@@ -18,6 +18,8 @@ import {
   basicCamperTeam,
   normalizeRegistrationTeam,
 } from "./registration-team.js";
+import type { GuardianService } from "./guardian.service.js";
+import { confirmFromPresence } from "./registration-confirmation.js";
 
 const noticeInclude = {
   registration: {
@@ -38,6 +40,7 @@ export class DecisionNoticesService {
     private sender: DecisionEmailSender,
     private secret: string | undefined,
     private webUrl: string,
+    private guardians?: GuardianService,
   ) {}
   async ready() {
     return Boolean(this.secret) && (await this.storageReady());
@@ -702,6 +705,7 @@ export class DecisionNoticesService {
       kind: notice.kind,
       participation: notice.registration.campaign.kind,
       candidateName: notice.registration.person.name.split(" ")[0],
+      registrationStatus: notice.registration.status,
       confirmedAt: notice.confirmedAt,
       declinedAt: notice.declinedAt,
       canRespond: notice.expiresAt > new Date(),
@@ -764,6 +768,14 @@ export class DecisionNoticesService {
         await tx.$executeRaw`INSERT INTO inscricoes.respostas_presenca_historico (resposta_id, aviso_id, resposta, respondido_em)
           VALUES (${responseId}::uuid, ${noticeId}::uuid, ${response}, ${now})`;
       }
+      if (response === "VOU" && current.registration.status === "APPROVED")
+        await confirmFromPresence(
+          this.db,
+          tx,
+          current.registrationId,
+          this.guardians,
+          noticeId,
+        );
       const updated = await tx.decisionNotice.findUniqueOrThrow({
         where: { id: noticeId },
         include: noticeInclude,

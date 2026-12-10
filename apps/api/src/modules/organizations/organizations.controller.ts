@@ -52,6 +52,9 @@ export class OrganizationsController {
     );
   };
   mine = async (req: Request, res: Response) => {
+    const session = req.sessionExpiresAt
+      ? { sessionExpiresAt: req.sessionExpiresAt }
+      : {};
     if (req.passwordChangeRequired) {
       const current = account(req);
       res.json({
@@ -63,12 +66,14 @@ export class OrganizationsController {
         },
         organizations: [],
         passwordChangeRequired: true,
+        ...session,
       });
       return;
     }
     res.json({
       account: account(req),
       organizations: await this.service.mine(account(req).id),
+      ...session,
       ...(this.scoped?.options.enabled
         ? {
             scopedAccessEnabled: true,

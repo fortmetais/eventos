@@ -12,6 +12,7 @@ interface ResponseSummary {
   candidateName: string;
   confirmedAt: string | null;
   declinedAt?: string | null;
+  registrationStatus?: "APPROVED" | "CONFIRMED" | "REJECTED";
   canRespond?: boolean;
   expiresAt: string;
   spirituality?: {
@@ -27,6 +28,19 @@ interface ResponseSummary {
     organization: string;
   };
 }
+
+function responseTitle(data: ResponseSummary) {
+  if (data.kind === "RECUSA") return "Não foi dessa vez!";
+  if (data.declinedAt) return "Resposta registrada";
+  if (data.confirmedAt)
+    return data.registrationStatus === "CONFIRMED"
+      ? "Vaga confirmada"
+      : "Resposta registrada";
+  return data.participation === "CAMPER"
+    ? "Sua inscrição foi aprovada!"
+    : "Sua candidatura foi aceita!";
+}
+
 export function DecisionResponse() {
   const { noticeId } = useParams();
   return <ResponseForm key={noticeId} noticeId={noticeId!} />;
@@ -113,6 +127,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
   const canRespond =
     data?.canRespond ??
     (data ? new Date(data.expiresAt).getTime() > Date.now() : false);
+  const vacancyConfirmed = data?.registrationStatus === "CONFIRMED";
   return (
     <div className="auth-shell decision-response">
       <BackLink to="/eventos">Eventos</BackLink>
@@ -124,17 +139,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
           {data && (
             <>
               <span className="eyebrow">{data.event.organization}</span>
-              <h1>
-                {data.kind === "RECUSA"
-                  ? "Não foi dessa vez!"
-                  : data.declinedAt
-                    ? "Sua resposta foi registrada"
-                    : data.confirmedAt
-                      ? "Você informou que vai participar!"
-                      : data.participation === "CAMPER"
-                        ? "Sua inscrição foi aprovada!"
-                        : "Sua candidatura foi aceita!"}
-              </h1>
+              <h1>{responseTitle(data)}</h1>
               <h2>{data.event.name}</h2>
               <p>
                 {date(data.event.startsAt)}
@@ -190,19 +195,16 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
                     </div>
                     {data.declinedAt ? (
                       <Notice kind="info">
-                        Você informou que não irá. A organização foi informada e
-                        avaliará sua vaga.
+                        Você informou que não irá. A organização avaliará sua
+                        vaga.
                       </Notice>
-                    ) : (
-                      data.confirmedAt && (
-                        <Notice kind="success">
-                          Você informou que vai participar!{" "}
-                          {data.participation === "CAMPER"
-                            ? "A organização finalizará a confirmação da participação conforme as vagas e a autorização do responsável, quando necessária."
-                            : "A organização finalizará sua equipe e a confirmação da participação."}
-                        </Notice>
-                      )
-                    )}
+                    ) : data.confirmedAt ? (
+                      <Notice kind={vacancyConfirmed ? "success" : "info"}>
+                        {vacancyConfirmed
+                          ? "Sua vaga neste evento está confirmada."
+                          : "Você informou que vai participar. Sua vaga aguarda a validação dos requisitos."}
+                      </Notice>
+                    ) : null}
                   </div>
                   {data.spirituality && (
                     <div className="decision-response-block">
@@ -263,10 +265,10 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
                     </p>
                   )}
                   <p className="muted decision-response-footer">
-                    Você pode confirmar sem criar conta.{" "}
-                    {data.participation === "CAMPER"
-                      ? "A organização finalizará sua participação."
-                      : "A organização definirá sua equipe."}
+                    Você pode confirmar sem criar conta.
+                    {data.participation !== "CAMPER" &&
+                      !vacancyConfirmed &&
+                      " A organização definirá sua equipe."}
                   </p>
                 </>
               )}

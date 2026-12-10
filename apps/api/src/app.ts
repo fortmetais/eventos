@@ -150,6 +150,12 @@ export function createApp(
     dependencies.registrationPrefillEnabled ??
       config.REGISTRATION_PREFILL_ENABLED,
   );
+  const guardians = new GuardianService(
+    db,
+    dependencies.decisionEmail ?? decisionEmailSender,
+    dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+    config.WEB_URL,
+  );
   const notices = new DecisionNoticesService(
     db,
     dependencies.decisionEmail ?? decisionEmailSender,
@@ -157,14 +163,9 @@ export function createApp(
       ? (dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET)
       : undefined,
     config.WEB_URL,
+    guardians,
   );
   const app = express();
-  const guardians = new GuardianService(
-    db,
-    dependencies.decisionEmail ?? decisionEmailSender,
-    dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET,
-    config.WEB_URL,
-  );
   const registrationInvitations = new RegistrationInvitationsService(
     db,
     dependencies.decisionLinkSecret ?? config.REGISTRATION_LINK_SECRET,

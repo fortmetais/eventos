@@ -59,6 +59,14 @@ import {
   normalizeRegistrationTeam,
 } from "./registration-team.js";
 import type { RegistrationInvitationsService } from "./registration-invitations.service.js";
+import {
+  confirmationRegistrationInclude,
+  confirmFromPresence,
+  guardianPendingInformation,
+  recordRegistrationDecision,
+  requireRegistrationTeamSpace,
+  resolveConfirmationStatus,
+} from "./registration-confirmation.js";
 
 type PendingInformationRecord = {
   id: string;
@@ -67,9 +75,6 @@ type PendingInformationRecord = {
   person: { birthDate: Date };
   campaign: { event: { startsAt: Date } };
 };
-const guardianPendingInformation =
-  "Autorização do responsável pendente: obrigatória antes do evento.";
-
 export class RegistrationsService {
   constructor(
     private repo: RegistrationsRepository,
@@ -729,7 +734,7 @@ export class RegistrationsService {
     const reopenNoticeStorageReady =
       ["RECEIVED", "REVIEW"].includes(data.status) &&
       (noticesReady || (await this.decisionNoticeTableReady()));
-    const avulsaNoticeStorageReady =
+    const confirmationNoticeStorageReady =
       data.status === "CONFIRMED" &&
       Boolean(this.notices) &&
       (noticesReady || (await this.decisionNoticeTableReady()));
@@ -737,9 +742,6 @@ export class RegistrationsService {
     const departmentsReady = await departmentsRepo.ready();
     let decisionNoticeMissing = false;
     let confirmedWithPendingInformation = false;
-    const guardianAuthorizationsReady =
-      data.status === "CONFIRMED" &&
-      (await this.guardianAuthorizationTableReady());
     const result = await this.repo.db.$transaction(
       async (tx) => {
         const currentAuthorization = authorization
@@ -771,13 +773,7 @@ export class RegistrationsService {
         await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id = ${registrationId}::uuid FOR UPDATE`;
         const registration = await tx.registration.findUniqueOrThrow({
           where: { id: registrationId },
-          include: {
-            campaign: { include: { event: true } },
-            team: { select: basicTeam },
-            camperTeam: { select: basicCamperTeam },
-            consent: true,
-            person: { select: { birthDate: true } },
-          },
+          include: confirmationRegistrationInclude,
         });
         assert(
           transitions[registration.status].includes(data.status),
@@ -800,157 +796,54 @@ export class RegistrationsService {
             409,
             "Esta campanha não possui lista de espera.",
           );
-        if (status === "CONFIRMED") {
-          if (
-            registration.origin !== "IMPORT" &&
-            requiresGuardian(
-              registration.person.birthDate.toISOString().slice(0, 10),
-              registration.campaign.event.startsAt,
-            )
-          ) {
-            assert(
-              this.guardians,
-              503,
-              "A autorização de menores aguarda configuração.",
-            );
-            await this.guardians.requireReady();
-            await this.guardians.requireSigned(tx, registrationId);
-          }
-          if (
-            noticesReady ||
-            (avulsaNoticeStorageReady && registration.origin === "ADMIN_INVITE")
-          )
-            await this.notices!.requirePresence(tx, registration);
-          if (registration.campaign.kind === "VOLUNTEER")
-            assert(
-              registration.team?.eventId === registration.campaign.eventId,
-              409,
-              "Aloque o servo em um departamento antes da confirmação.",
-            );
-          const confirmed = await tx.registration.count({
-            where: { campaignId: registration.campaignId, status: "CONFIRMED" },
-          });
-          if (
-            registration.campaign.capacity !== null &&
-            confirmed >= registration.campaign.capacity
-          ) {
-            if (registration.campaign.allowWaitlist) status = "WAITLIST";
-            else
-              throw new AppError(
-                409,
-                "Não há vagas disponíveis.",
-                "CAPACITY_REACHED",
-              );
-          }
-        }
-        if (
-          registration.teamId &&
-          departmentsReady &&
-          registration.campaign.kind === "VOLUNTEER"
-        ) {
-          if (
-            [...allocatedStatuses].includes(status as "APPROVED" | "CONFIRMED")
-          )
-            await departmentsRepo.requireSpace(
-              tx,
-              organizationId,
-              registration.campaign.eventId,
-              registration.teamId,
-              registrationId,
-            );
-          else
-            await tx.$queryRaw`SELECT equipe_id FROM eventos.equipes WHERE equipe_id = ${registration.teamId}::uuid FOR UPDATE`;
-        }
-        if (
-          registration.camperTeamId &&
-          registration.campaign.kind === "CAMPER"
-        ) {
-          const camperTeams = new CamperTeamsRepository(this.repo.db);
-          if (
-            [...allocatedStatuses].includes(status as "APPROVED" | "CONFIRMED")
-          )
-            await camperTeams.requireSpace(
-              tx,
-              organizationId,
-              registration.campaignId,
-              registration.camperTeamId,
-              registrationId,
-            );
-          else
-            await camperTeams.lock(
-              tx,
-              organizationId,
-              registration.campaignId,
-              registration.camperTeamId,
-            );
-        }
-        const minorImported =
-          registration.origin === "IMPORT" &&
-          requiresGuardian(
-            registration.person.birthDate.toISOString().slice(0, 10),
-            registration.campaign.event.startsAt,
+        if (status === "CONFIRMED")
+          status = await resolveConfirmationStatus(
+            tx,
+            registration,
+            this.guardians,
+            this.notices &&
+              (noticesReady ||
+                (confirmationNoticeStorageReady &&
+                  registration.origin === "ADMIN_INVITE"))
+              ? () => this.notices!.requirePresence(tx, registration)
+              : undefined,
           );
-        const guardianSigned =
-          status === "CONFIRMED" && minorImported && guardianAuthorizationsReady
-            ? Boolean(
-                (
-                  await tx.guardianAuthorization.findUnique({
-                    where: { registrationId },
-                    select: { signedAt: true },
-                  })
-                )?.signedAt,
-              )
-            : false;
-        const pending = (
-          registration.importData as { pending?: unknown } | null
-        )?.pending;
-        confirmedWithPendingInformation =
-          status === "CONFIRMED" &&
-          registration.origin === "IMPORT" &&
-          (!Array.isArray(pending) ||
-            pending.length > 0 ||
-            registration.consent?.accepted !== true ||
-            (minorImported && !guardianSigned));
-        const historyId = randomUUID();
-        const updated = await tx.registration.update({
-          where: { id: registrationId },
-          data: {
-            status,
-            // Returning to received/review releases capacity while preserving
-            // the existing department as a non-reserving indication.
-            ...(["REJECTED", "CANCELLED"].includes(status)
-              ? { teamId: null, camperTeamId: null }
-              : {}),
-            history: {
-              create: {
-                id: historyId,
-                actorId,
-                fromStatus: registration.status,
-                toStatus: status,
-                reason: confirmedWithPendingInformation
-                  ? `${data.reason}\nVaga confirmada com informações pendentes de candidatura importada. A complementação continua obrigatória.${minorImported && !guardianSigned ? ` ${guardianPendingInformation}` : ""}`
-                  : data.reason,
-              },
-            },
-          },
-        });
-        await tx.auditLog.create({
-          data: {
+        if (status === "APPROVED" || status === "CONFIRMED") {
+          await requireRegistrationTeamSpace(
+            this.repo.db,
+            tx,
+            registration,
             organizationId,
-            actorId,
-            action: `REGISTRATION_${status}`,
-            entityId: registrationId,
-          },
-        });
-        if (confirmedWithPendingInformation)
-          await tx.auditLog.create({
-            data: {
+            departmentsReady,
+          );
+        } else {
+          if (
+            registration.teamId &&
+            departmentsReady &&
+            registration.campaign.kind === "VOLUNTEER"
+          )
+            await tx.$queryRaw`SELECT equipe_id FROM eventos.equipes WHERE equipe_id = ${registration.teamId}::uuid FOR UPDATE`;
+          if (
+            registration.camperTeamId &&
+            registration.campaign.kind === "CAMPER"
+          )
+            await new CamperTeamsRepository(this.repo.db).lock(
+              tx,
               organizationId,
-              actorId,
-              action: "REGISTRATION_CONFIRMED_WITH_PENDING_INFORMATION",
-              entityId: registrationId,
-            },
-          });
+              registration.campaignId,
+              registration.camperTeamId,
+            );
+        }
+        const decision = await recordRegistrationDecision(
+          tx,
+          registration,
+          actorId,
+          status,
+          data.reason,
+        );
+        const { updated, historyId } = decision;
+        confirmedWithPendingInformation =
+          decision.confirmedWithPendingInformation;
         if (["APPROVED", "REJECTED"].includes(status)) {
           if (noticesReady) {
             await this.notices!.prepare(
@@ -1159,6 +1052,7 @@ export class RegistrationsService {
   ) {
     const { teamId } = assignmentSchema.parse(input);
     const departmentsRepo = new DepartmentsRepository(this.repo.db);
+    const noticesReady = teamId !== null && (await this.notices?.ready());
     return this.repo.db.$transaction(async (tx) => {
       const currentAuthorization = authorization
         ? await reauthorize(tx, authorization, "registration.assign")
@@ -1274,6 +1168,15 @@ export class RegistrationsService {
           entityId: registrationId,
         },
       });
+      if (noticesReady && updated.status === "APPROVED") {
+        const confirmed = await confirmFromPresence(
+          this.repo.db,
+          tx,
+          registrationId,
+          this.guardians,
+        );
+        if (confirmed) return normalizeRegistrationTeam(confirmed);
+      }
       return normalizeRegistrationTeam(updated);
     });
   }

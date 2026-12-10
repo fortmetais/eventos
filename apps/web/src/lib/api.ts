@@ -1,7 +1,14 @@
 let token: string | null = null;
+let sessionExpiredHandler: ((expiredToken: string) => void) | undefined;
 export const setAccessToken = (value: string | null) => {
   token = value;
 };
+export function onSessionExpired(handler: (expiredToken: string) => void) {
+  sessionExpiredHandler = handler;
+  return () => {
+    if (sessionExpiredHandler === handler) sessionExpiredHandler = undefined;
+  };
+}
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -29,8 +36,9 @@ export async function api<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
+  const requestToken = token;
   const headers: Record<string, string> = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (requestToken) headers.Authorization = `Bearer ${requestToken}`;
   if (options.draftToken) headers["X-Draft-Token"] = options.draftToken;
   const isForm = options.body instanceof FormData;
   if (options.body && !isForm) headers["Content-Type"] = "application/json";
@@ -49,6 +57,13 @@ export async function api<T>(
     cache: "no-store",
   });
   const data = await response.json().catch(() => null);
+  if (
+    response.status === 401 &&
+    data?.error?.code === "SESSION_EXPIRED" &&
+    requestToken &&
+    requestToken === token
+  )
+    sessionExpiredHandler?.(requestToken);
   if (!response.ok)
     throw new ApiError(
       data?.error?.message ?? "Não foi possível conectar. Tente novamente.",

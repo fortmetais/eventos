@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -8,10 +9,11 @@ import {
 } from "react";
 import {
   createClient,
+  type AuthChangeEvent,
   type SupabaseClient,
   type Session,
 } from "@supabase/supabase-js";
-import { api, setAccessToken } from "./api";
+import { api, onSessionExpired, setAccessToken } from "./api";
 import type { Access } from "./types";
 interface AuthState {
   client: SupabaseClient | null;
@@ -19,6 +21,7 @@ interface AuthState {
   access: Access | null;
   loading: boolean;
   error: string;
+  sessionExpired?: boolean;
   eventsEnabled: boolean;
   eventManagementEnabled?: boolean;
   volunteerRegistrationsEnabled?: boolean;
@@ -41,8 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [client, setClient] = useState<SupabaseClient | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [access, setAccess] = useState<Access | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [eventsEnabled, setEventsEnabled] = useState(false);
   const [eventManagementEnabled, setEventManagementEnabled] = useState(false);
   const [volunteerRegistrationsEnabled, setVolunteerRegistrationsEnabled] =
@@ -61,32 +66,72 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [registrationInvitationsReady, setRegistrationInvitationsReady] =
     useState(false);
   const accessRequest = useRef<AbortController | null>(null);
+  const currentClient = useRef<SupabaseClient | null>(null);
+  const currentSession = useRef<Session | null>(null);
+  const expiring = useRef(false);
 
-  function clearAccess() {
+  const clearAccess = useCallback(() => {
     accessRequest.current?.abort();
     setAccess(null);
+    setSessionExpiresAt(undefined);
     setError("");
-  }
-  async function refresh() {
+  }, []);
+  const clearSession = useCallback(() => {
+    currentSession.current = null;
+    setSession(null);
+    setAccessToken(null);
+    clearAccess();
+  }, [clearAccess]);
+  const expireSession = useCallback(
+    (expiredToken: string) => {
+      const supabase = currentClient.current;
+      if (!supabase || currentSession.current?.access_token !== expiredToken)
+        return;
+
+      expiring.current = true;
+      clearSession();
+      setSessionExpired(true);
+      setLoading(true);
+      void supabase.auth
+        .signOut({ scope: "local" })
+        .catch(() => {})
+        .finally(() => {
+          if (currentClient.current !== supabase) return;
+          expiring.current = false;
+          setLoading(false);
+        });
+    },
+    [clearSession],
+  );
+  const refresh = useCallback(async () => {
+    const requestToken = currentSession.current?.access_token;
+    if (!requestToken) return;
     accessRequest.current?.abort();
     const request = new AbortController();
     accessRequest.current = request;
+    const isCurrent = () =>
+      !request.signal.aborted &&
+      currentSession.current?.access_token === requestToken;
     try {
       const result = await api<Access>("/me/access", {
         signal: request.signal,
       });
-      if (request.signal.aborted) return;
+      if (!isCurrent()) return;
       setAccess(result);
+      setSessionExpiresAt(result.sessionExpiresAt);
       setError("");
     } catch (e) {
-      if (request.signal.aborted) return;
+      if (!isCurrent()) return;
       setAccess(null);
       setError((e as Error).message);
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-  }
+  }, []);
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
+    const stopListeningForExpiration = onSessionExpired(expireSession);
     async function setup() {
       try {
         const settings = await api<{
@@ -136,23 +181,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           settings.supabaseUrl,
           settings.supabaseAnonKey,
         );
+        currentClient.current = supabase;
         setClient(supabase);
-        const sync = async (next: Session | null) => {
-          if (!active) return;
+        const sync = async (event: AuthChangeEvent, next: Session | null) => {
+          if (!active || expiring.current) return;
+          if (!next) {
+            clearSession();
+            setLoading(false);
+            return;
+          }
+          const previous = currentSession.current;
+          const tokenChanged = next.access_token !== previous?.access_token;
+          if (!tokenChanged && event !== "USER_UPDATED") return;
+          if (
+            previous?.user.id !== next.user.id ||
+            (tokenChanged && event !== "TOKEN_REFRESHED")
+          ) {
+            clearAccess();
+            setLoading(true);
+          }
+          currentSession.current = next;
+          setSessionExpired(false);
           setSession(next);
-          setAccessToken(next?.access_token ?? null);
-          if (next) await refresh();
-          else clearAccess();
-          if (active) setLoading(false);
+          setAccessToken(next.access_token);
+          await refresh();
         };
+        let authEventReceived = false;
         const {
           data: { subscription },
-        } = supabase.auth.onAuthStateChange((_event, next) => {
-          void sync(next);
+        } = supabase.auth.onAuthStateChange((event, next) => {
+          authEventReceived = true;
+          void sync(event, next);
         });
         unsubscribe = () => subscription.unsubscribe();
         const { data } = await supabase.auth.getSession();
-        await sync(data.session);
+        if (!authEventReceived) await sync("INITIAL_SESSION", data.session);
       } catch {
         if (active) {
           setError("Não foi possível conectar ao acesso.");
@@ -164,17 +227,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
       unsubscribe?.();
+      stopListeningForExpiration();
+      currentClient.current = null;
+      currentSession.current = null;
+      expiring.current = false;
       accessRequest.current?.abort();
       setAccessToken(null);
     };
-  }, []);
+  }, [clearAccess, clearSession, expireSession, refresh]);
+  useEffect(() => {
+    const token = session?.access_token;
+    const deadline = Date.parse(sessionExpiresAt ?? "");
+    if (!token || !Number.isFinite(deadline)) return;
+
+    let timer: number | undefined;
+    const checkExpiration = () => {
+      window.clearTimeout(timer);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        expireSession(token);
+      } else {
+        timer = window.setTimeout(checkExpiration, remaining);
+      }
+    };
+    checkExpiration();
+    window.addEventListener("pageshow", checkExpiration);
+    document.addEventListener("visibilitychange", checkExpiration);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", checkExpiration);
+      document.removeEventListener("visibilitychange", checkExpiration);
+    };
+  }, [expireSession, session?.access_token, sessionExpiresAt]);
   async function logout() {
     try {
       await client?.auth.signOut();
     } finally {
-      setSession(null);
-      clearAccess();
-      setAccessToken(null);
+      clearSession();
     }
   }
   return (
@@ -185,6 +274,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         access,
         loading,
         error,
+        sessionExpired,
         eventsEnabled,
         eventManagementEnabled,
         volunteerRegistrationsEnabled,

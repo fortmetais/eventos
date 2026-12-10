@@ -456,6 +456,8 @@ export function ReviewRegistrations() {
         operation === "status" &&
         value === "CONFIRMED" &&
         changed.status === "WAITLIST";
+      const confirmed =
+        registration.status !== "CONFIRMED" && changed.status === "CONFIRMED";
       if (currentContext.current !== operationContext) return;
       setRows((previous) => ({
         ...previous,
@@ -466,10 +468,8 @@ export function ReviewRegistrations() {
             }
           : {
               info:
-                operation === "status" &&
-                value === "CONFIRMED" &&
-                changed.status === "CONFIRMED" &&
-                registration.origin === "IMPORT"
+                confirmed &&
+                (operation === "team" || registration.origin === "IMPORT")
                   ? "Vaga confirmada."
                   : changed.noticeWarning ||
                     (operation === "team"
@@ -1647,8 +1647,8 @@ export function ReviewRegistrations() {
                           : "inscrições encontradas"}
                       </strong>
                       <small>
-                        Confirmação de presença não substitui a confirmação
-                        final pela organização.
+                        Ao responder “Vou participar”, o sistema confirma a vaga
+                        se os requisitos forem atendidos.
                       </small>
                     </div>
                     <table

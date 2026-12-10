@@ -49,7 +49,7 @@ Departamento alocado: {{departamento}}.
 
 Confirme sua presença pelo link: {{link}}
 
-O link é pessoal e válido até {{validade}} (horário de Brasília). A organização finalizará a confirmação da sua participação.
+O link é pessoal e válido até {{validade}} (horário de Brasília). Sua vaga será confirmada se os requisitos da inscrição estiverem atendidos.
 
 Esperamos você!`;
 export const defaultCamperMessageTemplate = `Olá, {{nome}}! Sua inscrição como campista no {{evento}} foi aprovada!
@@ -58,7 +58,7 @@ export const defaultCamperMessageTemplate = `Olá, {{nome}}! Sua inscrição com
 
 Confirme sua presença pelo link: {{link}}
 
-O link é pessoal e válido até {{validade}} (horário de Brasília). A organização finalizará a confirmação conforme as vagas e, para menores, após a autorização do responsável.
+O link é pessoal e válido até {{validade}} (horário de Brasília). Para confirmar a vaga, é preciso haver disponibilidade e, para menores, autorização do responsável.
 
 Esperamos você!`;
 export function validateMessageTemplate(

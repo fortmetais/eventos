@@ -115,7 +115,7 @@ describe("Resposta do candidato", () => {
       expect(location.hash).toBe("");
     },
   );
-  it("campista recebe aprovação e confirmação sem orientações de trabalho", async () => {
+  it("campista vê que a vaga aguarda os requisitos quando a resposta é registrada", async () => {
     mocks.api.mockResolvedValue({ ...summary, participation: "CAMPER" });
     view();
     expect(
@@ -128,15 +128,15 @@ describe("Resposta do candidato", () => {
       ...summary,
       participation: "CAMPER",
       confirmedAt: "2026-10-14T12:00:00Z",
+      registrationStatus: "APPROVED",
     });
     await userEvent.click(
       screen.getByRole("button", { name: "Vou participar" }),
     );
     expect(
-      await screen.findByText(
-        /conforme as vagas e a autorização do responsável/,
-      ),
+      await screen.findByRole("heading", { name: "Resposta registrada" }),
     ).toBeVisible();
+    expect(screen.getByText(/Sua vaga aguarda a validação/)).toBeVisible();
   });
   it("abrir link não confirma; botão envia resposta e conserva protocolo de confirmação", async () => {
     view();
@@ -149,12 +149,16 @@ describe("Resposta do candidato", () => {
     mocks.api.mockResolvedValue({
       ...summary,
       confirmedAt: "2026-10-09T12:00:00Z",
+      registrationStatus: "CONFIRMED",
     });
     await userEvent.click(button);
     expect(
       await screen.findByRole("heading", {
-        name: "Você informou que vai participar!",
+        name: "Vaga confirmada",
       }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Sua vaga neste evento está confirmada."),
     ).toBeVisible();
     expect(mocks.api.mock.calls.at(-1)![0]).toBe(
       "/public/decision-responses/notice",
@@ -175,12 +179,19 @@ describe("Resposta do candidato", () => {
     ).not.toBeInTheDocument();
     expect(mocks.api.mock.calls).toHaveLength(1);
   });
-  it("registra a resposta negativa e permite alterá-la dentro do prazo", async () => {
+  it("registra a resposta negativa após a confirmação e permite alterá-la dentro do prazo", async () => {
+    mocks.api.mockResolvedValue({
+      ...summary,
+      registrationStatus: "CONFIRMED",
+      confirmedAt: "2026-11-11T12:00:00Z",
+      canRespond: true,
+    });
     view();
     const no = await screen.findByRole("button", { name: "Não irei" });
     mocks.api.mockResolvedValue({
       ...summary,
       declinedAt: "2026-11-12T12:00:00Z",
+      registrationStatus: "CONFIRMED",
       canRespond: true,
     });
     await userEvent.click(no);
@@ -190,7 +201,10 @@ describe("Resposta do candidato", () => {
         body: { token: "t".repeat(43), resposta: "NAO_IREI" },
       }),
     );
-    expect(await screen.findByText(/informou que não irá/)).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Resposta registrada" }),
+    ).toBeVisible();
+    expect(screen.getByText(/A organização avaliará sua vaga/)).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Vou participar" }),
     ).toBeVisible();

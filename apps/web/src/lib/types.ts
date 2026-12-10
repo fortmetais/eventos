@@ -65,6 +65,7 @@ export interface Account {
 export interface Access {
   account: Account;
   organizations: (Membership & { organization: Organization })[];
+  sessionExpiresAt?: string;
   passwordChangeRequired?: boolean;
   scopedAccessEnabled?: boolean;
   scopeOrganizations?: ScopeOrganization[];

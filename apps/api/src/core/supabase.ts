@@ -7,7 +7,7 @@ import { config } from "../config.js";
 import { AppError } from "./errors.js";
 import type { IdentityResolver } from "./auth.js";
 import {
-  isPasswordSession,
+  passwordSessionDeadline,
   passwordSessionIsCurrent,
 } from "./password-session.js";
 import { id } from "./security.js";
@@ -53,17 +53,25 @@ export function supabaseAdmin() {
 export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
   if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
+  const deadline = passwordSessionDeadline(token);
   if (
-    !isPasswordSession(token) ||
+    !deadline ||
     !passwordSessionIsCurrent(token, data.user.app_metadata?.pw_changed_after)
   )
     return null;
+  if (Date.now() >= deadline.getTime())
+    throw new AppError(
+      401,
+      "Sua sessão de 5 horas expirou. Entre novamente para continuar.",
+      "SESSION_EXPIRED",
+    );
   const signupInvitation = id.safeParse(
     data.user.app_metadata?.[signupInvitationKey],
   );
   return {
     id: data.user.id,
     email: data.user.email,
+    sessionExpiresAt: deadline.toISOString(),
     ...(!hasVerifiedAccountEmail(data.user)
       ? { emailVerificationPending: true }
       : {}),

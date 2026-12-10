@@ -1,3 +1,5 @@
+const passwordSessionLifetimeMs = 5 * 60 * 60 * 1000;
+
 function tokenPayload(token: string): { iat?: unknown; amr?: unknown } | null {
   try {
     const parts = token.split(".");
@@ -11,19 +13,26 @@ function tokenPayload(token: string): { iat?: unknown; amr?: unknown } | null {
   }
 }
 
-/** Check the authentication method only after Supabase verifies this token. */
-export function isPasswordSession(token: string) {
+/** The verified password authentication time survives access token refreshes. */
+export function passwordSessionDeadline(token: string) {
   const methods = tokenPayload(token)?.amr;
-  return (
-    Array.isArray(methods) &&
-    methods.some(
-      (entry: unknown) =>
-        entry !== null &&
-        typeof entry === "object" &&
-        "method" in entry &&
-        entry.method === "password",
-    )
+  if (!Array.isArray(methods)) return null;
+  const passwordMethod = methods.find(
+    (entry: unknown) =>
+      entry !== null &&
+      typeof entry === "object" &&
+      "method" in entry &&
+      entry.method === "password",
   );
+  const timestamp: unknown = passwordMethod?.timestamp;
+  if (
+    typeof timestamp !== "number" ||
+    !Number.isSafeInteger(timestamp) ||
+    timestamp <= 0
+  )
+    return null;
+  const deadline = new Date(timestamp * 1000 + passwordSessionLifetimeMs);
+  return Number.isNaN(deadline.getTime()) ? null : deadline;
 }
 
 /** Called only after Supabase has verified the token and returned fresh app_metadata. */

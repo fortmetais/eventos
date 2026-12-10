@@ -15,8 +15,8 @@ export function departmentName(value: string) {
 
 export class DepartmentsRepository {
   constructor(public db: PrismaClient) {}
-  async ready() {
-    const rows = await this.db.$queryRaw<{ ready: boolean }[]>`
+  async ready(db: Pick<Prisma.TransactionClient, "$queryRaw"> = this.db) {
+    const rows = await db.$queryRaw<{ ready: boolean }[]>`
       SELECT EXISTS (SELECT 1 FROM information_schema.columns
         WHERE table_schema = 'eventos' AND table_name = 'equipes' AND column_name = 'vagas') AS ready`;
     return rows[0]?.ready === true;

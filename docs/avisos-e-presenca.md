@@ -2,7 +2,11 @@
 
 Ao aceitar uma candidatura de servo, a aplicação registra a decisão e cria um aviso com link pessoal. O envio depende de uma ação explícita: **Enviar por e-mail** ou **Abrir mensagem no WhatsApp**, com destinatário, texto e link preenchidos. Aceitar ou recusar uma candidatura não envia e-mail automaticamente.
 
-O candidato abre o link e informa sua resposta sem obrigação de criar conta. Abrir o link não registra resposta automaticamente, inclusive quando um serviço de e-mail gera uma prévia. A confirmação final da inscrição permanece com o organizador, depois da resposta do candidato e da alocação em equipe. As regras de vagas continuam aplicadas.
+O candidato abre o link e informa sua resposta sem criar conta. A resposta é gravada ao selecionar uma opção. Em **Vou participar**, a aplicação confirma a inscrição aceita quando os requisitos da campanha são atendidos. Se faltar vaga, departamento ou autorização obrigatória, a candidatura permanece aceita com a resposta registrada. A alocação posterior em um departamento também permite concluir automaticamente a confirmação quando o servo já respondeu.
+
+As inscrições importadas seguem a regra vigente de confirmação com pendências. A autorização de menores importados continua obrigatória antes do evento. Cada confirmação automática é atribuída ao **Sistema FAC** no histórico administrativo.
+
+A publicação não reprocessa respostas antigas em lote. O retorno para o código da tag `rollback-sessao-presenca-20261210` preserva as confirmações já gravadas e torna manual a confirmação de novas respostas. O retorno não exige alterar o banco.
 
 O convite de aceite oferece **Vou participar** e **Não irei**. A resposta pode ser alterada até o fim da validade do link e é uma previsão, não registro de presença no dia. Uma resposta negativa aparece para revisão, sem alterar a candidatura nem liberar vaga automaticamente; o organizador toma essa decisão. O histórico guarda somente o aviso, a resposta e a data, sem token. Convites de recusa e links anteriores continuam compatíveis.
 
@@ -32,9 +36,9 @@ A tabela guarda decisão de origem, autoria, prazo/revogação do link, tentativ
 
 ## Textos e canais
 
-**Aceite:** “Sua candidatura para servir no [evento] foi aceita!” seguido de organização, data e link de confirmação. O aviso informa que a organização finalizará a equipe e a participação.
+**Aceite.** A mensagem comunica a decisão e inclui organização, data e link de resposta. A vaga pode ser confirmada ao responder, conforme os requisitos da inscrição.
 
-Quando o servo já está alocado, o texto padrão de aceite inclui **Departamento alocado: [nome do departamento]** e informa que a organização finalizará a confirmação da participação. Usa somente a alocação efetiva, sem confundir preferências com departamento. O painel atualiza a mensagem ao salvar uma troca de departamento. Sem alocação, mantém o texto de equipe a definir. Campistas têm um modelo de aceite separado por campanha: seu padrão fala de inscrição como campista e não inclui serviço ou equipe. A equipe é opcional no modelo personalizado. Recusas conservam seus textos próprios.
+Quando o servo já está alocado, o texto padrão de aceite informa o departamento efetivamente atribuído. O painel atualiza a mensagem ao salvar uma troca de departamento. Se a alocação estiver pendente, o texto indica que a organização definirá o departamento. Campistas têm um modelo de aceite próprio e podem incluir a equipe no texto personalizado. Recusas conservam seus textos próprios.
 
 WhatsApp e e-mail utilizam o mesmo texto. A mensagem preparada considera a alocação atual; mensagens já enviadas permanecem com o conteúdo do momento do envio. Alocar ou trocar um departamento não envia mensagens automaticamente nem renova o link ou declara envio de WhatsApp. Confira a mensagem no painel após alocar e antes de abrir a conversa.
 
@@ -67,7 +71,7 @@ Testar inclusão de informações no cursor, prévia, salvar, restaurar padrão,
 1. Com um candidato fictício e contato de teste, aceite diretamente uma candidatura **Recebida** pela lista. Confira o histórico e o aviso amarelo **Enviar convite**. Nenhum e-mail deve ser enviado até a ação explícita. A passagem por **Em análise** permanece opcional.
 2. Clique em **Abrir mensagem no WhatsApp** e confira destinatário, nome do evento e link. O painel deve continuar sem registrar envio até você clicar na ação de declaração. Durante testes, envie somente a um número controlado por você.
 3. Abra o link em janela privada. Antes de clicar em confirmar, atualize o painel: a presença deve continuar pendente. Clique em **Confirmar minha presença** e atualize novamente: o painel deve registrar a resposta.
-4. Clique/reenvie a mesma confirmação: deve preservar a primeira resposta. Aloque o candidato aprovado em uma equipe e confirme a inscrição no painel. Sem resposta ao aviso ativo, a confirmação final deve ser impedida.
+4. Em uma candidatura apta, responda **Vou participar** e confira a passagem para **Confirmada** e o registro no histórico. Repita a resposta e confira a preservação da data e do registro anterior. Em uma candidatura de servo sem departamento, grave a resposta e depois faça a alocação para testar a confirmação automática.
 5. Use outra candidatura para **Recusar candidatura**. Confira a mensagem “Não foi dessa vez!” tanto no texto preparado para WhatsApp quanto no e-mail de teste. O link deve mostrar a recusa e não oferecer confirmação.
 6. Recuse ou cancele uma candidatura antes aprovada: o link de aceite anterior deve ficar indisponível. Teste outra paróquia e um membro suspenso: não podem acessar nem enviar esses avisos.
 7. Clique em **Enviar por e-mail** e simule falha no SMTP: a decisão deve continuar salva, com a falha visível. Após corrigir a configuração, use novamente **Enviar por e-mail**. Abrir/recarregar a ficha não envia novamente.

@@ -461,7 +461,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       expect(refusal.message).toContain("Não foi dessa vez!");
       expect(refusal.message).not.toContain("Departamento alocado:");
     });
-    it("abrir o link não confirma; resposta é explícita, sem conta e idempotente", async () => {
+    it("confirma automaticamente após o aceite explícito e audita uma vez em cliques concorrentes", async () => {
       const response = await request(app)
         .post(publicPath() + "/view")
         .send({ token })
@@ -481,22 +481,153 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
         expect(r.status).toBe(409);
         expect(r.body.error.code).toBe("CANDIDATE_CONFIRMATION_REQUIRED");
       });
+      const sentBefore = messages.length;
       const results = await Promise.all([
         request(app).post(publicPath()).send({ token }).expect(200),
         request(app).post(publicPath()).send({ token }).expect(200),
       ]);
       expect(results[0].body.confirmedAt).toBeTruthy();
       expect(results[1].body.confirmedAt).toBe(results[0].body.confirmedAt);
+      expect(results.map(({ body }) => body.registrationStatus)).toEqual([
+        "CONFIRMED",
+        "CONFIRMED",
+      ]);
+      const currentRegistration = () =>
+        db.registration.findUniqueOrThrow({ where: { id: registrationId } });
+      await expect(currentRegistration()).resolves.toMatchObject({
+        status: "CONFIRMED",
+        teamId: team.id,
+      });
+      const confirmations = await db.statusHistory.findMany({
+        where: { registrationId, toStatus: "CONFIRMED" },
+      });
+      expect(confirmations).toHaveLength(1);
+      expect(confirmations[0]).toMatchObject({
+        fromStatus: "APPROVED",
+        reason: expect.stringContaining("Confirmação automática"),
+      });
+      expect(confirmations[0].actorId).not.toBe(users.organizer.id);
       expect(
-        (
-          await db.registration.findUniqueOrThrow({
-            where: { id: registrationId },
-          })
-        ).status,
-      ).toBe("APPROVED");
-      await status(registrationId, "CONFIRMED").then((r) =>
-        expect(r.status).toBe(200),
+        await db.auditLog.findMany({
+          where: { entityId: registrationId, action: "REGISTRATION_CONFIRMED" },
+        }),
+      ).toEqual([
+        expect.objectContaining({ actorId: confirmations[0].actorId }),
+      ]);
+
+      const declined = await request(app)
+        .post(publicPath())
+        .send({ token, resposta: "NAO_IREI" })
+        .expect(200);
+      expect(declined.body.declinedAt).toBeTruthy();
+      expect(declined.body.registrationStatus).toBe("CONFIRMED");
+      await expect(currentRegistration()).resolves.toMatchObject({
+        status: "CONFIRMED",
+        teamId: team.id,
+      });
+      expect(messages).toHaveLength(sentBefore);
+    });
+    it("preserva a resposta quando falta vaga e tenta novamente sem duplicar o histórico", async () => {
+      const previousEvent = await db.event.findUniqueOrThrow({
+        where: { id: eventId },
+      });
+      const event = await db.event.create({
+        data: {
+          organizationId: org,
+          typeId: previousEvent.typeId,
+          name: "FAC — confirmações concorrentes",
+          description: "Evento fictício para testar capacidade",
+          city: "Toledo",
+          location: "Chácara",
+          startsAt: previousEvent.startsAt,
+          endsAt: previousEvent.endsAt,
+          status: "PUBLISHED",
+        },
+      });
+      const campaign = await db.campaign.create({
+        data: {
+          eventId: event.id,
+          kind: "VOLUNTEER",
+          opensAt: new Date("2026-01-01"),
+          closesAt: new Date("2027-01-01"),
+          capacity: 1,
+          allowWaitlist: true,
+        },
+      });
+      const [form, team] = await Promise.all([
+        db.formVersion.create({
+          data: { campaignId: campaign.id, version: 1, config: {} },
+        }),
+        db.team.create({
+          data: { eventId: event.id, name: "Cozinha", capacity: 2 },
+        }),
+      ]);
+      const ids = [
+        await candidate(true, {
+          campaign: campaign.id,
+          form: form.id,
+          name: "Primeiro participante",
+        }),
+        await candidate(true, {
+          campaign: campaign.id,
+          form: form.id,
+          name: "Segundo participante",
+        }),
+      ];
+      const acceptances: Awaited<ReturnType<typeof acceptedNotice>>[] = [];
+      for (const id of ids) {
+        acceptances.push(await acceptedNotice(id));
+        await request(app)
+          .put(`${base(id)}/team`)
+          .set(auth())
+          .send({ teamId: team.id })
+          .expect(200);
+      }
+      const reply = (index: number) =>
+        request(app)
+          .post(publicPath(acceptances[index].id))
+          .send({ token: acceptances[index].token, resposta: "VOU" })
+          .expect(200);
+      const responses = await Promise.all([reply(0), reply(1)]);
+      expect(responses.every(({ body }) => Boolean(body.confirmedAt))).toBe(
+        true,
       );
+
+      const previous = await Promise.all(
+        ids.map((id) => db.registration.findUniqueOrThrow({ where: { id } })),
+      );
+      expect(previous.map(({ status }) => status).sort()).toEqual([
+        "APPROVED",
+        "CONFIRMED",
+      ]);
+      expect(previous.every(({ teamId }) => teamId === team.id)).toBe(true);
+      const waiting = previous.findIndex(({ status }) => status === "APPROVED");
+      expect(responses[waiting].body.registrationStatus).toBe("APPROVED");
+
+      await db.campaign.update({
+        where: { id: campaign.id },
+        data: { capacity: 2 },
+      });
+      expect((await reply(waiting)).body).toMatchObject({
+        confirmedAt: responses[waiting].body.confirmedAt,
+        registrationStatus: "CONFIRMED",
+      });
+      expect(
+        await db.registration.count({
+          where: { campaignId: campaign.id, status: "CONFIRMED" },
+        }),
+      ).toBe(2);
+      expect(
+        await db.statusHistory.count({
+          where: { registrationId: ids[waiting], toStatus: "CONFIRMED" },
+        }),
+      ).toBe(1);
+      expect(
+        await db.$queryRaw<{ resposta: string }[]>`
+        SELECT resposta FROM inscricoes.respostas_presenca_historico
+        WHERE aviso_id = ${acceptances[waiting].id}::uuid
+      `,
+      ).toEqual([{ resposta: "VOU" }]);
     });
     it("falha no e-mail preserva a decisão e permite uma única tentativa simultânea", async () => {
       const id = await candidate();
@@ -1033,9 +1164,9 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
         .post(publicPath(previous.id))
         .send({ token: previousToken })
         .expect(200);
-      await status(id, "CONFIRMED").then((response) =>
-        expect(response.status).toBe(200),
-      );
+      await expect(
+        db.registration.findUniqueOrThrow({ where: { id } }),
+      ).resolves.toMatchObject({ status: "CONFIRMED", teamId: team.id });
       await status(id, "RECEIVED").then((response) =>
         expect(response.status).toBe(200),
       );
@@ -1969,7 +2100,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
         expect(
           await selected({
             teamId: departmentA.id,
-            status: "APPROVED",
+            status: "CONFIRMED",
             presence: "VOU",
             spirituality: "NAO",
           }),

@@ -173,7 +173,7 @@ export function DecisionNotice({
         <Notice kind={confirmedAt || avulsaPresence ? "success" : "info"}>
           {presenceMessage ??
             (notice.whatsappSentAt || notice.emailSentAt
-              ? "Aguardando o candidato confirmar presença pelo link. A confirmação final também exige alocação em equipe."
+              ? "Aguardando a resposta pelo link. A vaga pode ser confirmada automaticamente quando os requisitos da inscrição estiverem atendidos."
               : "Convite ainda não enviado. Escolha WhatsApp ou e-mail para solicitar a confirmação de presença.")}
         </Notice>
       )}

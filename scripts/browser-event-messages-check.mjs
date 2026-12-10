@@ -116,6 +116,7 @@ try {
       confirmations = 0,
       confirmedAt = null,
       declinedAt = null,
+      registrationStatus = "APPROVED",
       spiritualityConfigured = true,
       spiritualityAnswer = null,
       spiritualityRespondedAt = null,
@@ -126,6 +127,7 @@ try {
       candidateName: "Maria",
       confirmedAt,
       declinedAt,
+      registrationStatus,
       canRespond: true,
       expiresAt: "2027-01-30T12:00:00Z",
       spirituality: spiritualityConfigured
@@ -280,6 +282,7 @@ try {
           } else {
             confirmedAt = new Date().toISOString();
             declinedAt = null;
+            registrationStatus = "CONFIRMED";
           }
         }
         return json(responseSummary());
@@ -798,7 +801,7 @@ try {
     await noVisibleExpiry();
     await campButtons[0].click();
     await expect(
-      page.getByRole("heading", { name: "Você informou que vai participar!" }),
+      page.getByRole("heading", { name: "Vaga confirmada" }),
     ).toBeVisible();
     assert.equal(confirmations, 2);
     assert.equal(spiritualityResponses, 2);

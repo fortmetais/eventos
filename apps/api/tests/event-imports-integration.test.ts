@@ -988,12 +988,17 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
         const token = new URLSearchParams(
           new URL(notice.link).hash.slice(1),
         ).get("token");
-        await request(noticesApp)
-          .post(`/api/v1/public/decision-responses/${notice.id}`)
-          .send({ token })
-          .expect(200);
+        return (
+          await request(noticesApp)
+            .post(`/api/v1/public/decision-responses/${notice.id}`)
+            .send({ token })
+            .expect(200)
+        ).body.confirmedAt;
       }
-      await confirmPresence(adult.id);
+      expect(await confirmPresence(adult.id)).toBeTruthy();
+      await expect(
+        db.registration.findUniqueOrThrow({ where: { id: adult.id } }),
+      ).resolves.toMatchObject({ status: "APPROVED", teamId: null });
       expect(
         (await change(adult.id, "CONFIRMED").expect(409)).body.error.message,
       ).toContain("departamento");
@@ -1002,10 +1007,13 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
         .set(auth())
         .send({ teamId: team.id })
         .expect(200);
-      await change(adult.id, "CONFIRMED").expect(200);
+      await expect(
+        db.registration.findUniqueOrThrow({ where: { id: adult.id } }),
+      ).resolves.toMatchObject({ status: "CONFIRMED", teamId: team.id });
       const minor = await candidate("2011-01-01");
       await change(minor.id, "APPROVED").expect(200);
-      await confirmPresence(minor.id);
+      const minorRespondedAt = await confirmPresence(minor.id);
+      expect(minorRespondedAt).toBeTruthy();
       await request(noticesApp)
         .put(`${path(minor.id)}/team`)
         .set(auth())
@@ -1018,10 +1026,25 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
         where: { id: campaign.id },
         data: { capacity: 2 },
       });
-      const confirmedMinor = await change(minor.id, "CONFIRMED").expect(200);
-      expect(confirmedMinor.body.noticeWarning).toContain(
-        "autorização do responsável",
-      );
+      expect(await confirmPresence(minor.id)).toBe(minorRespondedAt);
+      await expect(
+        db.registration.findUniqueOrThrow({ where: { id: minor.id } }),
+      ).resolves.toMatchObject({ status: "CONFIRMED", teamId: team.id });
+      await expect(
+        db.statusHistory.findFirstOrThrow({
+          where: { registrationId: minor.id, toStatus: "CONFIRMED" },
+        }),
+      ).resolves.toMatchObject({
+        reason: expect.stringContaining("Autorização do responsável pendente"),
+      });
+      expect(
+        await db.auditLog.count({
+          where: {
+            entityId: minor.id,
+            action: "REGISTRATION_CONFIRMED_WITH_PENDING_INFORMATION",
+          },
+        }),
+      ).toBe(1);
       const detail = (
         await request(noticesApp).get(path(minor.id)).set(auth()).expect(200)
       ).body;
@@ -1051,6 +1074,22 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
       ).toEqual(detail.pendingInformation);
       const native = await candidate("2011-01-01", true);
       await change(native.id, "APPROVED").expect(200);
+      const nativeTeam = await db.team.create({
+        data: { eventId: event.id, name: "Cozinha", capacity: 1 },
+      });
+      await db.campaign.update({
+        where: { id: campaign.id },
+        data: { capacity: 3 },
+      });
+      await request(noticesApp)
+        .put(`${path(native.id)}/team`)
+        .set(auth())
+        .send({ teamId: nativeTeam.id })
+        .expect(200);
+      expect(await confirmPresence(native.id)).toBeTruthy();
+      await expect(
+        db.registration.findUniqueOrThrow({ where: { id: native.id } }),
+      ).resolves.toMatchObject({ status: "APPROVED", teamId: nativeTeam.id });
       expect(
         (await change(native.id, "CONFIRMED").expect(409)).body.error.code,
       ).toBe("GUARDIAN_SIGNATURE_REQUIRED");

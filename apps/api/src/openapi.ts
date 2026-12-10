@@ -366,7 +366,8 @@ const operations: Operation[] = [
   {
     method: "post",
     path: "/public/decision-responses/{noticeId}",
-    summary: "Confirmar presença explicitamente, sem conta obrigatória",
+    summary:
+      "Registrar a resposta e retornar registrationStatus após verificar a confirmação automática",
     body: "ResponseCredential",
   },
   {
@@ -428,7 +429,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/me/access",
-    summary: "Conta e vínculos ativos",
+    summary: "Conta, vínculos ativos e prazo da sessão em sessionExpiresAt",
     security: "account",
   },
   {

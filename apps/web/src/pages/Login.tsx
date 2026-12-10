@@ -135,6 +135,7 @@ export function Login() {
     event.preventDefault();
     if (
       !auth.client ||
+      auth.loading ||
       submitting.current ||
       (recovery && retryAt > Date.now())
     )
@@ -245,6 +246,11 @@ export function Login() {
       <form className="panel" onSubmit={submit}>
         {error && <Notice>{error}</Notice>}
         {info && <Notice kind="success">{info}</Notice>}
+        {auth.sessionExpired && (
+          <Notice kind="info">
+            Sua sessão expirou. Entre novamente para continuar.
+          </Notice>
+        )}
         {!auth.loading && !auth.client && (
           <Notice>O acesso ainda está sendo preparado. Volte em breve.</Notice>
         )}

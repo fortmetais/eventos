@@ -204,10 +204,14 @@ it("conta básica usa o perfil próprio e aguarda verificação para vínculos",
     },
     error: null,
   });
-  const claims = Buffer.from(
-    JSON.stringify({ amr: [{ method: "password", timestamp: 1796900400 }] }),
-  ).toString("base64url");
-  const bearer = `Bearer header.${claims}.signature`;
+  const bearerAt = (timestamp: number) => {
+    const claims = Buffer.from(
+      JSON.stringify({ amr: [{ method: "password", timestamp }] }),
+    ).toString("base64url");
+    return `Bearer header.${claims}.signature`;
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const bearer = bearerAt(now);
 
   await request(app)
     .get("/api/v1/me/profile")
@@ -231,4 +235,9 @@ it("conta básica usa o perfil próprio e aguarda verificação para vínculos",
       "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
     );
   }
+  const expired = await request(app)
+    .get("/api/v1/me/profile")
+    .set("Authorization", bearerAt(now - 5 * 60 * 60))
+    .expect(401);
+  expect(expired.body.error.code).toBe("SESSION_EXPIRED");
 });

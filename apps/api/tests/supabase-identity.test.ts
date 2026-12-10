@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { getUser } = vi.hoisted(() => ({ getUser: vi.fn() }));
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ auth: { getUser } }),
@@ -23,7 +23,19 @@ const identity = {
 function token(payload: unknown) {
   return `header.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.signature`;
 }
-const passwordMethod = { method: "password", timestamp: 1794441600 };
+const loginAt = Date.parse("2026-11-12T15:00:00Z");
+const expiresAt = Date.parse("2026-11-12T20:00:00Z");
+const passwordMethod = { method: "password", timestamp: loginAt / 1000 };
+const sessionExpiresAt = new Date(expiresAt).toISOString();
+const verifiedIdentity = {
+  id: identity.id,
+  email: identity.email,
+  sessionExpiresAt,
+};
+
+beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(loginAt + 3600000));
+afterEach(() => vi.restoreAllMocks());
+
 function passwordToken(payload: Record<string, unknown> = {}) {
   return token({ amr: [passwordMethod], ...payload });
 }
@@ -43,8 +55,7 @@ describe("identidade verificada para troca obrigatória", () => {
       app_metadata: { must_change_password: false },
     });
     expect(await resolveSupabaseIdentity(jwt)).toEqual({
-      id: identity.id,
-      email: identity.email,
+      ...verifiedIdentity,
       passwordChangeRequired: true,
     });
     expect(getUser).toHaveBeenCalledExactlyOnceWith(jwt);
@@ -56,7 +67,7 @@ describe("identidade verificada para troca obrigatória", () => {
       await resolveSupabaseIdentity(
         passwordToken({ app_metadata: { must_change_password: true } }),
       ),
-    ).toEqual({ id: identity.id, email: identity.email });
+    ).toEqual(verifiedIdentity);
   });
 
   it("reconhece a confirmação automática como acesso básico sem comprovação", async () => {
@@ -68,8 +79,7 @@ describe("identidade verificada para troca obrigatória", () => {
       app_metadata: { [emailVerificationPendingKey]: false },
     });
     expect(await resolveSupabaseIdentity(jwt)).toEqual({
-      id: identity.id,
-      email: identity.email,
+      ...verifiedIdentity,
       emailVerificationPending: true,
     });
   });
@@ -82,10 +92,7 @@ describe("identidade verificada para troca obrigatória", () => {
     ).toBeNull();
     expect(
       await resolveSupabaseIdentity(passwordToken({ iat: previous + 1 })),
-    ).toEqual({
-      id: identity.id,
-      email: identity.email,
-    });
+    ).toEqual(verifiedIdentity);
   });
 
   it("aceita novo login emitido no mesmo segundo do corte", async () => {
@@ -96,10 +103,7 @@ describe("identidade verificada para troca obrigatória", () => {
     ).toBeNull();
     expect(
       await resolveSupabaseIdentity(passwordToken({ iat: changedAt })),
-    ).toEqual({
-      id: identity.id,
-      email: identity.email,
-    });
+    ).toEqual(verifiedIdentity);
   });
 
   it("não aceita token quando a verificação do Supabase falha", async () => {
@@ -134,13 +138,55 @@ describe("método de autenticação da sessão", () => {
 
   it("preserva sessões com senha e fator adicional", async () => {
     const jwt = passwordToken({
-      amr: [{ method: "totp", timestamp: 1794441700 }, passwordMethod],
+      amr: [
+        { method: "totp", timestamp: loginAt / 1000 + 100 },
+        passwordMethod,
+      ],
     });
-    expect(await resolveSupabaseIdentity(jwt)).toEqual({
-      id: identity.id,
-      email: identity.email,
+    expect(await resolveSupabaseIdentity(jwt)).toEqual(verifiedIdentity);
+  });
+});
+
+describe("limite de cinco horas desde o login", () => {
+  beforeEach(() => {
+    getUser.mockReset();
+    returnedUser();
+  });
+
+  it("preserva o prazo ao renovar o token e expira no limite", async () => {
+    const jwt = passwordToken({ iat: (expiresAt - 60000) / 1000 });
+    vi.mocked(Date.now).mockReturnValue(expiresAt - 1);
+    expect(await resolveSupabaseIdentity(jwt)).toEqual(verifiedIdentity);
+
+    vi.mocked(Date.now).mockReturnValue(expiresAt);
+    await expect(resolveSupabaseIdentity(jwt)).rejects.toMatchObject({
+      status: 401,
+      code: "SESSION_EXPIRED",
     });
   });
+
+  it("calcula o prazo próprio de um novo login", async () => {
+    vi.mocked(Date.now).mockReturnValue(expiresAt);
+    await expect(
+      resolveSupabaseIdentity(
+        passwordToken({
+          iat: expiresAt / 1000,
+          amr: [{ method: "password", timestamp: expiresAt / 1000 }],
+        }),
+      ),
+    ).resolves.toMatchObject({ sessionExpiresAt: "2026-11-13T01:00:00.000Z" });
+  });
+
+  it.each([undefined, null, "1794495600", 0, 1.5, Number.MAX_SAFE_INTEGER])(
+    "recusa login sem horário de autenticação válido: %s",
+    async (timestamp) => {
+      await expect(
+        resolveSupabaseIdentity(
+          passwordToken({ amr: [{ method: "password", timestamp }] }),
+        ),
+      ).resolves.toBeNull();
+    },
+  );
 });
 
 describe("corte das sessões com a senha temporária", () => {

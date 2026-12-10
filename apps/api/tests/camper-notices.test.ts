@@ -36,7 +36,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
   afterAll(async () => {
     await db.$disconnect();
   });
-  it("envia o resultado de campista e exige presença antes de confirmar a vaga sem departamento", async () => {
+  it("confirma a vaga do campista sem equipe após a resposta de presença", async () => {
     await db.account.create({ data: organizer });
     const org = await db.organization.create({
       data: {
@@ -153,13 +153,10 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       .send({ token })
       .expect(200);
     expect(response.body.participation).toBe("CAMPER");
-    expect((await status("CONFIRMED").expect(200)).body.teamId).toBeNull();
-    expect(
-      (
-        await db.registration.findUniqueOrThrow({
-          where: { id: registration.id },
-        })
-      ).status,
-    ).toBe("CONFIRMED");
+    expect(response.body.confirmedAt).toBeTruthy();
+    expect(response.body.registrationStatus).toBe("CONFIRMED");
+    await expect(
+      db.registration.findUniqueOrThrow({ where: { id: registration.id } }),
+    ).resolves.toMatchObject({ status: "CONFIRMED", camperTeamId: null });
   });
 });
