@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Advisories reviewed on 2026-12-09. npm audit can lag behind
+// Advisories reviewed on 2026-12-10. npm audit can lag behind
 // maintainers' advisories, so these checks also run without the registry.
 export const securityFloors = Object.freeze({
   "body-parser": "2.4.0",
@@ -17,7 +17,7 @@ export const securityFloors = Object.freeze({
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
   unzipper: "0.12.5",
-  ws: "8.23.0",
+  ws: "8.23.2",
   zod: "4.6.6",
 });
 

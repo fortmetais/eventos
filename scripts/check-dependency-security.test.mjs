@@ -76,7 +76,7 @@ for (const [name, version] of [
   ["unzipper", "0.10.14"],
   ["unzipper", "0.12.3"],
   ["unzipper", "0.12.4"],
-  ["ws", "8.22.0"],
+  ["ws", "8.23.0"],
   ["zod", "3.25.76"],
 ])
   test(`recusa ${name} ${version} no lockfile`, () => {
@@ -93,7 +93,7 @@ for (const [name, version] of [
   ["glob", "7.2.3"],
   ["nodemailer", "10.6.4"],
   ["unzipper", "0.12.3"],
-  ["ws", "8.22.0"],
+  ["ws", "8.23.1"],
 ])
   test(`recusa uma cópia aninhada vulnerável de ${name}`, () => {
     const data = fixture();
