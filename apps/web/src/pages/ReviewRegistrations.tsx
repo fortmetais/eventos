@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Search,
   SlidersHorizontal,
+  UserRoundPlus,
   UserRound,
 } from "lucide-react";
 import { DepartmentCapacity } from "../components/DepartmentCapacity";
@@ -31,6 +32,7 @@ import {
   TeamCoordinators,
 } from "../components/EventCoordination";
 import { Modal } from "../components/Modal";
+import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
 import { RegistrationDetail } from "../components/RegistrationDetail";
 import { RegistrationInvite } from "../components/RegistrationInvite";
 import { RegistrationShareActions } from "../components/RegistrationShareActions";
@@ -198,6 +200,10 @@ export function ReviewRegistrations() {
   const [invite, setInvite] = useState<{
     id: string;
   } | null>(null);
+  const [accountInvite, setAccountInvite] = useState<{
+    registration: Registration;
+    context: string;
+  } | null>(null);
   const [pendingRegistration, setPendingRegistration] =
     useState<Registration | null>(null);
   useEffect(() => {
@@ -235,6 +241,11 @@ export function ReviewRegistrations() {
   const editable = canOrganizationAction(
     organizationContext,
     "team.manage",
+    eventId,
+  );
+  const canInviteAccount = canOrganizationAction(
+    organizationContext,
+    "organization.manage",
     eventId,
   );
   const canPrepareCampaign = canOrganizationAction(
@@ -390,6 +401,7 @@ export function ReviewRegistrations() {
     setTeamBusy(false);
     creatingTeam.current = null;
     setInvite(null);
+    setAccountInvite(null);
     setMobileFiltersOpen(false);
   }, [context]);
 
@@ -724,6 +736,21 @@ export function ReviewRegistrations() {
             </small>
           )}
         </td>
+        {canInviteAccount && (
+          <td role={cellRole} className="review-cell-account-invitation">
+            {!registration.accountId && (
+              <button
+                type="button"
+                className="review-icon-button"
+                aria-label={`Convidar ${registration.person.name} para acessar a inscrição`}
+                title="Convidar para acessar a inscrição"
+                onClick={() => setAccountInvite({ registration, context })}
+              >
+                <UserRoundPlus size={18} aria-hidden="true" />
+              </button>
+            )}
+          </td>
+        )}
         <td
           role={cellRole}
           className="review-cell-department"
@@ -1535,11 +1562,12 @@ export function ReviewRegistrations() {
                     </div>
                     <table
                       role={cardLayout ? "presentation" : undefined}
-                      className={`review-registration-table${cardLayout ? " review-card-list" : ""}`}
+                      className={`review-registration-table${cardLayout ? " review-card-list" : ""}${canInviteAccount ? " review-table-account-invitation" : ""}`}
                     >
                       <thead>
                         <tr>
                           <th>Participante</th>
+                          {canInviteAccount && <th>Acesso</th>}
                           <th>{teamLabel}</th>
                           <th>Ficha</th>
                           <th>Decisão</th>
@@ -1710,6 +1738,15 @@ export function ReviewRegistrations() {
           />
         </Modal>
       )}
+      {accountInvite?.context === context &&
+        canInviteAccount &&
+        tab === "inscricoes" && (
+          <RegistrationAccountInvitation
+            organizationId={organizationId}
+            registration={accountInvite.registration}
+            onClose={() => setAccountInvite(null)}
+          />
+        )}
     </div>
   );
 }

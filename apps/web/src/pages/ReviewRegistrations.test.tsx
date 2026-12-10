@@ -203,6 +203,100 @@ describe("Entrada de inscrições avulsas", () => {
     expect(queries().at(-1)?.[0]).toContain("origin=ADMIN_INVITE");
   });
 });
+
+describe("Convite para acessar a ficha existente", () => {
+  const buttonName = "Convidar Maria Teste para acessar a inscrição";
+  const endpoint =
+    "/organizations/org/registrations/registration/account-invitation";
+  const link = "https://fac.example.test/convite-inscricao/pessoal";
+
+  it("coloca o convite antes do departamento e prepara a entrega explicitamente", async () => {
+    const fallback = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path, options) =>
+      path === endpoint
+        ? Promise.resolve({
+            link,
+            email: "maria@example.test",
+            expiresAt: "2027-03-01T17:00:00.000Z",
+            phone: "(44) 99999-9999",
+          })
+        : fallback(path, options),
+    );
+    show();
+    const department = await screen.findByRole("combobox", {
+      name: "Departamento de Maria Teste",
+    });
+    const button = screen.getByRole("button", { name: buttonName });
+    expect(button.closest("td")?.nextElementSibling).toBe(
+      department.closest("td"),
+    );
+    expect(mocks.api.mock.calls.some(([path]) => path === endpoint)).toBe(
+      false,
+    );
+
+    const user = userEvent.setup();
+    await user.click(button);
+    const dialog = screen.getByRole("dialog", {
+      name: "Convidar para acessar a inscrição",
+    });
+    expect(within(dialog).getByText(/válido por 90 dias/)).toBeVisible();
+    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
+    await user.type(
+      within(dialog).getByLabelText(/E-mail da pessoa convidada/),
+      "maria@example.test",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Gerar link de acesso" }),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(endpoint, {
+      method: "POST",
+      body: { email: "maria@example.test" },
+    });
+    const whatsapp = await within(dialog).findByRole("link", {
+      name: "Abrir conversa no WhatsApp com o convite",
+    });
+    const whatsappLink = new URL(whatsapp.getAttribute("href")!);
+    expect(whatsappLink.origin + whatsappLink.pathname).toBe(
+      "https://wa.me/5544999999999",
+    );
+    expect(whatsappLink.searchParams.get("text")).toContain(link);
+    expect(
+      within(dialog).getByRole("button", { name: "Copiar link do convite" }),
+    ).toBeEnabled();
+    expect(within(dialog).queryByText(link)).not.toBeInTheDocument();
+  });
+
+  it("preenche o e-mail já cadastrado no convite dos cards", async () => {
+    mobileViewport = true;
+    items[0].person.email = "maria@example.test";
+    show();
+    await userEvent
+      .setup()
+      .click(await screen.findByRole("button", { name: buttonName }));
+    const email = screen.getByLabelText(/E-mail da pessoa convidada/);
+    expect(email).toHaveValue("maria@example.test");
+    expect(email).toHaveAttribute("readonly");
+  });
+
+  it("omite a ação quando a conta já está vinculada", async () => {
+    items[0].accountId = "conta-existente";
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: buttonName }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("omite a ação para a Secretaria", async () => {
+    mocks.role = "SECRETARY";
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: buttonName }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 function show(
   url = "/organizacao/org/inscricoes?evento=event&campaign=campaign",
 ) {
@@ -347,7 +441,7 @@ describe("Coordenação do departamento na listagem de servos", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("adiciona o checkbox junto ao departamento sem alterar as seis colunas nem os outros controles", async () => {
+  it("mantém o checkbox junto ao departamento e os outros controles nas suas colunas", async () => {
     prepareCoordination();
     show();
     await ready();
@@ -359,7 +453,9 @@ describe("Coordenação do departamento na listagem de servos", () => {
         .getByRole("combobox", { name: "Departamento de Maria Teste" })
         .closest("td"),
     );
-    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(
+      screen.getByRole("columnheader", { name: "Acesso" }).nextElementSibling,
+    ).toBe(screen.getByRole("columnheader", { name: "Departamento" }));
     expect(
       screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
     ).toBeVisible();
@@ -2039,7 +2135,7 @@ describe("Atalhos de coordenação no contexto da campanha", () => {
     enableCoordinationOptions();
     show();
     await ready();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    const columns = screen.getAllByRole("columnheader");
     expect(
       mocks.api.mock.calls.some(([path]) =>
         path.includes("coordination-options"),
@@ -2061,7 +2157,7 @@ describe("Atalhos de coordenação no contexto da campanha", () => {
         ),
       ).toBe(true),
     );
-    expect(screen.getAllByRole("columnheader")).toHaveLength(6);
+    expect(screen.getAllByRole("columnheader")).toEqual(columns);
   });
 
   it("mantém as opções ocultas sem a funcionalidade habilitada ou para coordenação de departamento", async () => {

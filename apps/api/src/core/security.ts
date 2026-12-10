@@ -31,10 +31,7 @@ export function draftToken(request: Request) {
 export function param(request: Request, name: string) {
   return id.parse(request.params[name]);
 }
-export function invitationToken(request: Request) {
-  return z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{43}$/)
-    .parse(request.params.token);
-}
+export const invitationTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const invitationToken = (request: Request) =>
+  invitationTokenSchema.parse(request.params.token);
 export const json = <T>(value: T) => JSON.parse(JSON.stringify(value));

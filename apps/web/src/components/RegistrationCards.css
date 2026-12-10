@@ -8,6 +8,34 @@
   }
 }
 
+.review-table-account-invitation:not(.review-card-list) th:first-child {
+  width: 22%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(2) {
+  width: 60px;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(3) {
+  width: 21%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(4) {
+  width: 6%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(5) {
+  width: 17%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(6) {
+  width: 16%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(7) {
+  width: 11%;
+}
+.review-table-account-invitation:not(.review-card-list) th:nth-child(2),
+.review-table-account-invitation:not(.review-card-list)
+  td.review-cell-account-invitation {
+  padding-inline: 4px;
+  text-align: center;
+}
+
 .review-department-coordination {
   margin-top: 3px;
 }
@@ -67,23 +95,23 @@
 .review-card-list td:first-child::before {
   display: none;
 }
-.review-card-list td:nth-child(3) {
+.review-card-list td.review-cell-detail {
   grid-column: 2;
   grid-row: 4;
 }
-.review-card-list td:nth-child(2) {
+.review-card-list td.review-cell-department {
   grid-column: 1 / -1;
   grid-row: 2;
 }
-.review-card-list td:nth-child(4) {
+.review-card-list td.review-cell-decision {
   grid-column: 1;
   grid-row: 3;
 }
-.review-card-list td:nth-child(5) {
+.review-card-list td.review-cell-invite {
   grid-column: 2;
   grid-row: 3;
 }
-.review-card-list td:nth-child(6) {
+.review-card-list td.review-cell-whatsapp {
   grid-column: 1;
   grid-row: 4;
 }
@@ -107,6 +135,11 @@
   padding-bottom: 5px !important;
   border-bottom: 1px solid var(--border);
 }
+.review-card-list
+  tr:has(.review-cell-account-invitation button)
+  > .review-person {
+  padding-right: 104px !important;
+}
 .review-card-list .review-person > strong {
   display: block;
   font-size: 14px;
@@ -128,6 +161,7 @@
   margin-bottom: 3px;
 }
 .review-card-list .review-cell-detail::before,
+.review-card-list .review-cell-account-invitation::before,
 .review-card-list .review-cell-whatsapp::before {
   display: none;
 }
@@ -163,6 +197,16 @@
   align-self: start;
   justify-self: end;
   width: 44px !important;
+}
+.review-card-list td.review-cell-account-invitation {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  justify-self: start;
+  width: 44px !important;
+}
+.review-card-list td.review-cell-account-invitation:empty {
+  display: none;
 }
 .review-card-list .review-cell-detail .review-action-label {
   display: none;

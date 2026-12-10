@@ -55,7 +55,7 @@ function authState(overrides: Partial<ReturnType<typeof useAuth>> = {}) {
     error: "",
     eventsEnabled: false,
     refresh: vi.fn().mockResolvedValue(undefined),
-    logout: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
     ...overrides,
   };
   mocks.useAuth.mockReturnValue(state);
@@ -152,36 +152,69 @@ describe("Entrada de organizadores", () => {
     expect(mocks.api).not.toHaveBeenCalled();
     expect(pendingInvitation()).toBe(invitationPath);
   });
-  it("envia o retorno ao convite junto ao pedido de acesso por e-mail", async () => {
-    const signInWithOtp = vi.fn().mockResolvedValue({ error: null });
-    authState({
-      client: { auth: { signInWithOtp } } as unknown as SupabaseClient,
-    });
-    render(
-      <Flow path={`/entrar?next=${encodeURIComponent(invitationPath)}`} />,
-    );
-    const user = userEvent.setup();
-    await user.type(
-      screen.getByRole("textbox", { name: /Seu e-mail/ }),
-      session.user.email!,
-    );
-    await user.click(
-      screen.getByRole("button", { name: /Receber acesso por e-mail/ }),
-    );
-    expect(signInWithOtp).toHaveBeenCalledWith({
-      email: session.user.email,
-      options: {
-        emailRedirectTo: `${window.location.origin}/entrar?next=${encodeURIComponent(invitationPath)}`,
-      },
-    });
-    expect(
-      await screen.findByText(/Abra o link de acesso recebido/),
-    ).toBeInTheDocument();
-  });
-  it("retorna ao convite após o primeiro acesso confirmado em outra aba", async () => {
+  it.each([false, true])(
+    "direciona após cadastro e login com senha (convite aceito pela API: %s)",
+    async (accepted) => {
+      const signInWithPassword = vi.fn().mockResolvedValue({ error: null });
+      const auth = authState({
+        client: { auth: { signInWithPassword } } as unknown as SupabaseClient,
+      });
+      mocks.api.mockResolvedValue({
+        email: session.user.email,
+        ...(accepted ? { organizationId: "b" } : {}),
+      });
+      const path = `/entrar?next=${encodeURIComponent(invitationPath)}`;
+      const view = render(<Flow path={path} />);
+      const user = userEvent.setup();
+      await user.click(
+        screen.getByRole("button", { name: "Criar conta com senha" }),
+      );
+      await user.type(
+        screen.getByRole("textbox", { name: /Seu e-mail/ }),
+        session.user.email!,
+      );
+      await user.type(
+        screen.getByLabelText(/^Criar senha/),
+        "senha-apenas-do-teste",
+      );
+      await user.type(
+        screen.getByLabelText(/^Confirmar senha/),
+        "senha-apenas-do-teste",
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Criar conta e aceitar convite" }),
+      );
+      await waitFor(() =>
+        expect(signInWithPassword).toHaveBeenCalledWith({
+          email: session.user.email,
+          password: "senha-apenas-do-teste",
+        }),
+      );
+      mocks.useAuth.mockReturnValue({
+        ...auth,
+        session,
+        access: access(accepted ? ["b"] : []),
+      });
+      view.rerender(<Flow path={path} />);
+      if (accepted) {
+        expect(
+          await screen.findByRole("heading", {
+            name: "Painel da organização b",
+          }),
+        ).toBeInTheDocument();
+      } else {
+        expect(
+          await screen.findByRole("button", { name: "Aceitar convite" }),
+        ).toBeInTheDocument();
+      }
+      expect(mocks.api).toHaveBeenCalledTimes(1);
+      expect(pendingInvitation()).toBe(accepted ? null : invitationPath);
+    },
+  );
+  it("retorna ao convite após entrar com senha em outra aba", async () => {
     const view = render(<Flow path={invitationPath} />);
     view.unmount();
-    // A aba do e-mail não compartilha sessionStorage; a conta ainda não tem vínculos.
+    // Outra aba não compartilha sessionStorage; a conta ainda não tem vínculos.
     sessionStorage.clear();
     authState({ session, access: access(), eventsEnabled: true });
     render(<Flow path="/" />);
@@ -212,7 +245,6 @@ describe("Entrada de organizadores", () => {
       <Flow path={`/entrar?next=${encodeURIComponent(invitationPath)}`} />,
     );
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Entrar com senha" }));
     await user.click(
       screen.getByRole("button", { name: "Esqueci minha senha" }),
     );
@@ -226,9 +258,9 @@ describe("Entrada de organizadores", () => {
     });
     expect(pendingInvitation()).toBe(invitationPath);
   });
-  it("volta ao convite depois de salvar a senha em um navegador sem contexto anterior", async () => {
+  it("preserva o retorno ao convite no novo login após recuperar a senha", async () => {
     const updateUser = vi.fn().mockResolvedValue({ error: null });
-    authState({
+    const auth = authState({
       session,
       access: access(),
       client: { auth: { updateUser } } as unknown as SupabaseClient,
@@ -247,8 +279,12 @@ describe("Entrada de organizadores", () => {
       password: "senha-nova-do-teste",
     });
     expect(
-      await screen.findByRole("button", { name: "Aceitar convite" }),
-    ).toBeInTheDocument();
+      await screen.findByRole("link", { name: "Entrar com a nova senha" }),
+    ).toHaveAttribute(
+      "href",
+      `/entrar?modo=senha&next=${encodeURIComponent(invitationPath)}`,
+    );
+    expect(auth.logout).toHaveBeenCalledTimes(1);
     expect(mocks.api).not.toHaveBeenCalled();
   });
   it("permite continuar depois e remove o retorno pendente", async () => {
@@ -272,7 +308,6 @@ describe("Entrada de organizadores", () => {
     const path = `/entrar?next=${encodeURIComponent(invitationPath)}`;
     const view = render(<Flow path={path} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Entrar com senha" }));
     await user.type(
       screen.getByRole("textbox", { name: /Seu e-mail/ }),
       session.user.email!,

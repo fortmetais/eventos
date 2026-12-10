@@ -13,11 +13,47 @@ const operations: Operation[] = [
   { method: "get", path: "/readiness", summary: "Verificar banco" },
   { method: "get", path: "/config", summary: "Configuração pública do Auth" },
   {
+    method: "post",
+    path: "/public/accounts",
+    summary: "Criar conta com o convite individual da organização",
+    body: "invitationToken, email do convite e password de 12 a 128 caracteres",
+    response:
+      "201 com e-mail e organização ao provisionar nova conta. Contas existentes seguem pelo login e aceite.",
+  },
+  {
     method: "get",
     path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations",
     security: "account",
     summary: "Listar pré-inscrições avulsas sem respostas privadas ou tokens",
     query: ["page", "pageSize", "q"],
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/registrations/{registrationId}/account-invitation",
+    security: "account",
+    summary:
+      "Gerar link pessoal de 90 dias para cadastrar ou vincular conta à inscrição",
+    body: "email opcional quando a ficha contém um endereço válido",
+  },
+  {
+    method: "post",
+    path: "/public/registration-account-invitations/{invitationId}/read",
+    summary: "Consultar destinatário do convite de cadastro",
+    body: "token pessoal do fragmento do link",
+  },
+  {
+    method: "post",
+    path: "/public/registration-account-invitations/{invitationId}/signup",
+    summary:
+      "Cadastrar uma conta pelo convite e vinculá-la à inscrição autorizada",
+    body: "token pessoal e password de 12 a 128 caracteres",
+  },
+  {
+    method: "post",
+    path: "/me/registration-account-invitations/{invitationId}/accept",
+    security: "account",
+    summary: "Vincular a inscrição do convite à conta autenticada",
+    body: "token pessoal do fragmento do link",
   },
   {
     method: "post",

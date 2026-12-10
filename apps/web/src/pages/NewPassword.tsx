@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
@@ -24,10 +24,9 @@ export function NewPassword() {
   }, [requested]);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [forcedComplete, setForcedComplete] = useState(false);
+  const [complete, setComplete] = useState(false);
   const requiredChange = auth.access?.passwordChangeRequired === true;
   const signInPath = `/entrar?modo=senha&next=${encodeURIComponent(destination)}`;
   const saving = useRef(false);
@@ -35,10 +34,9 @@ export function NewPassword() {
     event.preventDefault();
     if (saving.current || auth.loading) return;
     setError("");
-    setMessage("");
     if (!auth.session || !auth.client) {
       setError(
-        "Entre com seu e-mail ou abra o link de recuperação para definir sua senha.",
+        "Entre com e-mail e senha ou abra o link de recuperação para definir sua senha.",
       );
       return;
     }
@@ -55,27 +53,19 @@ export function NewPassword() {
     try {
       if (requiredChange) {
         await api("/me/first-password", { method: "POST", body: { password } });
-        setPassword("");
-        setConfirmation("");
-        await auth.logout().catch(() => {});
-        setForcedComplete(true);
-        setMessage(
-          "Senha alterada. Entre novamente com sua nova senha para continuar.",
-        );
-        return;
-      }
-      const result = await auth.client.auth.updateUser({ password });
-      if (result.error) {
-        setError(
-          "Não foi possível salvar a senha. Confira os requisitos ou entre novamente pelo e-mail e tente outra vez.",
-        );
-        return;
+      } else {
+        const result = await auth.client.auth.updateUser({ password });
+        if (result.error) {
+          setError(
+            "Não foi possível salvar a senha. Confira os requisitos ou solicite um novo link de recuperação.",
+          );
+          return;
+        }
       }
       setPassword("");
       setConfirmation("");
-      setMessage(
-        "Senha salva. Nos próximos acessos, você poderá entrar com seu e-mail e essa senha.",
-      );
+      await auth.logout().catch(() => {});
+      setComplete(true);
     } catch (cause) {
       const accessPending =
         requiredChange &&
@@ -94,14 +84,14 @@ export function NewPassword() {
     }
   }
   if (auth.loading) return <Loading />;
-  if (!forcedComplete && message && auth.access && !auth.error)
-    return <Navigate replace to={destination} />;
-  if (forcedComplete)
+  if (complete)
     return (
       <div className="auth-shell">
         <PageHeading title="Senha atualizada" />
         <section className="panel">
-          <Notice kind="success">{message}</Notice>
+          <Notice kind="success">
+            Senha atualizada. Entre novamente com sua nova senha para continuar.
+          </Notice>
           <Link className="button primary full" to={signInPath}>
             Entrar com a nova senha
           </Link>
@@ -118,8 +108,8 @@ export function NewPassword() {
       {!auth.session || !auth.client ? (
         <section className="panel">
           <Notice kind="info">
-            Entre com seu e-mail ou abra o link de recuperação para definir sua
-            senha.
+            Entre com e-mail e senha ou abra o link de recuperação para definir
+            sua senha.
           </Notice>
           <Link className="button primary full" to={loginPath}>
             Entrar para definir senha
@@ -128,7 +118,6 @@ export function NewPassword() {
       ) : (
         <form className="panel" onSubmit={submit}>
           {error && <Notice>{error}</Notice>}
-          {message && <Notice kind="success">{message}</Notice>}
           <Field label="Nova senha">
             <input
               type="password"

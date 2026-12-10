@@ -25,6 +25,7 @@ integration(
       health: { id: randomUUID(), email: "health@example.test" },
       participant: { id: randomUUID(), email: "participant@example.test" },
       invited: { id: randomUUID(), email: "invited@example.test" },
+      newMember: { id: randomUUID(), email: "new-member@example.test" },
     };
     const images = new Map<string, Buffer>();
     const storage: PrivateStorage = {
@@ -41,18 +42,13 @@ integration(
     };
     const sentInvitations: string[] = [];
     const pendingAccountEmailIds = new Set<string>();
-    const signupInvitationIds = new Map<string, string>();
     const app = createApp({
       db,
       storage,
-      resolveIdentity: async (token) => {
-        const user = identities[token as keyof typeof identities];
-        if (!user) return null;
-        const signupInvitationId = signupInvitationIds.get(user.id);
-        return signupInvitationId
-          ? { ...user, emailVerificationPending: true, signupInvitationId }
-          : user;
-      },
+      resolveIdentity: async (token) =>
+        identities[token as keyof typeof identities] ?? null,
+      passwordAccountCreator: async (email) =>
+        email === identities.newMember.email ? identities.newMember.id : null,
       accessAccountVerifier: async (accountId, email) =>
         !pendingAccountEmailIds.has(accountId) &&
         Object.values(identities).some(
@@ -306,12 +302,6 @@ integration(
         .post(`/api/v1/invitations/${token}/accept`)
         .set(auth("participant"))
         .expect(403);
-      signupInvitationIds.set(identities.invited.id, randomUUID());
-      await request(app)
-        .post(`/api/v1/invitations/${token}/accept`)
-        .set(auth("invited"))
-        .expect(403);
-      signupInvitationIds.set(identities.invited.id, invitation.body.id);
       const results = await Promise.all([
         request(app)
           .post(`/api/v1/invitations/${token}/accept`)
@@ -321,6 +311,37 @@ integration(
           .set(auth("invited")),
       ]);
       expect(results.map((r) => r.status).sort()).toEqual([200, 410]);
+    });
+    it("cadastra por convite individual e libera somente a função em escopo", async () => {
+      const invite = await request(app)
+        .post(`/api/v1/organizations/${orgA}/invitations`)
+        .set(auth("organizer"))
+        .send({ email: identities.newMember.email, role: "SECRETARY" })
+        .expect(201);
+      const invitationToken = new URL(invite.body.link).pathname
+        .split("/")
+        .at(-1);
+      const signup = {
+        email: identities.newMember.email,
+        password: "Senha de teste do FAC!",
+        invitationToken,
+      };
+      await request(app)
+        .post("/api/v1/public/accounts")
+        .send(signup)
+        .expect(201, { email: signup.email, organizationId: orgA });
+      const bindings = await db.membership.findMany({
+        where: { accountId: identities.newMember.id },
+      });
+      expect(bindings).toHaveLength(1);
+      expect(bindings[0]).toMatchObject({
+        organizationId: orgA,
+        role: "SECRETARY",
+      });
+      await request(app)
+        .post("/api/v1/public/accounts")
+        .send(signup)
+        .expect(410);
     });
     it("bloqueia o membro suspenso mesmo com a mesma sessão", async () => {
       const member = await db.membership.findUniqueOrThrow({
@@ -1173,6 +1194,70 @@ integration(
           },
         }),
       ).toBe(1);
+    });
+    it("link de cadastro libera só a ficha indicada, mesmo com e-mail repetido", async () => {
+      const selected = await submit(
+        volunteer,
+        "Pessoa do convite",
+        "44977776121",
+      );
+      const unrelated = await submit(
+        volunteer,
+        "Outra ficha com o mesmo contato",
+        "44977776122",
+      );
+      const path = `/registrations/${selected.registrationId}/account-invitation`;
+      const email = identities.participant.email;
+      await request(app)
+        .post(`/api/v1/organizations/${orgB}${path}`)
+        .set(auth("other"))
+        .send({ email })
+        .expect(404);
+      const before = Date.now();
+      const invite = await request(app)
+        .post(`/api/v1/organizations/${orgA}${path}`)
+        .set(auth("organizer"))
+        .send({ email })
+        .expect(200);
+      expect(invite.body.email).toBe(email);
+      expect(
+        Math.abs(
+          Date.parse(invite.body.expiresAt) - before - 90 * 24 * 60 * 60 * 1000,
+        ),
+      ).toBeLessThan(30000);
+      const link = new URL(invite.body.link);
+      const invitationId = link.pathname.split("/").at(-1);
+      const token = new URLSearchParams(link.hash.slice(1)).get("token");
+      expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+      const preview = `/api/v1/public/registration-account-invitations/${invitationId}/read`;
+      const accept = `/api/v1/me/registration-account-invitations/${invitationId}/accept`;
+      await request(app).post(preview).send({ token }).expect(200);
+      await request(app)
+        .post(accept)
+        .set(auth("other"))
+        .send({ token })
+        .expect(403);
+      await request(app)
+        .post(accept)
+        .set(auth("participant"))
+        .send({ token })
+        .expect(200);
+      const records = await db.registration.findMany({
+        where: {
+          id: { in: [selected.registrationId, unrelated.registrationId] },
+        },
+      });
+      expect(
+        records.find((record) => record.id === selected.registrationId),
+      ).toMatchObject({
+        accountId: identities.participant.id,
+        protocol: selected.protocol,
+      });
+      expect(
+        records.find((record) => record.id === unrelated.registrationId)
+          ?.accountId,
+      ).toBeNull();
+      await request(app).post(preview).send({ token }).expect(410);
     });
     it("migrations habilitam RLS em todas as tabelas de negócio", async () => {
       const tables = await db.$queryRaw<

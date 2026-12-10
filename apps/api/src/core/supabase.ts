@@ -53,20 +53,20 @@ export function supabaseAdmin() {
 export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
   if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
-  const emailVerificationPending = !hasVerifiedAccountEmail(data.user);
-  const signupInvitation = id.safeParse(
-    data.user.app_metadata?.[signupInvitationKey],
-  );
   if (
-    ((emailVerificationPending || signupInvitation.success) &&
-      !isPasswordSession(token)) ||
+    !isPasswordSession(token) ||
     !passwordSessionIsCurrent(token, data.user.app_metadata?.pw_changed_after)
   )
     return null;
+  const signupInvitation = id.safeParse(
+    data.user.app_metadata?.[signupInvitationKey],
+  );
   return {
     id: data.user.id,
     email: data.user.email,
-    ...(emailVerificationPending && { emailVerificationPending: true }),
+    ...(!hasVerifiedAccountEmail(data.user)
+      ? { emailVerificationPending: true }
+      : {}),
     ...(signupInvitation.success && {
       signupInvitationId: signupInvitation.data,
     }),

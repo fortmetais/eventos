@@ -8,18 +8,22 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { pendingInvitation } from "../lib/navigation";
 import { Login } from "./Login";
 
 const mocks = vi.hoisted(() => ({
+  api: vi.fn(),
   useAuth: vi.fn(),
-  signInWithOtp: vi.fn(),
   signInWithPassword: vi.fn(),
-  verifyOtp: vi.fn(),
   resetPasswordForEmail: vi.fn(),
-  signUp: vi.fn(),
-  resend: vi.fn(),
 }));
 vi.mock("../lib/auth", () => ({ useAuth: mocks.useAuth }));
+vi.mock("../lib/api", () => ({ api: mocks.api }));
+const invitationToken = "a".repeat(43);
+const invitationPath = `/convite/${invitationToken}`;
+const invitationLoginPath = `/entrar?next=${encodeURIComponent(invitationPath)}`;
+const signupAction = "Criar conta e aceitar convite";
+
 function showLogin(path = "/entrar") {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -27,11 +31,25 @@ function showLogin(path = "/entrar") {
     </MemoryRouter>,
   );
 }
-async function submit(name = "Receber acesso por e-mail") {
+
+async function submit(name: string) {
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name }));
   });
 }
+
+function fillEmail(email = "Convidado@example.com") {
+  fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
+    target: { value: email },
+  });
+}
+
+function fillPassword(password = "SenhaSegura1234") {
+  fireEvent.change(screen.getByLabelText(/^Senha/), {
+    target: { value: password },
+  });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.useFakeTimers();
@@ -44,23 +62,55 @@ beforeEach(() => {
     access: null,
     error: "",
   });
+  mocks.api.mockResolvedValue({ email: "convidado@example.com" });
   mocks.signInWithPassword.mockResolvedValue({ error: null });
-  mocks.verifyOtp.mockResolvedValue({ error: null });
-  mocks.signUp.mockResolvedValue({
-    data: { user: { id: "new-user" }, session: null },
-    error: null,
-  });
-  mocks.resend.mockResolvedValue({ error: null });
+  mocks.resetPasswordForEmail.mockResolvedValue({ error: null });
 });
 
-describe("Criar conta com senha e confirmar e-mail", () => {
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("Entrar com e-mail e senha", () => {
+  it("exibe senha como única opção de login e normaliza o e-mail", async () => {
+    showLogin();
+    fillEmail();
+    fillPassword();
+    expect(
+      screen.queryByRole("button", {
+        name: /receber acesso|entrar por e-mail/i,
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Código de acesso/)).not.toBeInTheDocument();
+    await submit("Entrar");
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith({
+      email: "convidado@example.com",
+      password: "SenhaSegura1234",
+    });
+    expect(mocks.resetPasswordForEmail).not.toHaveBeenCalled();
+  });
+
+  it("indica a recuperação para contas antigas sem disparar mensagens", async () => {
+    mocks.signInWithPassword.mockResolvedValue({
+      error: { code: "email_not_confirmed", message: "RAW PROVIDER ERROR" },
+    });
+    showLogin();
+    fillEmail();
+    fillPassword();
+    await submit("Entrar");
+    expect(screen.getByRole("alert")).toHaveTextContent(/Esqueci minha senha/);
+    expect(screen.queryByText("RAW PROVIDER ERROR")).not.toBeInTheDocument();
+    expect(mocks.resetPasswordForEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("Cadastro por convite", () => {
   function fillSignup(password = "SenhaSegura1234", confirmation = password) {
     fireEvent.click(
       screen.getByRole("button", { name: "Criar conta com senha" }),
     );
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "Convidado@example.com" },
-    });
+    fillEmail();
     fireEvent.change(screen.getByLabelText(/^Criar senha/), {
       target: { value: password },
     });
@@ -68,256 +118,198 @@ describe("Criar conta com senha e confirmar e-mail", () => {
       target: { value: confirmation },
     });
   }
-  it("cadastra senha somente no envio explícito e preserva o convite na confirmação", async () => {
-    const invitation = `/convite/${"a".repeat(43)}`;
-    showLogin(`/entrar?next=${encodeURIComponent(invitation)}`);
+
+  it.each([
+    "",
+    "/convite/invalido",
+    "https://externo.invalid" + invitationPath,
+  ])(
+    "oculta o cadastro quando não há um caminho local de convite válido (%s)",
+    (next) => {
+      showLogin(`/entrar?next=${encodeURIComponent(next)}`);
+      expect(
+        screen.queryByRole("button", { name: "Criar conta com senha" }),
+      ).not.toBeInTheDocument();
+      expect(mocks.api).not.toHaveBeenCalled();
+    },
+  );
+
+  it("envia o token do convite e entra com senha sem envio de e-mail", async () => {
+    showLogin(invitationLoginPath);
     fillSignup();
-    expect(mocks.signUp).not.toHaveBeenCalled();
-    await submit("Criar conta e confirmar e-mail");
-    expect(mocks.signUp).toHaveBeenCalledWith({
-      email: "convidado@example.com",
-      password: "SenhaSegura1234",
-      options: {
-        emailRedirectTo: `${window.location.origin}/entrar?next=${encodeURIComponent(invitation)}`,
+    expect(mocks.api).not.toHaveBeenCalled();
+    await submit(signupAction);
+    expect(mocks.api).toHaveBeenCalledWith("/public/accounts", {
+      method: "POST",
+      body: {
+        email: "convidado@example.com",
+        password: "SenhaSegura1234",
+        invitationToken,
       },
     });
-    expect(
-      screen.getByRole("heading", { name: "Confira seu e-mail" }),
-    ).toBeVisible();
-    expect(
-      screen.getByText(/Confirme seu endereço para concluir o cadastro/),
-    ).toBeVisible();
-    expect(screen.queryByLabelText(/^Criar senha/)).not.toBeInTheDocument();
-    expect(mocks.signInWithOtp).not.toHaveBeenCalled();
-    expect(mocks.verifyOtp).not.toHaveBeenCalled();
+    expect(mocks.api.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.signInWithPassword.mock.invocationCallOrder[0],
+    );
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith({
+      email: "convidado@example.com",
+      password: "SenhaSegura1234",
+    });
+    expect(pendingInvitation()).toBe(invitationPath);
+    expect(mocks.resetPasswordForEmail).not.toHaveBeenCalled();
     expect(JSON.stringify(localStorage)).not.toContain("SenhaSegura1234");
     expect(JSON.stringify(sessionStorage)).not.toContain("SenhaSegura1234");
   });
+
   it.each([
     ["curta", "curta", /pelo menos 12 caracteres/],
     ["SenhaSegura1234", "OutraSenha1234", /As senhas não coincidem/],
   ])(
-    "valida a senha antes de chamar o provedor (%s)",
+    "valida a senha antes de enviar o cadastro (%s)",
     async (password, confirmation, message) => {
-      showLogin();
+      showLogin(invitationLoginPath);
       fillSignup(password, confirmation);
       await act(async () => {
         fireEvent.submit(
-          screen
-            .getByRole("button", { name: "Criar conta e confirmar e-mail" })
-            .closest("form")!,
+          screen.getByRole("button", { name: signupAction }).closest("form")!,
         );
       });
       expect(screen.getByRole("alert")).toHaveTextContent(message);
-      expect(mocks.signUp).not.toHaveBeenCalled();
+      expect(mocks.api).not.toHaveBeenCalled();
+      expect(mocks.signInWithPassword).not.toHaveBeenCalled();
     },
   );
-  it("reenvia somente com clique após a pausa e conserva o tipo signup", async () => {
-    showLogin();
+
+  it("trata o limite de cadastro sem bloquear o login de quem já tem conta", async () => {
+    mocks.api.mockRejectedValue({ status: 429 });
+    showLogin(invitationLoginPath);
     fillSignup();
-    await submit("Criar conta e confirmar e-mail");
-    expect(
-      screen.getByRole("button", { name: "Solicitar novamente em 60 s" }),
-    ).toBeDisabled();
-    expect(mocks.resend).not.toHaveBeenCalled();
-    await act(async () => {
-      vi.advanceTimersByTime(60000);
-    });
-    await submit("Reenviar confirmação");
-    expect(mocks.signUp).toHaveBeenCalledTimes(1);
-    expect(mocks.resend).toHaveBeenCalledWith({
-      type: "signup",
-      email: "convidado@example.com",
-      options: { emailRedirectTo: `${window.location.origin}/entrar` },
-    });
-  });
-  it("trata o limite de cadastro sem bloquear o login com senha existente", async () => {
-    mocks.signUp.mockResolvedValue({ error: { status: 429 } });
-    showLogin();
-    fillSignup();
-    await submit("Criar conta e confirmar e-mail");
-    expect(screen.getByRole("alert")).toHaveTextContent(/atingiu um limite/);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Já tenho conta: entrar com senha" }),
+    await submit(signupAction);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Muitas tentativas de cadastro/,
     );
-    fireEvent.change(screen.getByLabelText(/^Senha/), {
-      target: { value: "SenhaExistente123" },
-    });
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Já tenho conta" }));
+    fillPassword();
     await submit("Entrar");
     expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1);
-    expect(mocks.signUp).toHaveBeenCalledTimes(1);
+    expect(mocks.api).toHaveBeenCalledTimes(1);
   });
-  it("ignora retornos externos e não expõe o erro bruto do provedor", async () => {
-    mocks.signUp.mockResolvedValue({
-      error: { code: "weak_password", message: "RAW PROVIDER ERROR" },
-    });
-    showLogin("/entrar?next=https%3A%2F%2Fexterno.invalid");
-    fillSignup();
-    await submit("Criar conta e confirmar e-mail");
-    expect(mocks.signUp.mock.calls[0][0].options.emailRedirectTo).toBe(
-      `${window.location.origin}/entrar`,
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /Não foi possível criar a conta/,
-    );
-    expect(screen.queryByText("RAW PROVIDER ERROR")).not.toBeInTheDocument();
-  });
-  it("impede duas solicitações simultâneas de criação da conta", async () => {
+
+  it.each([
+    [409, /Esqueci minha senha/],
+    [410, /O convite expirou, foi usado ou é inválido/],
+    [403, /Use o e-mail que recebeu o convite/],
+  ])(
+    "explica o erro %s de cadastro sem mostrar a resposta bruta",
+    async (status, message) => {
+      mocks.api.mockRejectedValue({ status, message: "RAW PROVIDER ERROR" });
+      showLogin(invitationLoginPath);
+      fillSignup();
+      await submit(signupAction);
+      expect(screen.getByRole("alert")).toHaveTextContent(message);
+      expect(screen.queryByText("RAW PROVIDER ERROR")).not.toBeInTheDocument();
+      expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    },
+  );
+
+  it("evita repetir o cadastro enquanto o primeiro envio está pendente", async () => {
     let finish!: (value: unknown) => void;
-    mocks.signUp.mockReturnValue(
+    mocks.api.mockReturnValue(
       new Promise((resolve) => {
         finish = resolve;
       }),
     );
-    showLogin();
+    showLogin(invitationLoginPath);
     fillSignup();
     const form = screen
-      .getByRole("button", { name: "Criar conta e confirmar e-mail" })
+      .getByRole("button", { name: signupAction })
       .closest("form")!;
     await act(async () => {
       fireEvent.submit(form);
       fireEvent.submit(form);
     });
-    expect(mocks.signUp).toHaveBeenCalledTimes(1);
+    expect(mocks.api).toHaveBeenCalledTimes(1);
     await act(async () => {
-      finish({ data: { session: null }, error: null });
+      finish({ email: "convidado@example.com" });
     });
-    expect(
-      screen.getByRole("heading", { name: "Confira seu e-mail" }),
-    ).toBeVisible();
+    expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1);
   });
-  it("orienta a confirmar o endereço sem reenviar automaticamente", async () => {
-    mocks.signInWithPassword.mockResolvedValue({
-      error: { code: "email_not_confirmed" },
-    });
-    showLogin();
-    fireEvent.click(screen.getByRole("button", { name: "Entrar com senha" }));
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "convidado@example.com" },
-    });
-    fireEvent.change(screen.getByLabelText(/^Senha/), {
-      target: { value: "SenhaSegura1234" },
-    });
-    await submit("Entrar");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      /Confirme seu e-mail antes/,
-    );
-    expect(mocks.resend).not.toHaveBeenCalled();
-    expect(mocks.signInWithOtp).not.toHaveBeenCalled();
+
+  it("oferece login e recuperação sem revelar se a conta já existe", async () => {
+    mocks.signInWithPassword.mockRejectedValue(new Error("NETWORK ERROR"));
+    showLogin(invitationLoginPath);
+    fillSignup();
+    await submit(signupAction);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Esqueci minha senha/);
+    expect(screen.queryByText(/Sua conta foi criada/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Entrar" })).toBeVisible();
+    expect(mocks.api).toHaveBeenCalledTimes(1);
   });
-});
-afterEach(() => {
-  cleanup();
-  vi.useRealTimers();
 });
 
-describe("Limites de envio no login", () => {
-  it("explica o 429, mantém a pausa ao recarregar e não tenta enviar automaticamente", async () => {
-    mocks.signInWithOtp.mockResolvedValue({
+describe("Recuperação de senha", () => {
+  function openRecovery() {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Esqueci minha senha" }),
+    );
+  }
+
+  it("limita a recuperação sem bloquear o login por senha", async () => {
+    mocks.resetPasswordForEmail.mockResolvedValue({
       error: { status: 429, code: "over_email_send_rate_limit" },
     });
     showLogin();
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "teste@example.com" },
-    });
-    await submit();
-    expect(
-      screen.getByText(/atingiu um limite de solicitações/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Solicitar novamente em 60 s" }),
-    ).toBeDisabled();
+    fillEmail();
+    openRecovery();
+    await submit("Enviar instruções");
+    expect(screen.getByText(/atingiu o limite de envio/)).toBeInTheDocument();
+    const pause = "Solicitar novamente em 60 s";
+    expect(screen.getByRole("button", { name: pause })).toBeDisabled();
     cleanup();
     showLogin();
-    expect(
-      screen.getByRole("button", { name: "Solicitar novamente em 60 s" }),
-    ).toBeDisabled();
+    openRecovery();
+    expect(screen.getByRole("button", { name: pause })).toBeDisabled();
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Voltar ao login" }));
+    fillEmail();
+    fillPassword();
+    await submit("Entrar");
+    expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1);
+    openRecovery();
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(
-      screen.getByRole("button", { name: "Receber acesso por e-mail" }),
+      screen.getByRole("button", { name: "Enviar instruções" }),
     ).toBeEnabled();
-    expect(mocks.signInWithOtp).toHaveBeenCalledTimes(1);
   });
 
-  it("permite entrar com senha durante a pausa de envio de e-mail", async () => {
-    mocks.signInWithOtp.mockResolvedValue({ error: { status: 429 } });
-    showLogin();
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "teste@example.com" },
-    });
-    await submit();
-    fireEvent.click(screen.getByRole("button", { name: "Entrar com senha" }));
-    fireEvent.change(screen.getByLabelText(/^Senha/), {
-      target: { value: "uma-senha-de-teste" },
-    });
-    await submit("Entrar");
-    expect(mocks.signInWithPassword).toHaveBeenCalledWith({
-      email: "teste@example.com",
-      password: "uma-senha-de-teste",
-    });
-    expect(screen.queryByText(/atingiu um limite/)).not.toBeInTheDocument();
-  });
-
-  it("permite validar o código recebido, mas evita reenvio imediato", async () => {
-    mocks.signInWithOtp.mockResolvedValue({ error: null });
-    showLogin();
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "teste@example.com" },
-    });
-    await submit();
-    fireEvent.change(screen.getByLabelText(/Código de acesso/), {
-      target: { value: "123456" },
-    });
-    await submit("Entrar");
-    expect(mocks.verifyOtp).toHaveBeenCalledWith({
-      email: "teste@example.com",
-      token: "123456",
-      type: "email",
-    });
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Usar outro e-mail ou reenviar código",
-      }),
-    );
-    expect(
-      screen.getByRole("button", { name: "Solicitar novamente em 60 s" }),
-    ).toBeDisabled();
-  });
-
-  it("explica e limita também a recuperação de senha quando o provedor responde 429", async () => {
-    mocks.resetPasswordForEmail.mockResolvedValue({ error: { status: 429 } });
-    showLogin();
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "teste@example.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Entrar com senha" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Esqueci minha senha" }),
-    );
+  it("descarta retorno externo ao solicitar a recuperação", async () => {
+    showLogin("/entrar?next=https%3A%2F%2Fexterno.invalid");
+    fillEmail();
+    openRecovery();
     await submit("Enviar instruções");
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith(
+      "convidado@example.com",
+      { redirectTo: window.location.origin + "/nova-senha" },
+    );
     expect(
-      screen.getByText(/atingiu um limite de solicitações/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Solicitar novamente em 60 s" }),
-    ).toBeDisabled();
-    expect(mocks.resetPasswordForEmail).toHaveBeenCalledTimes(1);
+      screen.getByText(/Se houver uma conta para este e-mail/),
+    ).toBeVisible();
+    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
   });
 
-  it("não atribui outros erros de envio a um limite do serviço", async () => {
-    mocks.signInWithOtp.mockResolvedValue({ error: { status: 500 } });
+  it("mostra uma falha de recuperação comum sem bloquear nova tentativa", async () => {
+    mocks.resetPasswordForEmail.mockRejectedValue(new Error("NETWORK ERROR"));
     showLogin();
-    fireEvent.change(screen.getByLabelText(/Seu e-mail/), {
-      target: { value: "teste@example.com" },
-    });
-    await submit();
+    fillEmail();
+    openRecovery();
+    await submit("Enviar instruções");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Não foi possível enviar a recuperação/,
+    );
     expect(
-      screen.getByText(/Não foi possível enviar o e-mail de acesso/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Receber acesso por e-mail" }),
+      screen.getByRole("button", { name: "Enviar instruções" }),
     ).toBeEnabled();
   });
 });

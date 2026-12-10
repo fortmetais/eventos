@@ -44,7 +44,30 @@ const account = {
   platformAdmin: false,
   profile: {},
 };
-let callback;
+const password = "SenhaFakeParaConvite123";
+const now = Math.floor(Date.now() / 1000);
+const session = {
+  access_token: [
+    Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url"),
+    Buffer.from(
+      JSON.stringify({
+        sub: userId,
+        aud: "authenticated",
+        role: "authenticated",
+        email: user.email,
+        amr: [{ method: "password", timestamp: now }],
+        iat: now,
+        exp: now + 3600,
+      }),
+    ).toString("base64url"),
+    "assinatura-apenas-da-fixture",
+  ].join("."),
+  refresh_token: "fixture-refresh-token",
+  token_type: "bearer",
+  expires_in: 3600,
+  expires_at: now + 3600,
+  user,
+};
 let accepted = false;
 let acceptRequests = 0;
 const errors = [];
@@ -85,15 +108,15 @@ await context.route("**/*", async (route) => {
           "access-control-allow-methods": "GET, POST, OPTIONS",
         },
       });
-    if (url.pathname.endsWith("/otp")) {
-      callback = url.searchParams.get("redirect_to");
+    if (
+      url.pathname.endsWith("/token") &&
+      url.searchParams.get("grant_type") === "password"
+    ) {
       assert.equal(request.postDataJSON().email, user.email);
-      assert.equal(new URL(callback).searchParams.get("next"), invitationPath);
+      assert.equal(request.postDataJSON().password, password);
       return route.fulfill({
-        status: 200,
-        contentType: "application/json",
+        json: session,
         headers: { "access-control-allow-origin": "*" },
-        body: "{}",
       });
     }
     if (url.pathname.endsWith("/user"))
@@ -144,66 +167,44 @@ try {
   original.setDefaultTimeout(10000);
   await original.goto(`${target}${invitationPath}`);
   await original.getByRole("link", { name: "Entrar para aceitar" }).click();
-  await original.getByRole("textbox", { name: /Seu e-mail/ }).fill(user.email);
-  await original
-    .getByRole("button", { name: "Receber acesso por e-mail" })
-    .click();
-  await original.getByRole("heading", { name: "Confira seu e-mail" }).waitFor();
-  assert(callback, "O primeiro acesso precisa preservar o retorno ao convite.");
-  const now = Math.floor(Date.now() / 1000);
-  const jwt = [
-    Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString(
-      "base64url",
-    ),
-    Buffer.from(
-      JSON.stringify({
-        sub: userId,
-        aud: "authenticated",
-        role: "authenticated",
-        email: user.email,
-        iat: now,
-        exp: now + 3600,
-      }),
-    ).toString("base64url"),
-    "assinatura-apenas-da-fixture",
-  ].join(".");
-  const fragment = new URLSearchParams({
-    access_token: jwt,
-    refresh_token: "fixture-refresh-token",
-    expires_in: "3600",
-    token_type: "bearer",
-    type: "signup",
-  });
-  // Confirmação do primeiro acesso em uma aba nova, sem sessionStorage da aba original.
-  const confirmation = await context.newPage();
-  currentPage = confirmation;
-  confirmation.setDefaultTimeout(10000);
-  await confirmation.goto(`${callback}#${fragment}`);
-  await confirmation.getByRole("button", { name: "Aceitar convite" }).waitFor();
-  assert.equal(new URL(confirmation.url()).pathname, invitationPath);
+  await original.getByLabel(/^Senha/).waitFor();
+  assert.equal(
+    new URL(original.url()).searchParams.get("next"),
+    invitationPath,
+  );
+  // O convite continua disponível em uma nova aba sem o parâmetro de retorno.
+  const accessPage = await context.newPage();
+  currentPage = accessPage;
+  accessPage.setDefaultTimeout(10000);
+  await accessPage.goto(`${target}/entrar`);
+  await accessPage
+    .getByRole("textbox", { name: /Seu e-mail/ })
+    .fill(user.email);
+  await accessPage.getByLabel(/^Senha/).fill(password);
+  await accessPage.getByRole("button", { name: "Entrar", exact: true }).click();
+  await accessPage.getByRole("button", { name: "Aceitar convite" }).waitFor();
+  assert.equal(new URL(accessPage.url()).pathname, invitationPath);
   assert.equal(
     acceptRequests,
     0,
-    "Confirmar o e-mail não deve aceitar o convite automaticamente.",
+    "Entrar na conta não deve aceitar o convite automaticamente.",
   );
-  await confirmation.getByRole("button", { name: "Aceitar convite" }).click();
-  await confirmation
-    .getByRole("heading", { name: organization.name })
-    .waitFor();
+  await accessPage.getByRole("button", { name: "Aceitar convite" }).click();
+  await accessPage.getByRole("heading", { name: organization.name }).waitFor();
   assert.equal(
-    new URL(confirmation.url()).pathname,
+    new URL(accessPage.url()).pathname,
     `/organizacao/${organizationId}`,
   );
   assert.equal(acceptRequests, 1);
   assert.equal(
-    await confirmation.evaluate(() =>
+    await accessPage.evaluate(() =>
       localStorage.getItem("encontro.pendingInvitation"),
     ),
     null,
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Primeiro acesso confirmado em outra aba voltou ao convite e abriu a organização após o aceite. Supabase e API simulados apenas neste teste; nenhum e-mail ou registro real foi criado.",
+    "Login por senha em outra aba voltou ao convite e abriu a organização após o aceite explícito. Supabase e API simulados.",
   );
 } catch (error) {
   mkdirSync(".local/screenshots", { recursive: true });

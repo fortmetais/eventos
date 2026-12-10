@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -59,11 +60,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [meetingsReady, setMeetingsReady] = useState(false);
   const [registrationInvitationsReady, setRegistrationInvitationsReady] =
     useState(false);
+  const accessRequest = useRef<AbortController | null>(null);
+
+  function clearAccess() {
+    accessRequest.current?.abort();
+    setAccess(null);
+    setError("");
+  }
   async function refresh() {
+    accessRequest.current?.abort();
+    const request = new AbortController();
+    accessRequest.current = request;
     try {
-      setAccess(await api<Access>("/me/access"));
+      const result = await api<Access>("/me/access", {
+        signal: request.signal,
+      });
+      if (request.signal.aborted) return;
+      setAccess(result);
       setError("");
     } catch (e) {
+      if (request.signal.aborted) return;
       setAccess(null);
       setError((e as Error).message);
     }
@@ -126,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSession(next);
           setAccessToken(next?.access_token ?? null);
           if (next) await refresh();
-          else setAccess(null);
+          else clearAccess();
           if (active) setLoading(false);
         };
         const {
@@ -148,6 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false;
       unsubscribe?.();
+      accessRequest.current?.abort();
       setAccessToken(null);
     };
   }, []);
@@ -156,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await client?.auth.signOut();
     } finally {
       setSession(null);
-      setAccess(null);
+      clearAccess();
       setAccessToken(null);
     }
   }

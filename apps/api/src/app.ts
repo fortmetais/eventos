@@ -7,8 +7,12 @@ import { config } from "./config.js";
 import { database } from "./core/database.js";
 import { account, authentication, type IdentityResolver } from "./core/auth.js";
 import { assert, errorHandler } from "./core/errors.js";
-import { id } from "./core/security.js";
+import { email, id, invitationTokenSchema } from "./core/security.js";
 import { z } from "zod";
+import {
+  createPasswordAccount,
+  type PasswordAccountCreator,
+} from "./core/password-account.js";
 import {
   updateFirstPassword,
   type FirstPasswordUpdater,
@@ -79,6 +83,8 @@ import { meetingsRoutes } from "./modules/meetings/meetings.routes.js";
 import { MeetingsService } from "./modules/meetings/meetings.service.js";
 import { RegistrationInvitationsService } from "./modules/registrations/registration-invitations.service.js";
 import { registrationInvitationsRoutes } from "./modules/registrations/registration-invitations.routes.js";
+import { RegistrationAccountInvitationsService } from "./modules/registrations/registration-account-invitations.service.js";
+import { registrationAccountInvitationsRoutes } from "./modules/registrations/registration-account-invitations.routes.js";
 
 export function createApp(
   dependencies: {
@@ -99,6 +105,7 @@ export function createApp(
     invitationLinkSecret?: string;
     decisionNotificationsEnabled?: boolean;
     firstPasswordUpdater?: FirstPasswordUpdater;
+    passwordAccountCreator?: PasswordAccountCreator;
     temporaryAccessAuth?: TemporaryAccessAuth;
     scopedAccessEnabled?: boolean;
     meetingsEnabled?: boolean;
@@ -161,6 +168,17 @@ export function createApp(
     volunteersOnly,
     guardians,
   );
+  const organizations = new OrganizationsService(
+    new OrganizationsRepository(
+      db,
+      async () =>
+        eventsEnabled || (eventManagementEnabled && (await setupsRepo.ready())),
+    ),
+    dependencies.mail ?? mailer,
+    dependencies.artworkStorage ?? artworkStorage,
+    dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+    accessOptions.enabled,
+  );
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY);
   app.use(helmet());
@@ -214,6 +232,63 @@ export function createApp(
             },
           },
         });
+  const accountCreationLimit =
+    dependencies.rateLimits === false
+      ? limit
+      : rateLimit({
+          windowMs: 10 * 60 * 1000,
+          limit: 10,
+          standardHeaders: "draft-8",
+          legacyHeaders: false,
+          message: {
+            error: {
+              code: "RATE_LIMIT",
+              message: "Aguarde antes de tentar criar a conta novamente.",
+            },
+          },
+        });
+  const passwordAccountSchema = z
+    .object({
+      email,
+      password: z.string().min(12).max(128),
+      invitationToken: invitationTokenSchema,
+    })
+    .strict();
+  app.post(
+    "/api/v1/public/accounts",
+    accountCreationLimit,
+    async (req, res) => {
+      const input = passwordAccountSchema.parse(req.body);
+      const createAccount =
+        dependencies.passwordAccountCreator ?? createPasswordAccount;
+      const membership = await organizations.createInvitedAccount(
+        input.invitationToken,
+        input.email,
+        input.password,
+        createAccount,
+      );
+      res.status(201).json({
+        email: input.email,
+        ...(membership && { organizationId: membership.organizationId }),
+      });
+    },
+  );
+  app.use(
+    "/api/v1",
+    registrationAccountInvitationsRoutes(
+      new RegistrationAccountInvitationsService(
+        db,
+        dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+        config.WEB_URL,
+        dependencies.passwordAccountCreator,
+      ),
+      db,
+      auth,
+      limit,
+      accountCreationLimit,
+      accessOptions,
+    ),
+  );
   app.post("/api/v1/me/first-password", auth, limit, async (req, res) => {
     assert(
       req.passwordChangeRequired,
@@ -403,21 +478,11 @@ export function createApp(
   app.use(
     "/api/v1",
     organizationsRoutes(
-      new OrganizationsController(
-        new OrganizationsService(
-          new OrganizationsRepository(
-            db,
-            async () =>
-              eventsEnabled ||
-              (eventManagementEnabled && (await setupsRepo.ready())),
-          ),
-          dependencies.mail ?? mailer,
-          dependencies.artworkStorage ?? artworkStorage,
-          dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET,
-          accessOptions.enabled,
-        ),
-        { db, options: accessOptions, management: accessManagement },
-      ),
+      new OrganizationsController(organizations, {
+        db,
+        options: accessOptions,
+        management: accessManagement,
+      }),
       db,
       auth,
       limit,

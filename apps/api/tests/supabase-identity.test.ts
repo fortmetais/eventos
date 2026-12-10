@@ -12,7 +12,6 @@ vi.mock("../src/config.js", () => ({
 import {
   emailVerificationPendingKey,
   resolveSupabaseIdentity,
-  signupInvitationKey,
 } from "../src/core/supabase.js";
 import { passwordSessionIsCurrent } from "../src/core/password-session.js";
 
@@ -117,7 +116,7 @@ describe("identidade verificada para troca obrigatória", () => {
 describe("método de autenticação da sessão", () => {
   beforeEach(() => {
     getUser.mockReset();
-    returnedUser({ [emailVerificationPendingKey]: true });
+    returnedUser();
   });
 
   it.each([
@@ -133,24 +132,6 @@ describe("método de autenticação da sessão", () => {
     expect(await resolveSupabaseIdentity(token({ amr }))).toBeNull();
   });
 
-  it("preserva o OTP legado de contas com e-mail historicamente verificado", async () => {
-    returnedUser();
-    const jwt = token({ amr: [{ method: "otp", timestamp: 1794441700 }] });
-    expect(await resolveSupabaseIdentity(jwt)).toEqual({
-      id: identity.id,
-      email: identity.email,
-    });
-  });
-
-  it("continua exigindo senha se o convite inicial estiver registrado mesmo após liberação assistida", async () => {
-    returnedUser({
-      [emailVerificationPendingKey]: false,
-      [signupInvitationKey]: "86c269c1-1d37-4f1a-853b-7887044102c1",
-    });
-    const jwt = token({ amr: [{ method: "otp", timestamp: 1794441700 }] });
-    expect(await resolveSupabaseIdentity(jwt)).toBeNull();
-  });
-
   it("preserva sessões com senha e fator adicional", async () => {
     const jwt = passwordToken({
       amr: [{ method: "totp", timestamp: 1794441700 }, passwordMethod],
@@ -158,7 +139,6 @@ describe("método de autenticação da sessão", () => {
     expect(await resolveSupabaseIdentity(jwt)).toEqual({
       id: identity.id,
       email: identity.email,
-      emailVerificationPending: true,
     });
   });
 });

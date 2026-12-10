@@ -8,7 +8,21 @@ Autenticação: `Authorization: Bearer <access_token Supabase>`. Inscrições an
 
 ## Acesso por senha e primeiro acesso
 
-Em `/entrar`, **Criar conta com senha** usa o cadastro do Supabase, exige pelo menos 12 caracteres e confirmação da senha. A confirmação do e-mail permanece habilitada para novos cadastros. O retorno ao convite é preservado na URL de confirmação; confirmar a conta não aceita o convite nem concede uma função. **Entrar com senha** permanece disponível junto do acesso por e-mail; `/entrar?modo=senha` abre essa opção diretamente. No perfil e no convite, uma conta já autenticada pode definir ou alterar a senha em `/nova-senha`.
+Em `/entrar`, **Criar conta com senha** aparece a partir de um convite individual. `POST /public/accounts` recebe o token desse convite, o e-mail ao qual foi destinado e a senha de 12 a 128 caracteres. O servidor valida o convite, provisiona a conta no Supabase e consome o convite para liberar a função nele indicada. Se a conta já existe, o titular entra com a própria senha para concluir o aceite. A API privada exige uma sessão autenticada por senha, inclusive para abrir o painel.
+
+**Esqueci minha senha** mantém o destino de retorno, envia instruções pelo Supabase e abre `/nova-senha`. Após salvar a senha, a pessoa entra novamente. A sessão de recuperação permite definir a senha no Supabase. O painel do FAC e suas rotas privadas exigem uma nova sessão por senha.
+
+O convite comprova a autorização para os vínculos que ele identifica. O Supabase marca o endereço como confirmado para permitir o login. A aplicação guarda a origem dessa confirmação nos metadados administrativos e usa a prova correspondente ao liberar vínculos. Cargos e fichas já vinculados continuam identificados pelo ID da conta.
+
+Mantenha **Confirm email** ativo no Supabase durante a publicação. O cadastro por convite usa a confirmação administrativa individual e o provedor continua protegendo os cadastros diretos. Antes de retornar a uma versão anterior, preserve a checagem de `fac_email_verification_pending` nas operações de vínculo e concessão. Essa atualização funciona com o esquema de banco atual.
+
+### Convite de cadastro para uma inscrição existente
+
+Em **Inscrições**, administradores e organizadores podem usar **Enviar link de cadastro** em fichas sem conta vinculada. Confirme o e-mail do participante antes de compartilhar o convite. O link pessoal vale por 90 dias. A tela oferece cópia e abertura do WhatsApp quando há telefone para a conversa. O envio é feito pelo organizador.
+
+`POST /organizations/:organizationId/registrations/:registrationId/account-invitation` emite um convite para aquela ficha. O endereço já registrado é sugerido quando disponível. A organização informa o endereço quando a ficha ainda não tem e-mail. A credencial é entregue pelo fragmento de `/cadastro/inscricao/:invitationId` e enviada no corpo das requisições de leitura e vínculo.
+
+Os endpoints de convite verificam validade, consumo e a ficha autorizada. O participante escolhe uma senha para a conta nova. Ao usar conta existente, entra com senha e conclui o vínculo pelo convite daquela ficha. A operação preserva protocolo, evento, departamento, decisão e respostas. Os links de presença, autorização do responsável e inscrição avulsa continuam com a própria finalidade. O convite de conta libera a ficha selecionada e os acessos já vinculados àquela conta.
 
 Uma liberação administrativa individual pode definir uma senha temporária e marcar `app_metadata.must_change_password=true` no Supabase Auth, preservando os outros metadados. A confirmação administrativa do e-mail, quando autorizada, se limita àquela conta e não altera as configurações globais. A flag só é lida dos metadados administrativos obtidos pelo servidor; dados editáveis do usuário não a substituem.
 

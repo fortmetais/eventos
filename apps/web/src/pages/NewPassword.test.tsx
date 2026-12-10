@@ -187,14 +187,21 @@ describe("Definição de senha", () => {
     expect(screen.getByText("As senhas precisam ser iguais.")).toBeVisible();
     expect(mocks.updateUser).not.toHaveBeenCalled();
   });
-  it("preserva exatamente a senha digitada e volta ao convite sem aceitá-lo", async () => {
+  it("preserva a senha digitada e oferece novo login com retorno ao convite", async () => {
     view(`/nova-senha?next=${encodeURIComponent(invitation)}`);
     fill("  senha-com-espacos  ");
     submit();
     expect(mocks.updateUser).toHaveBeenCalledWith({
       password: "  senha-com-espacos  ",
     });
-    await screen.findByText(`Destino: ${invitation}`);
+    expect(
+      await screen.findByRole("link", { name: "Entrar com a nova senha" }),
+    ).toHaveAttribute(
+      "href",
+      `/entrar?modo=senha&next=${encodeURIComponent(invitation)}`,
+    );
+    expect(mocks.logout).toHaveBeenCalledOnce();
+    expect(mocks.api).not.toHaveBeenCalled();
     expect(pendingInvitation()).toBe(invitation);
   });
   it("retoma convite salvo mesmo sem o parâmetro next", async () => {
@@ -203,7 +210,12 @@ describe("Definição de senha", () => {
     view();
     fill();
     submit();
-    await screen.findByText(`Destino: ${invitation}`);
+    expect(
+      await screen.findByRole("link", { name: "Entrar com a nova senha" }),
+    ).toHaveAttribute(
+      "href",
+      `/entrar?modo=senha&next=${encodeURIComponent(invitation)}`,
+    );
   });
   it("orienta login com retorno à definição da senha quando não há sessão", () => {
     mocks.useAuth.mockReturnValue({
@@ -215,7 +227,9 @@ describe("Definição de senha", () => {
     });
     view(`/nova-senha?next=${encodeURIComponent(invitation)}`);
     expect(
-      screen.getByText(/Entre com seu e-mail ou abra o link de recuperação/),
+      screen.getByText(
+        /Entre com e-mail e senha ou abra o link de recuperação/,
+      ),
     ).toBeVisible();
     expect(screen.queryByLabelText("Nova senha")).not.toBeInTheDocument();
     const login = screen.getByRole("link", {
@@ -234,7 +248,9 @@ describe("Definição de senha", () => {
       view(`/nova-senha?next=${encodeURIComponent(destination)}`);
       fill();
       submit();
-      await screen.findByText("Destino: /meu-perfil");
+      expect(
+        await screen.findByRole("link", { name: "Entrar com a nova senha" }),
+      ).toHaveAttribute("href", "/entrar?modo=senha&next=%2Fmeu-perfil");
     },
   );
   it("bloqueia submissão duplicada enquanto salva", async () => {
@@ -258,17 +274,23 @@ describe("Definição de senha", () => {
     await act(async () => {
       finish({ error: null });
     });
-    await screen.findByText("Destino: /meu-perfil");
+    await screen.findByRole("link", { name: "Entrar com a nova senha" });
   });
-  it("limpa os campos após salvar quando as permissões ainda não carregaram", async () => {
+  it("permite trocar a senha com a sessão de recuperação sem acesso à API", async () => {
     const auth = mocks.useAuth();
-    mocks.useAuth.mockReturnValue({ ...auth, access: null });
+    mocks.useAuth.mockReturnValue({
+      ...auth,
+      access: null,
+      error: "Sessão inválida ou expirada.",
+    });
     view();
     fill();
     submit();
-    await screen.findByText(/Senha salva\./);
-    expect(screen.getByLabelText("Nova senha")).toHaveValue("");
-    expect(screen.getByLabelText("Confirmar nova senha")).toHaveValue("");
+    await screen.findByRole("heading", { name: "Senha atualizada" });
+    expect(mocks.updateUser).toHaveBeenCalledWith({ password });
+    expect(mocks.api).not.toHaveBeenCalled();
+    expect(mocks.logout).toHaveBeenCalledOnce();
+    expect(screen.queryByLabelText("Nova senha")).not.toBeInTheDocument();
   });
   it("mostra falha do provedor sem exibir dados internos", async () => {
     mocks.updateUser.mockResolvedValue({

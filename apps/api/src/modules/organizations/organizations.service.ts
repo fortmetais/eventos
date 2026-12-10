@@ -1,4 +1,4 @@
-import type { Account, Organization } from "@prisma/client";
+import type { Account, Organization, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { organizationThumbnail } from "../../core/image-thumbnails.js";
 import type { ArtworkStorage } from "../../core/artwork-storage.js";
@@ -10,6 +10,8 @@ import { z } from "zod";
 import { assert } from "../../core/errors.js";
 import { logOperationalEvent } from "../../core/operational-log.js";
 import { hashToken, newToken } from "../../core/security.js";
+import type { PasswordAccountCreator } from "../../core/password-account.js";
+import { requireResolvedTemporaryAccess } from "../../core/temporary-access-operations.js";
 import type { InvitationMailer } from "../../core/mail.js";
 import { config } from "../../config.js";
 import { writeAccessAudit } from "../access-management/access-management.service.js";
@@ -245,93 +247,137 @@ export class OrganizationsService {
     user: Account,
     signupInvitationId?: string | null,
   ) {
+    const membership = await this.consumeInvitation(
+      token,
+      user.email,
+      (_tx, invitationId) => {
+        assert(
+          signupInvitationId === undefined ||
+            signupInvitationId === invitationId,
+          403,
+          "Confirme sua identidade com a organização para aceitar este convite.",
+          "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
+        );
+        return user.id;
+      },
+    );
+    assert(membership, 409, "Não foi possível concluir o aceite do convite.");
+    return membership;
+  }
+
+  async createInvitedAccount(
+    token: string,
+    email: string,
+    password: string,
+    createAccount: PasswordAccountCreator,
+  ) {
+    return this.consumeInvitation(token, email, async (tx, invitationId) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))::text AS locked`;
+      await requireResolvedTemporaryAccess(tx, email, invitationId);
+      const accountId = await createAccount(email, password, invitationId);
+      if (!accountId) return null;
+      await tx.account.upsert({
+        where: { id: accountId },
+        create: { id: accountId, email },
+        update: {},
+      });
+      return accountId;
+    });
+  }
+
+  private async consumeInvitation(
+    token: string,
+    email: string,
+    resolveAccountId: (
+      tx: Prisma.TransactionClient,
+      invitationId: string,
+    ) => string | null | Promise<string | null>,
+  ) {
     const target = await this.repo.db.invitation.findUnique({
       where: { tokenHash: hashToken(token) },
       select: { organizationId: true },
     });
     assert(target, 410, "Convite expirado, revogado ou já utilizado.");
-    return this.repo.db.$transaction(async (tx) => {
-      // A mesma ordem de bloqueio usada em funções, convites e membros evita
-      // aceitar um convite com perfil anterior durante uma alteração de função.
-      await tx.$queryRaw`SELECT organizacao_id FROM organizacoes.organizacoes WHERE organizacao_id = ${target.organizationId}::uuid FOR UPDATE`;
-      await tx.$queryRaw`SELECT convite_id FROM organizacoes.convites WHERE hash_token = ${hashToken(token)} FOR UPDATE`;
-      const invitation = await tx.invitation.findUnique({
-        where: { tokenHash: hashToken(token) },
-        include: { organization: true },
-      });
-      assert(
-        invitation &&
-          !invitation.acceptedAt &&
-          !invitation.revokedAt &&
-          invitation.expiresAt > new Date() &&
-          invitation.organization.active,
-        410,
-        "Convite expirado, revogado ou já utilizado.",
-      );
-      assert(
-        invitation.email === user.email,
-        403,
-        "Entre com o e-mail que recebeu o convite.",
-      );
-      assert(
-        signupInvitationId === undefined ||
-          signupInvitationId === invitation.id,
-        403,
-        "Confirme sua identidade com a organização para aceitar este convite.",
-        "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
-      );
-      const selected = invitation.functionId
-        ? await tx.organizationFunction.findFirst({
-            where: {
-              id: invitation.functionId,
+    return this.repo.db.$transaction(
+      async (tx) => {
+        // A mesma ordem de bloqueio usada em funções, convites e membros evita
+        // aceitar um convite com perfil anterior durante uma alteração de função.
+        await tx.$queryRaw`SELECT organizacao_id FROM organizacoes.organizacoes WHERE organizacao_id = ${target.organizationId}::uuid FOR UPDATE`;
+        await tx.$queryRaw`SELECT convite_id FROM organizacoes.convites WHERE hash_token = ${hashToken(token)} FOR UPDATE`;
+        const invitation = await tx.invitation.findUnique({
+          where: { tokenHash: hashToken(token) },
+          include: { organization: true },
+        });
+        assert(
+          invitation &&
+            !invitation.acceptedAt &&
+            !invitation.revokedAt &&
+            invitation.expiresAt > new Date() &&
+            invitation.organization.active,
+          410,
+          "Convite expirado, revogado ou já utilizado.",
+        );
+        assert(
+          invitation.email === email,
+          403,
+          "Entre com o e-mail que recebeu o convite.",
+        );
+        const selected = invitation.functionId
+          ? await tx.organizationFunction.findFirst({
+              where: {
+                id: invitation.functionId,
+                organizationId: invitation.organizationId,
+              },
+            })
+          : await resolveOrganizationFunction(tx, invitation.organizationId, {
+              role: invitation.role,
+            });
+        assert(selected, 410, "A função do convite não está mais disponível.");
+        const accountId = await resolveAccountId(tx, invitation.id);
+        if (!accountId) return null; // Contas existentes continuam pelo login e aceite autenticado.
+        const existing = await tx.membership.findUnique({
+          where: {
+            organizationId_accountId: {
               organizationId: invitation.organizationId,
+              accountId,
             },
-          })
-        : await resolveOrganizationFunction(tx, invitation.organizationId, {
-            role: invitation.role,
-          });
-      assert(selected, 410, "A função do convite não está mais disponível.");
-      const existing = await tx.membership.findUnique({
-        where: {
-          organizationId_accountId: {
-            organizationId: invitation.organizationId,
-            accountId: user.id,
           },
-        },
-      });
-      assert(
-        !existing,
-        409,
-        "Você já possui um vínculo com esta organização. Solicite a atualização ao responsável.",
-      );
-      const claimed = await tx.invitation.updateMany({
-        where: {
-          id: invitation.id,
-          acceptedAt: null,
-          revokedAt: null,
-          expiresAt: { gt: new Date() },
-        },
-        data: { acceptedAt: new Date() },
-      });
-      assert(claimed.count === 1, 410, "Convite já utilizado.");
-      const membership = await tx.membership.create({
-        data: {
-          organizationId: invitation.organizationId,
-          accountId: user.id,
-          role: selected.role,
-          functionId: selected.id,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          organizationId: invitation.organizationId,
-          actorId: user.id,
-          action: "INVITATION_ACCEPTED",
-          entityId: invitation.id,
-        },
-      });
-      return membership;
-    });
+        });
+        assert(
+          !existing,
+          409,
+          "Você já possui um vínculo com esta organização. Solicite a atualização ao responsável.",
+        );
+        const claimed = await tx.invitation.updateMany({
+          where: {
+            id: invitation.id,
+            acceptedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { acceptedAt: new Date() },
+        });
+        assert(claimed.count === 1, 410, "Convite já utilizado.");
+        const membership = await tx.membership.create({
+          data: {
+            organizationId: invitation.organizationId,
+            accountId,
+            role: selected.role,
+            functionId: selected.id,
+          },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId: invitation.organizationId,
+            actorId: accountId,
+            action: "INVITATION_ACCEPTED",
+            entityId: invitation.id,
+          },
+        });
+        return membership;
+      },
+      { timeout: 15000 },
+    );
   }
   async updateOrganization(
     organizationId: string,
