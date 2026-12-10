@@ -237,6 +237,14 @@ As presenças já registradas ficam vinculadas ao mesmo convite após o envio
 da ficha. Manter o SQL aplicado ao voltar de versão. Desligar reuniões
 antes de restaurar uma versão que não reconheça participantes por convite.
 
+COMPROVANTES DE PAGAMENTO — ETAPA 28
+
+Executar inteiro 28_comprovantes_pagamento.sql antes de disponibilizar os
+comprovantes. Preparar o bucket privado com o comando descrito em
+docs/comprovantes-de-pagamento.md. A etapa vincula os anexos às inscrições
+e mantém o acesso restrito ao servidor. Em caso de retorno de versão,
+preservar a tabela e o bucket.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data

@@ -225,16 +225,35 @@
     padding: 14px 12px;
   }
   .event-registration-dashboard .event-dashboard-chart h2 {
-    font-size: 14px;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .event-registration-dashboard .event-dashboard-chart-note,
+  .event-registration-dashboard .event-dashboard-department-values,
+  .event-registration-dashboard .event-dashboard-status-values small {
+    font-size: 12px;
+  }
+  .event-registration-dashboard .event-dashboard-status-values {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 6px;
+    overflow-wrap: anywhere;
+  }
+  .event-registration-dashboard .event-dashboard-status-values small {
+    min-width: 0;
+  }
+  .event-registration-dashboard .event-dashboard-chart-row:active {
+    background: #f8f7fd;
   }
   .event-registration-dashboard .event-dashboard-heading {
     margin-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .event-registration-dashboard .event-dashboard-heading h1 {
     font-size: 20px;
   }
-  .event-registration-dashboard .event-dashboard-refresh span {
-    display: none;
+  .event-registration-dashboard .event-dashboard-refresh {
+    padding: 8px 12px;
   }
   .event-registration-dashboard .event-dashboard-selectors {
     grid-template-columns: minmax(0, 1fr);
@@ -247,9 +266,14 @@
   .event-registration-dashboard .event-dashboard-metric {
     padding: 14px 12px;
     gap: 6px;
+    min-height: 44px;
+    overflow-wrap: anywhere;
   }
   .event-registration-dashboard .event-dashboard-metric strong {
     font-size: 26px;
+  }
+  .event-registration-dashboard .event-dashboard-metric small {
+    font-size: 12px;
   }
   .event-registration-dashboard .event-dashboard-metric:last-child {
     grid-column: 1 / -1;

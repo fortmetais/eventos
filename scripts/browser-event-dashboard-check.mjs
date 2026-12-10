@@ -718,6 +718,7 @@ const browser = await chromium.launch({
 try {
   for (const viewport of [
     { width: 1536, height: 1000 },
+    { width: 430, height: 932 },
     { width: 390, height: 844 },
     { width: 320, height: 740 },
   ]) {
@@ -758,6 +759,17 @@ try {
       ).toHaveCount(0);
       await noOverflow(page);
       if (mobile) {
+        const refresh = page.getByRole("button", { name: "Atualizar resumo" });
+        await expect(
+          refresh.getByText("Atualizar", { exact: true }),
+        ).toBeVisible();
+        for (const control of [eventSelector, campaignSelector, refresh]) {
+          const bounds = await control.boundingBox();
+          assert(
+            bounds && bounds.width >= 44 && bounds.height >= 44,
+            "Controles do dashboard devem ter área de toque de 44 × 44.",
+          );
+        }
         const boxes = await Promise.all(
           cards.map((definition) =>
             card(

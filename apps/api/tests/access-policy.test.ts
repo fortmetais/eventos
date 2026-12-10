@@ -120,6 +120,7 @@ describe("Matriz de permissões por vínculo", () => {
     );
     for (const action of [
       "registration.correct",
+      "registration.correctionHistory.read",
       "registration.assign",
       "team.manage",
       "notice.manage",
@@ -144,6 +145,7 @@ describe("Matriz de permissões por vínculo", () => {
       "registration.read",
       "registration.decide",
       "registration.correct",
+      "registration.correctionHistory.read",
       "registration.assign",
       "team.manage",
       "notice.manage",
@@ -161,6 +163,7 @@ describe("Matriz de permissões por vínculo", () => {
       "organization.manage",
       "import.manage",
       "health.read",
+      "registration.paymentReceipts.manage",
     ] as ScopedAction[])
       expect(() => assertAction(auth, action, eventId), action).toThrow();
     expect(() => assertEventAccess(auth, otherEvent)).toThrow();
@@ -188,6 +191,7 @@ describe("Matriz de permissões por vínculo", () => {
       for (const action of [
         "registration.decide",
         "registration.correct",
+        "registration.correctionHistory.read",
         "registration.assign",
         "team.manage",
         "notice.manage",
@@ -223,6 +227,9 @@ describe("Matriz de permissões por vínculo", () => {
       ),
     ).toBe(false);
     expect(canAction(secretary, "guardian.manage", otherEvent)).toBe(true);
+    expect(
+      canAction(secretary, "registration.correctionHistory.read", otherEvent),
+    ).toBe(false);
     expect(canAction(secretary, "health.read", healthEvent)).toBe(false);
     const assigned = { ...general(secretary), healthEventIds: [healthEvent] };
     expect(canAction(assigned, "health.read", healthEvent)).toBe(true);
@@ -255,6 +262,8 @@ describe("Matriz de permissões por vínculo", () => {
         "import.manage",
         "organization.manage",
         "access.manage",
+        "registration.correctionHistory.read",
+        "registration.paymentReceipts.manage",
       ] as ScopedAction[])
         expect(canAction(auth, action, eventId)).toBe(true);
       expect(() =>

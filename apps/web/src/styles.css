@@ -2714,8 +2714,36 @@ td strong {
   font-size: 14px;
 }
 @media (max-width: 800px) {
-  .message-editor {
-    grid-template-columns: minmax(0, 1fr);
+  .event-message-template {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .event-message-template .message-editor {
+    display: contents;
+  }
+  .event-message-template .message-editor textarea {
+    height: 14rem;
+    min-height: 10rem;
+  }
+  .event-message-template .message-preview-section {
+    order: 1;
+    margin-top: 12px;
+  }
+  .event-message-template .message-preview {
+    min-height: 0;
+  }
+  .event-message-template :is(.button, .text-button) {
+    white-space: normal;
+    min-height: 44px;
+  }
+  .event-import-wizard .previous-actions {
+    gap: 8px;
+  }
+  .event-import-wizard .previous-actions .button,
+  .event-import-wizard .previous-actions .text-button {
+    min-height: 44px;
+    white-space: normal;
   }
 }
 .event-import-steps {
@@ -3641,24 +3669,6 @@ td strong {
   .mobile-organization-open .organization-mobile-chevron {
     transform: rotate(180deg);
   }
-  .admin-shell--registrations .sidebar nav {
-    display: none;
-  }
-  .admin-shell--registrations .sidebar.mobile-organization-open nav {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 4px;
-    overflow: visible;
-    padding: 8px;
-    border-top: 1px solid var(--border);
-  }
-  .admin-shell--registrations .sidebar nav a {
-    min-height: 44px;
-    white-space: normal;
-    padding: 10px;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
 }
 
 @media (max-width: 800px) {
@@ -3725,67 +3735,75 @@ td strong {
     font-size: 12px;
   }
   .registrations-workspace .review-controls {
-    position: sticky;
-    top: env(safe-area-inset-top, 0px);
-    z-index: 3;
-    padding: 8px;
+    padding: 10px;
     margin-bottom: 8px;
     border-radius: 10px;
-    box-shadow: 0 4px 14px #17213608;
-    background: white;
   }
   .review-toolbar.review-mobile-controls {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: end;
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
     gap: 8px;
+    align-items: end;
   }
-  .review-toolbar.review-mobile-controls > .field:first-child {
-    flex: 1 1 0;
-    min-width: 0;
-    margin: 0;
+  .review-mobile-controls > .field:first-child {
+    grid-column: 1 / -1;
   }
-  .review-mobile-controls .review-search > svg {
-    left: 11px;
-  }
-  .review-mobile-controls .review-search input {
-    padding-left: 35px;
-  }
-  .review-mobile-controls .field > span {
-    display: none;
-  }
-  .review-mobile-controls .review-search > svg {
+  .review-mobile-controls .review-search > svg,
+  .review-mobile-controls .review-sort > svg {
+    left: 10px;
     top: 13px;
   }
-  .review-mobile-filter-trigger {
-    position: relative;
+  .review-mobile-controls .review-search input,
+  .review-mobile-controls .review-sort select {
     min-height: 44px;
-    min-width: 72px;
-    padding: 7px 9px;
-    font-size: 12px;
-    flex: 0 0 auto;
-    gap: 6px;
+    padding-left: 34px;
   }
   .review-toolbar.review-mobile-controls > button {
-    height: 44px;
+    width: 100%;
+    height: auto;
     min-height: 44px;
+    padding: 7px 8px;
+    gap: 5px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: normal;
+  }
+  .review-mobile-controls > button svg {
+    flex-shrink: 0;
+  }
+  .review-mobile-controls .review-closed-toggle {
+    grid-row: 3;
+    grid-column: 1;
+    justify-content: flex-start;
+    text-align: left;
+  }
+  .review-mobile-controls .review-closed-toggle span {
+    display: inline;
   }
   .review-filter-count {
     display: inline-grid;
     place-items: center;
-    min-width: 20px;
-    min-height: 20px;
+    min-width: 18px;
+    min-height: 18px;
     padding: 0 4px;
     border-radius: 10px;
     background: var(--purple);
     color: white;
     font-size: 11px;
   }
-  .review-mobile-filter-summary {
-    margin: 4px 0 0;
-    font-size: 11px;
-    color: var(--muted);
-    line-height: 1.5;
+  .registrations-workspace .review-more-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  .registrations-workspace .review-more-filters select {
+    min-width: 0;
+    width: 100%;
+  }
+  .review-clear-filters {
+    min-height: 44px;
+    margin-top: 4px;
   }
   .registrations-workspace input,
   .registrations-workspace select,
@@ -3800,53 +3818,6 @@ td strong {
   .review-modal textarea {
     font-size: 16px;
     min-height: 48px;
-  }
-  .review-mobile-filter-panel .review-toolbar,
-  .review-mobile-filter-panel .review-more-filters {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .review-mobile-filter-panel {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .review-mobile-filter-panel .review-more-filters {
-    margin-top: 0;
-    padding-top: 12px;
-  }
-  .review-mobile-filter-panel .review-toolbar > .field,
-  .review-mobile-filter-panel .review-more-filters > .field {
-    width: 100%;
-    min-width: 0;
-    margin: 0;
-  }
-  .review-mobile-filter-panel .review-closed-toggle {
-    justify-content: flex-start;
-    min-height: 44px;
-    height: auto;
-    width: 100%;
-    padding: 10px 12px;
-  }
-  .review-mobile-filter-panel .review-closed-toggle span {
-    display: inline;
-    font-size: 13px;
-  }
-  .review-mobile-filter-footer {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    position: sticky;
-    bottom: 0;
-    padding: 16px 0 max(8px, env(safe-area-inset-bottom, 0px));
-    margin-top: 12px;
-    background: white;
-    border-top: 1px solid var(--border);
-  }
-  .review-mobile-filter-footer > button {
-    width: 100%;
-    min-height: 44px;
   }
   .registrations-workspace .review-list-panel {
     padding-top: 10px;
@@ -3961,14 +3932,23 @@ td strong {
     padding-left: 8px;
     padding-right: 8px;
   }
-  .admin-shell--registrations .sidebar.mobile-organization-open nav {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .registrations-workspace .review-registration-table tr {
     padding: 10px;
     gap: 7px;
   }
   .registrations-workspace .review-action-label {
     font-size: 12px;
+  }
+}
+
+@media (max-width: 800px) and (min-height: 650px) {
+  .registrations-workspace .review-controls:not(:has(.review-more-filters)) {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    z-index: 3;
+    background: white;
+  }
+  .review-card-list :is(button, select, a) {
+    scroll-margin-top: 195px;
   }
 }

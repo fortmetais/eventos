@@ -17,3 +17,19 @@
 .decision-response .decision-response-footer {
   margin-top: 24px;
 }
+
+@media screen and (max-width: 600px) {
+  .decision-response .decision-response-block,
+  .decision-response .decision-response-footer {
+    margin-top: 16px;
+  }
+
+  .decision-response .decision-response-actions {
+    gap: 8px;
+    margin-block: 12px;
+  }
+
+  .decision-response .decision-response-actions .button {
+    padding-inline: 10px;
+  }
+}

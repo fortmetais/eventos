@@ -32,31 +32,36 @@ describe("Leitura compatível do histórico de correções", () => {
         "postgresql://test@127.0.0.1:1/fac_registration_corrections_tests",
     });
     const users = Object.fromEntries(
-      ["organizer", "secretary", "other"].map((key) => [
+      ["organizer", "secretary", "other", "admin", "general"].map((key) => [
         key,
         { id: randomUUID(), email: `${key}-${randomUUID()}@corrections.test` },
       ]),
     );
     const send = vi.fn(async () => "ENVIADA" as const);
-    const app = createApp({
+    const dependencies = {
       db,
       eventsEnabled: true,
       rateLimits: false,
-      resolveIdentity: async (token) => users[token] ?? null,
+      resolveIdentity: async (token: string) => users[token] ?? null,
       decisionEmail: { send },
       decisionNotificationsEnabled: false,
-    });
+    };
+    const app = createApp({ ...dependencies, scopedAccessEnabled: false });
+    const scopedApp = createApp({ ...dependencies, scopedAccessEnabled: true });
     const auth = (who = "organizer") => ({ Authorization: `Bearer ${who}` });
     const json = (value: unknown) =>
       JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
     let org: string,
       otherOrg: string,
+      eventId: string,
       campaignId: string,
       formVersionId: string;
     const departmentNames = ["Anjos", "Secretaria", "Recreação", "Manutenção"];
     const reason = "Conferência solicitada pela pessoa inscrita";
     const endpoint = (id: string, organizationId = org) =>
       `/api/v1/organizations/${organizationId}/registrations/${id}/corrections`;
+    const historyEndpoint = (event = eventId, organizationId = org) =>
+      `/api/v1/organizations/${organizationId}/events/${event}/registration-corrections`;
     const registration = (id: string) =>
       db.registration.findUniqueOrThrow({
         where: { id },
@@ -209,8 +214,9 @@ describe("Leitura compatível do histórico de correções", () => {
 
     beforeAll(async () => {
       await db.account.createMany({
-        data: Object.values(users).map((user) => ({
+        data: Object.entries(users).map(([key, user]) => ({
           ...user,
+          platformAdmin: key === "admin",
           profile: { name: "Perfil original fictício", emailVerified: true },
         })),
       });
@@ -251,6 +257,7 @@ describe("Leitura compatível do histórico de correções", () => {
           status: "PUBLISHED",
         },
       });
+      eventId = event.id;
       const campaign = await db.campaign.create({
         data: {
           eventId: event.id,
@@ -317,6 +324,255 @@ describe("Leitura compatível do histórico de correções", () => {
     });
     afterAll(async () => {
       await db.$disconnect();
+    });
+
+    it("lista só correções visíveis, pagina empates e usa datas de Brasília", async () => {
+      const person = await candidate("IMPORT", {
+        snapshot: { name: "Álex Exemplo Histórico" },
+      });
+      const makeAudit = (
+        createdAt: string,
+        changes: Prisma.InputJsonValue,
+        organizationId = org,
+      ) => ({
+        id: randomUUID(),
+        organizationId,
+        actorId: users.organizer.id,
+        action: "REGISTRATION_DATA_CORRECTED",
+        entityId: person.id,
+        createdAt: new Date(createdAt),
+        details: {
+          reason: "Motivo privado fora da resposta",
+          before: { snapshot: { token: "chave privada" } },
+          changes,
+        },
+      });
+      const allowedChanges = {
+        phone: { before: "44988880000", after: "44977770000" },
+        "question:texto_oculto": { before: "segredo oculto", after: null },
+      };
+      const allowed = [
+        ...Array.from({ length: 21 }, () =>
+          makeAudit("2026-12-12T03:00:00.000Z", allowedChanges),
+        ),
+        makeAudit("2026-12-13T02:59:59.999Z", allowedChanges),
+      ];
+      const protectedEdit = makeAudit("2026-12-13T02:30:00.000Z", {
+        "question:aceite_orientacoes": { before: false, after: true },
+      });
+      await db.auditLog.createMany({
+        data: [
+          ...allowed,
+          protectedEdit,
+          makeAudit("2026-12-12T02:59:59.999Z", allowedChanges),
+          makeAudit("2026-12-13T03:00:00.000Z", allowedChanges),
+          makeAudit("2026-12-12T03:00:00.000Z", allowedChanges, otherOrg),
+          {
+            ...makeAudit("2026-12-12T03:00:00.000Z", allowedChanges),
+            action: "REGISTRATION_CONFIRMED",
+          },
+        ],
+      });
+      const filters = {
+        campaignId,
+        registrationId: person.id,
+        from: "2026-12-12",
+        to: "2026-12-12",
+      };
+      const first = await request(app)
+        .get(historyEndpoint())
+        .query({ ...filters, q: "aLEX Exemplo" })
+        .set(auth())
+        .expect(200);
+      expect(first.body.items).toHaveLength(20);
+      expect(first.body.items[0]).toEqual({
+        id: allowed.at(-1)!.id,
+        registrationId: person.id,
+        participantName: "Álex Exemplo Histórico",
+        protocol: person.protocol,
+        createdAt: "2026-12-13T02:59:59.999Z",
+        actorName: "Perfil original fictício",
+        fields: ["Telefone/WhatsApp"],
+      });
+      expect(first.text).not.toMatch(
+        /44977770000|chave privada|Motivo privado|@corrections/,
+      );
+      expect(first.body.nextCursor).toEqual(expect.any(String));
+      const second = await request(app)
+        .get(historyEndpoint())
+        .query({
+          ...filters,
+          q: person.protocol.toLowerCase(),
+          cursor: first.body.nextCursor,
+        })
+        .set(auth("admin"))
+        .expect(200);
+      expect(second.body.items).toHaveLength(2);
+      expect(second.body.nextCursor).toBeNull();
+      const actual = [...first.body.items, ...second.body.items].map(
+        ({ id }) => id,
+      );
+      expect(actual).toEqual([
+        allowed.at(-1)!.id,
+        ...allowed
+          .slice(0, -1)
+          .map(({ id }) => id)
+          .sort()
+          .reverse(),
+      ]);
+      const auditId = allowed[0].id;
+      const detail = await request(app)
+        .get(`${historyEndpoint()}/${auditId}`)
+        .query({ campaignId })
+        .set(auth())
+        .expect(200);
+      expect(detail.body).toEqual({
+        id: auditId,
+        changes: [
+          {
+            field: "phone",
+            label: "Telefone/WhatsApp",
+            before: "44988880000",
+            after: "44977770000",
+          },
+        ],
+      });
+      await request(app)
+        .get(`${historyEndpoint()}/${protectedEdit.id}`)
+        .query({ campaignId })
+        .set(auth())
+        .expect(404);
+      await request(app)
+        .get(historyEndpoint())
+        .query({ campaignId, cursor: "invalido" })
+        .set(auth())
+        .expect(422);
+      await request(app)
+        .get(historyEndpoint())
+        .query({ campaignId, from: "2026-02-30" })
+        .set(auth())
+        .expect(422);
+      await request(app)
+        .get(historyEndpoint())
+        .query({ campaignId, from: "2026-02-02", to: "2026-02-01" })
+        .set(auth())
+        .expect(422);
+    });
+
+    it("respeita campanha, evento, organização e a revogação da coordenação geral", async () => {
+      const initial = await candidate();
+      await correct(initial.id, {
+        name: "Pessoa com edição para consulta",
+      }).then((response) => expect(response.status).toBe(200));
+      const [entry] = await audit(initial.id);
+      const event = await db.event.findUniqueOrThrow({
+        where: { id: eventId },
+      });
+      const secondEvent = await db.event.create({
+        data: {
+          organizationId: org,
+          typeId: event.typeId,
+          name: "Outro evento do histórico",
+          description: event.description,
+          location: event.location,
+          city: event.city,
+          startsAt: event.startsAt,
+          endsAt: event.endsAt,
+          status: "PUBLISHED",
+        },
+      });
+      const camper = await db.campaign.create({
+        data: {
+          eventId,
+          kind: "CAMPER",
+          opensAt: new Date("2026-01-01"),
+          closesAt: new Date("2026-01-02"),
+        },
+      });
+      const grant = await db.eventAccessGrant.create({
+        data: {
+          organizationId: org,
+          eventId,
+          accountId: users.general.id,
+          role: "GENERAL_COORDINATOR",
+          status: "ACTIVE",
+          subjectKey: `account:${users.general.id}`,
+          scopeKey: `GENERAL:${eventId}`,
+          createdBy: users.organizer.id,
+          updatedBy: users.organizer.id,
+        },
+      });
+      await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("admin"))
+        .expect(200);
+      await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("general"))
+        .expect(200);
+      await request(scopedApp)
+        .get(`${historyEndpoint()}/${entry.id}`)
+        .query({ campaignId })
+        .set(auth("general"))
+        .expect(200);
+      await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("secretary"))
+        .expect(403);
+      await request(app)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("secretary"))
+        .expect(403);
+      await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("other"))
+        .expect(403);
+      await request(scopedApp)
+        .get(historyEndpoint(eventId, otherOrg))
+        .query({ campaignId })
+        .set(auth("other"))
+        .expect(404);
+      await request(scopedApp)
+        .get(historyEndpoint(secondEvent.id))
+        .query({ campaignId })
+        .set(auth())
+        .expect(404);
+      await request(scopedApp)
+        .get(historyEndpoint(secondEvent.id))
+        .query({ campaignId })
+        .set(auth("general"))
+        .expect(404);
+
+      const otherCampaign = await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId: camper.id })
+        .set(auth("general"))
+        .expect(200);
+      expect(otherCampaign.body).toEqual({ items: [], nextCursor: null });
+      await request(scopedApp)
+        .get(`${historyEndpoint()}/${entry.id}`)
+        .query({ campaignId: camper.id })
+        .set(auth("general"))
+        .expect(404);
+      await db.eventAccessGrant.update({
+        where: { id: grant.id },
+        data: { status: "REVOKED", revokedAt: new Date() },
+      });
+      await request(scopedApp)
+        .get(historyEndpoint())
+        .query({ campaignId })
+        .set(auth("general"))
+        .expect(403);
+      await request(scopedApp)
+        .get(`${historyEndpoint()}/${entry.id}`)
+        .query({ campaignId })
+        .set(auth("general"))
+        .expect(403);
     });
 
     it.each(["PUBLIC_FORM", "IMPORT"] as const)(

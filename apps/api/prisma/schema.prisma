@@ -87,6 +87,7 @@ model Account {
   meetingsCreated EventMeeting[] @relation("MeetingCreator")
   meetingsUpdated EventMeeting[] @relation("MeetingUpdater")
   meetingAttendances MeetingAttendee[] @relation("MeetingAccount")
+  paymentReceipts RegistrationPaymentReceipt[]
   meetingMarks MeetingAttendee[] @relation("MeetingMarker")
   registrationInvitations RegistrationInvitation[]
 
@@ -462,6 +463,7 @@ model Registration {
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
   meetingAttendances MeetingAttendee[]
+  paymentReceipts RegistrationPaymentReceipt[]
 
   @@index([campaignId, status])
   @@index([campaignId, origin], map: "inscricoes_campanha_origem_idx")
@@ -650,6 +652,30 @@ model DecisionNotice {
   @@schema("inscricoes")
 }
 
+model RegistrationPaymentReceipt {
+  id               String       @id(map: "comprovantes_pagamento_pk") @default(uuid()) @map("comprovante_id") @db.Uuid
+  registrationId   String       @map("inscricao_id") @db.Uuid
+  assetId          String       @unique(map: "comprovantes_pagamento_arquivo_uk") @map("arquivo_id") @db.Uuid
+  requestId        String       @map("solicitacao_id") @db.Uuid
+  name             String       @map("nome")
+  sha256           String
+  state            String       @default("UPLOADING") @map("situacao")
+  createdById      String       @map("autor_id") @db.Uuid
+  createdAt        DateTime     @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  removedAt        DateTime?    @map("removido_em") @db.Timestamptz(3)
+  storageRemovedAt DateTime?    @map("arquivo_removido_em") @db.Timestamptz(3)
+  registration     Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "comprovantes_pagamento_inscricao_fk")
+  asset            MediaAsset   @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "comprovantes_pagamento_arquivo_fk")
+  createdBy        Account      @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "comprovantes_pagamento_autor_fk")
+
+  @@unique([registrationId, requestId], map: "comprovantes_pagamento_solicitacao_uk")
+  @@index([registrationId, state, createdAt], map: "comprovantes_pagamento_inscricao_idx")
+  @@index([state, storageRemovedAt], map: "comprovantes_pagamento_limpeza_idx")
+  @@map("comprovantes_pagamento")
+  @@schema("inscricoes")
+}
+
 model MediaAsset {
   id             String        @id @default(uuid()) @map("arquivo_id") @db.Uuid
   organizationId String?       @map("organizacao_id") @db.Uuid
@@ -665,6 +691,7 @@ model MediaAsset {
   organization   Organization? @relation(fields: [organizationId], references: [id])
   draft          Draft?        @relation(fields: [draftId], references: [id])
   account        Account?      @relation(fields: [accountId], references: [id])
+  paymentReceipt RegistrationPaymentReceipt?
 
   @@map("arquivos")
   @@schema("arquivos")

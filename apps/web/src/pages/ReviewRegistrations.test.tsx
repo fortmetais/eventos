@@ -11,6 +11,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { ReviewRegistrations } from "./ReviewRegistrations";
+import { ApiError } from "../lib/api";
 import type { EventEdition, Registration, Team } from "../lib/types";
 import type { OrganizationAuthorization } from "../lib/organization-permissions";
 
@@ -70,13 +71,20 @@ vi.mock("../components/RegistrationDetail", () => ({
   RegistrationDetail: ({
     registrationId,
     onDirtyChange,
+    onOpenCorrectionHistory,
   }: {
     registrationId: string;
     onDirtyChange?: (dirty: boolean) => void;
+    onOpenCorrectionHistory?: () => void;
   }) => (
     <>
       <p>Ficha original {registrationId}</p>
       <button onClick={() => onDirtyChange?.(true)}>Editar dados</button>
+      {onOpenCorrectionHistory && (
+        <button onClick={onOpenCorrectionHistory}>
+          Ver histórico de edições
+        </button>
+      )}
     </>
   ),
 }));
@@ -473,6 +481,192 @@ function queries() {
     String(path).includes("/registrations?"),
   );
 }
+
+describe("Histórico de edições dentro da campanha", () => {
+  const base = "/organizations/org/events/event/registration-corrections";
+  const correction = {
+    id: "revision",
+    registrationId: candidate.id,
+    participantName: candidate.person.name,
+    protocol: candidate.protocol,
+    actorName: "Ana Organizadora",
+    createdAt: "2026-11-12T14:00:00Z",
+    fields: ["Telefone"],
+  };
+
+  function mockHistory({
+    denied = false,
+    nextPageLost = false,
+  }: { denied?: boolean; nextPageLost?: boolean } = {}) {
+    const original = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation(async (path: string, options) => {
+      if (path.startsWith(`${base}?`)) {
+        if (nextPageLost && path.includes("cursor=next"))
+          throw new ApiError("Evento indisponível.", 404);
+        return {
+          items: [correction],
+          nextCursor: nextPageLost ? "next" : null,
+        };
+      }
+      if (path.startsWith(`${base}/revision?`)) {
+        if (denied) throw new ApiError("Sem acesso.", 403);
+        return {
+          id: correction.id,
+          changes: [
+            {
+              field: "phone",
+              label: "Telefone",
+              before: "123 antigo",
+              after: "456 novo",
+            },
+          ],
+        };
+      }
+      return original(path, options);
+    });
+  }
+
+  it("entra pela seleção da campanha, carrega valores sob demanda e mantém filtros ao fechar a ficha", async () => {
+    events[0].slug = "3-fac-2027";
+    mockHistory();
+    show(
+      "/organizacao/org/inscricoes?aba=historico&q=Lista&historicoBusca=Maria&historicoDe=2026-11-10&historicoAte=2026-11-12",
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Servos —/ }));
+    const panel = await screen.findByRole("tabpanel", {
+      name: "Histórico de edições",
+    });
+    expect(await within(panel).findByText("Ana Organizadora")).toBeVisible();
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${base}?campaignId=campaign&q=Maria&from=2026-11-10&to=2026-11-12`,
+      expect.anything(),
+    );
+    expect(within(panel).getByLabelText("Nome ou protocolo")).toHaveValue(
+      "Maria",
+    );
+    expect(within(panel).getByText("Telefone")).toBeVisible();
+    expect(within(panel).queryByText("123 antigo")).not.toBeInTheDocument();
+    expect(mocks.api).not.toHaveBeenCalledWith(
+      `${base}/revision?campaignId=campaign`,
+      expect.anything(),
+    );
+    fireEvent.click(
+      within(panel).getByRole("button", {
+        name: "Ver alterações de Maria Teste",
+      }),
+    );
+    expect(await within(panel).findByText("123 antigo")).toBeVisible();
+    expect(within(panel).getByText("456 novo")).toBeVisible();
+    fireEvent.click(
+      within(panel).getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+    );
+    expect(
+      await screen.findByText("Ficha original registration"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Fechar modal" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const location = new URLSearchParams(
+      screen.getByTestId("location").textContent ?? "",
+    );
+    expect(location.get("evento")).toBe("3-fac-2027");
+    expect(location.get("aba")).toBe("historico");
+    expect(location.get("historicoBusca")).toBe("Maria");
+    expect(location.get("historicoDe")).toBe("2026-11-10");
+    expect(location.get("historicoAte")).toBe("2026-11-12");
+    expect(location.has("inscricao")).toBe(false);
+  });
+
+  it("navega até a terceira aba pelo teclado e separa o filtro de pesquisa da lista", async () => {
+    mockHistory();
+    show("/organizacao/org/inscricoes?evento=event&campaign=campaign&q=Maria");
+    await ready();
+    fireEvent.keyDown(screen.getByRole("tab", { name: "Inscrições" }), {
+      key: "End",
+    });
+    const historyTab = screen.getByRole("tab", {
+      name: "Histórico de edições",
+    });
+    expect(historyTab).toHaveFocus();
+    expect(historyTab).toHaveAttribute("aria-selected", "true");
+    const searchInput = screen.getByLabelText("Nome ou protocolo");
+    expect(searchInput).toHaveValue("");
+    fireEvent.change(searchInput, { target: { value: "INS-TESTE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Filtrar" }));
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith(
+        `${base}?campaignId=campaign&q=INS-TESTE`,
+        expect.anything(),
+      ),
+    );
+    expect(
+      new URLSearchParams(screen.getByTestId("location").textContent ?? "").get(
+        "q",
+      ),
+    ).toBe("Maria");
+    fireEvent.keyDown(historyTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: "Inscrições" })).toHaveFocus();
+  });
+
+  it("abre pelo atalho da ficha com filtro pelo identificador da inscrição", async () => {
+    mockHistory();
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&inscricao=registration",
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Ver histórico de edições" }),
+    );
+    expect(
+      await screen.findByText("Histórico da ficha selecionada"),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${base}?campaignId=campaign&registrationId=registration`,
+      expect.anything(),
+    );
+  });
+
+  it("oculta a aba de secretarias mesmo ao receber o link direto", async () => {
+    mocks.role = "SECRETARY";
+    mockHistory();
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=historico",
+    );
+    await ready();
+    expect(
+      screen.queryByRole("tab", { name: "Histórico de edições" }),
+    ).not.toBeInTheDocument();
+    expect(
+      mocks.api.mock.calls.some(([path]) => String(path).startsWith(base)),
+    ).toBe(false);
+  });
+
+  it.each(["detail", "next page"] as const)(
+    "remove resultados e valores após perder acesso durante %s",
+    async (where) => {
+      mockHistory({
+        denied: where === "detail",
+        nextPageLost: where === "next page",
+      });
+      show(
+        "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=historico",
+      );
+      await screen.findByText("Ana Organizadora");
+      fireEvent.click(
+        screen.getByRole("button", {
+          name:
+            where === "detail"
+              ? "Ver alterações de Maria Teste"
+              : "Carregar mais",
+        }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Você não tem acesso ao histórico deste evento.",
+      );
+      expect(screen.queryByText("Ana Organizadora")).not.toBeInTheDocument();
+      expect(screen.queryByText("123 antigo")).not.toBeInTheDocument();
+    },
+  );
+});
 
 describe("Nome curto do evento nas inscrições", () => {
   it("resolve o nome curto com o UUID interno e preserva os filtros", async () => {
@@ -1324,7 +1518,7 @@ describe("Gestão de inscrições por evento", () => {
       within(decision).getByRole("option", { name: "Em análise" }),
     ).toBeDisabled();
   });
-  it("mantém busca e ações no celular e concentra filtros em uma única janela", async () => {
+  it("mantém busca, ordenação e ações visíveis com filtros na própria página", async () => {
     mobileViewport = true;
     show(
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&q=Maria&origin=IMPORT&status=REVIEW",
@@ -1332,11 +1526,15 @@ describe("Gestão de inscrições por evento", () => {
     await ready();
     expect(screen.getByRole("searchbox")).toHaveValue("Maria");
     expect(
-      screen.queryByRole("combobox", { name: "Ordenar" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("combobox", { name: "Ordenar" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Atualizar inscrições" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Recusadas e canceladas ocultas" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", {
-        name: /Filtros e ordenação, 2 filtros ativos/,
+        name: /Filtros, 2 ativos/,
       }),
     ).toBeVisible();
     expect(
@@ -1350,12 +1548,13 @@ describe("Gestão de inscrições por evento", () => {
     expect(
       screen.queryByText("Disponível após o aceite"),
     ).not.toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: /Filtros e ordenação/ }),
-    );
-    expect(
-      screen.getByRole("dialog", { name: "Filtros e ordenação" }),
-    ).toBeVisible();
+    const filters = screen.getByRole("button", { name: /^Filtros/ });
+    expect(filters).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(filters);
+    expect(screen.queryByRole("combobox", { name: "Origem" })).not.toBeInTheDocument();
+    fireEvent.click(filters);
+    expect(screen.getByRole("combobox", { name: "Origem" })).toBeVisible();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getAllByRole("combobox", { name: "Ordenar" })).toHaveLength(
       1,
     );
@@ -1373,19 +1572,19 @@ describe("Gestão de inscrições por evento", () => {
       expect(screen.getByTestId("location")).not.toHaveTextContent("status=");
     });
     expect(screen.getByTestId("location")).toHaveTextContent("q=Maria");
-    fireEvent.click(screen.getByRole("button", { name: "Ver 1 inscrição" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox")).toHaveValue("Maria");
     expect(
-      screen.getByRole("button", { name: "Filtros e ordenação" }),
+      screen.getByRole("button", { name: "Filtros" }),
     ).toBeVisible();
   });
-  it("preserva ordenação e remove a janela ao passar de celular para desktop", async () => {
+  it("preserva ordenação ao passar de celular para desktop", async () => {
     mobileViewport = true;
     show();
     await ready();
     fireEvent.click(
-      screen.getByRole("button", { name: /Filtros e ordenação/ }),
+      screen.getByRole("button", { name: /Filtros/ }),
     );
     fireEvent.change(screen.getByRole("combobox", { name: "Ordenar" }), {
       target: { value: "ACCEPTED_FIRST" },
@@ -1625,11 +1824,8 @@ describe("Gestão de inscrições por evento", () => {
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&presence=VOU&spirituality=SEM_RESPOSTA&q=Maria",
     );
     await ready();
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Filtros e ordenação, 2 filtros ativos/,
-      }),
-    );
+    expect(screen.getByRole("button", { name: "Filtros, 2 ativos" }))
+      .toHaveAttribute("aria-expanded", "true");
     const camp = screen.getByRole("combobox", {
       name: "Participação no acampamento",
     });
@@ -1671,11 +1867,7 @@ describe("Gestão de inscrições por evento", () => {
         "/organizacao/org/inscricoes?evento=event&campaign=campaign&page=2&q=Maria&sort=NAME_DESC",
       );
       await ready();
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: mobile ? /Filtros e ordenação/ : "Filtros",
-        }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
       const select = screen.getByRole("combobox", {
         name: "Equipe/departamento",
       });
@@ -1710,11 +1902,8 @@ describe("Gestão de inscrições por evento", () => {
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&team=NONE&presence=VOU&spirituality=SIM&q=Maria",
     );
     await ready();
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: /Filtros e ordenação, 3 filtros ativos/,
-      }),
-    );
+    expect(screen.getByRole("button", { name: "Filtros, 3 ativos" }))
+      .toHaveAttribute("aria-expanded", "true");
     const team = screen.getByRole("combobox", { name: "Equipe/departamento" });
     expect(team).toHaveValue("NONE");
     expect(
@@ -2307,6 +2496,56 @@ it("mantém o botão acionador e a listagem montados enquanto resolve o contexto
   expect(
     screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
   ).toBe(trigger);
+});
+
+it("reconsulta a ficha aberta, a listagem e as vagas ao voltar à janela", async () => {
+  const visible = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("visible");
+  try {
+    items[0].status = "APPROVED";
+    items[0].team = events[0].teams[0];
+    show();
+    await ready();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+    );
+    expect(
+      await screen.findByText("Ficha original registration"),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(mocks.api).toHaveBeenCalledWith(
+        "/organizations/org/registrations/registration",
+        expect.anything(),
+      ),
+    );
+
+    mocks.api.mockClear();
+    items[0].status = "CONFIRMED";
+    events[0].teams[0].available = 2;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() => {
+      expect(
+        mocks.api.mock.calls.some(([path]) => path.includes("/registrations?")),
+      ).toBe(true);
+      expect(mocks.api).toHaveBeenCalledWith(
+        "/organizations/org/registrations/registration",
+        expect.anything(),
+      );
+      expect(mocks.api).toHaveBeenCalledWith(
+        "/organizations/org/campaigns/campaign/teams",
+        expect.anything(),
+      );
+      expect(
+        screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
+      ).toHaveValue("CONFIRMED");
+      expect(
+        screen.getByRole("combobox", { name: "Departamento de Maria Teste" }),
+      ).toHaveDisplayValue("SECRETARIA · 2 vagas");
+    });
+  } finally {
+    visible.mockRestore();
+  }
 });
 
 describe("Atalhos de coordenação no contexto da campanha", () => {

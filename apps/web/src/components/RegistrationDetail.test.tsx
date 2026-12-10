@@ -52,6 +52,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../lib/api", () => ({
   api: mocks.api,
+  apiBlob: vi.fn(),
   ApiError: class extends Error {},
 }));
 vi.mock("../lib/auth", () => ({
@@ -210,6 +211,114 @@ function expand(title = "Departamento e decisão") {
 }
 
 describe("Ficha completa extraída", () => {
+  it("abre as ações no celular e deixa os dados de consulta recolhidos", async () => {
+    mocks.status = "APPROVED";
+    mocks.team = { id: "team", name: "SECRETARIA" };
+    mocks.snapshot = {
+      guardianName: "Responsável de Teste",
+      guardianPhone: "44999999991",
+    };
+    mocks.api.mockResolvedValue({ items: [] });
+    const { container } = render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={vi.fn()}
+        mobileActions
+      />,
+    );
+    const summary = screen.getByRole("region", { name: "Resumo da inscrição" });
+    expect(summary).toHaveTextContent("INS-2026-TESTE");
+    expect(summary).toHaveTextContent("SECRETARIA");
+    expect(summary).toHaveTextContent("Decisão gravada");
+    expect(summary).toHaveTextContent("Aceita");
+    expect(
+      within(summary).getByRole("button", { name: "Editar ficha" }),
+    ).toBeVisible();
+    for (const title of [
+      "Departamento e decisão",
+      "Convite e presença",
+      "Responsável e autorização",
+      "Comprovantes de pagamento",
+    ]) {
+      expect(screen.getByRole("button", { name: title })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+    }
+    for (const title of [
+      "Dados pessoais e contato",
+      "Contato de emergência",
+      "Participação e respostas",
+      "Histórico e vínculo",
+    ]) {
+      expect(screen.getByRole("button", { name: title })).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    }
+    expect(
+      screen.getByRole("button", { name: "Salvar decisão" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByLabelText("Arquivo do comprovante"),
+    ).toBeVisible();
+    const contact = container.querySelector<HTMLDetailsElement>(
+      ".registration-detail-guardian-contact",
+    )!;
+    expect(contact.open).toBe(false);
+    expect(screen.getByText("Responsável de Teste")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Dados do responsável"));
+    expect(contact.open).toBe(true);
+    expect(screen.getByText("Responsável de Teste")).toBeVisible();
+    const management = screen.getByRole("button", {
+      name: "Departamento e decisão",
+    });
+    fireEvent.click(management);
+    expect(management).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("button", { name: "Salvar decisão" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Comprovantes de pagamento" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it.each([
+    ["VOLUNTEER", "IMPORT"],
+    ["CAMPER", "PUBLIC_FORM"],
+  ] as const)(
+    "exibe comprovantes para o Organizador na campanha %s e origem %s",
+    async (kind, origin) => {
+      mocks.kind = kind;
+      mocks.origin = origin;
+      mocks.api.mockResolvedValue({ items: [] });
+      render(
+        <RegistrationDetail
+          organizationId="org"
+          registrationId="candidate"
+          onChanged={vi.fn()}
+        />,
+      );
+      const payment = screen.getByRole("button", {
+        name: "Comprovantes de pagamento",
+      });
+      expect(payment).toHaveAttribute("aria-expanded", "false");
+      expect(mocks.api).not.toHaveBeenCalledWith(
+        expect.stringContaining("/payment-receipts"),
+        expect.anything(),
+      );
+      fireEvent.click(payment);
+      expect(
+        await screen.findByText("Nenhum comprovante anexado."),
+      ).toBeVisible();
+      expect(mocks.api).toHaveBeenCalledWith(
+        "/organizations/org/registrations/candidate/payment-receipts",
+        expect.anything(),
+      );
+    },
+  );
+
   it("consulta a ficha sem ações privilegiadas ou APIs de envio para coordenação de equipe somente leitura", () => {
     mocks.authorization = {
       roleLabel: "Coordenação de equipe",
@@ -237,6 +346,9 @@ describe("Ficha completa extraída", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Convite e presença" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Comprovantes de pagamento" }),
     ).not.toBeInTheDocument();
     expect(mocks.guardianLoads).not.toHaveBeenCalled();
     expect(mocks.noticeLoads).not.toHaveBeenCalled();
@@ -409,6 +521,45 @@ describe("Ficha completa extraída", () => {
     expect(
       screen.getByRole("button", { name: "Participação e respostas" }),
     ).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("exibe o departamento e a decisão gravados, sem preparar uma alteração", () => {
+    mocks.status = "APPROVED";
+    mocks.team = { id: "team", name: "SECRETARIA" };
+    mocks.teams[0] = { ...mocks.teams[0], capacity: 70, available: 10 };
+    const onDirtyChange = vi.fn();
+    const props = {
+      organizationId: "org",
+      registrationId: "candidate",
+      onChanged: vi.fn(),
+      onDirtyChange,
+    };
+    const { rerender } = render(<RegistrationDetail {...props} />);
+    expand();
+
+    const team = screen.getByRole("combobox", {
+      name: "Alocar em departamento",
+    });
+    const decision = screen.getByRole("combobox", {
+      name: "Decisão sobre a candidatura",
+    });
+    expect(team).toHaveDisplayValue("SECRETARIA — 10 vagas disponíveis");
+    expect(decision).toHaveValue("APPROVED");
+    expect(decision).toHaveDisplayValue("Aceita");
+    expect(
+      screen.getByRole("button", { name: "Salvar decisão" }),
+    ).toBeDisabled();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+
+    mocks.status = "CONFIRMED";
+    mocks.teams = [];
+    rerender(<RegistrationDetail {...props} />);
+    expect(team).toHaveDisplayValue("SECRETARIA");
+    expect(decision).toHaveDisplayValue("Confirmada");
+    expect(
+      screen.getByRole("button", { name: "Salvar decisão" }),
+    ).toBeDisabled();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
   });
 
   it("preserva decisão e justificativa ao recolher e abrir outras seções", async () => {

@@ -38,6 +38,7 @@ import {
   prefillIdentityKey,
   mergePrefill,
 } from "../lib/registration-prefill";
+import "./ParticipantPages.css";
 const steps = [
   "Identificação",
   "Sua foto",
@@ -586,7 +587,7 @@ export function Registration() {
   if (campaign.loading || resuming) return <Loading />;
   if (campaign.error)
     return (
-      <div className="narrow-shell">
+      <div className="narrow-shell participant-page">
         <BackLink to="/eventos">Eventos</BackLink>
         {invitationId && <h1>Completar minha inscrição</h1>}
         <Notice>{campaign.error}</Notice>
@@ -606,7 +607,7 @@ export function Registration() {
   if (!data) return null;
   if (result)
     return (
-      <div className="auth-shell">
+      <div className="auth-shell participant-page">
         <div className="success-icon">
           <CheckCircle2 size={42} />
         </div>
@@ -754,7 +755,7 @@ export function Registration() {
     const introConfig = credential && form ? form.config : data.form.config;
     return (
       <div
-        className={`auth-shell registration-introduction ${introConfig.banner ? "has-banner" : ""}`}
+        className={`auth-shell participant-page registration-introduction ${introConfig.banner ? "has-banner" : ""}`}
       >
         <BackLink to={publicEventPath(data.event)}>Sobre o evento</BackLink>
         <RegistrationBanner
@@ -922,7 +923,7 @@ export function Registration() {
     );
   };
   return (
-    <div className="wizard-shell">
+    <div className="wizard-shell participant-page participant-registration">
       <RegistrationBanner banner={config.banner} eventName={data.event.name} />
       <button
         type="button"
@@ -952,7 +953,7 @@ export function Registration() {
           alteram esse destino.
         </Notice>
       )}
-      <ol className="steps">
+      <ol className="steps" aria-label="Etapas da inscrição">
         {activeSteps.map((i, position) => (
           <li
             className={i === step ? "current" : i < step ? "done" : ""}

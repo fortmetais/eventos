@@ -36,6 +36,8 @@ import { RegistrationsRepository } from "./modules/registrations/registrations.r
 import { RegistrationsService } from "./modules/registrations/registrations.service.js";
 import { RegistrationsController } from "./modules/registrations/registrations.controller.js";
 import { registrationsRoutes } from "./modules/registrations/registrations.routes.js";
+import { paymentReceiptRoutes } from "./modules/registrations/payment-receipts.routes.js";
+import type { PaymentReceiptStorage } from "./modules/registrations/payment-receipt-storage.js";
 import { MediaRepository } from "./modules/media/media.repository.js";
 import { MediaService } from "./modules/media/media.service.js";
 import { MediaController } from "./modules/media/media.controller.js";
@@ -94,6 +96,7 @@ export function createApp(
     db?: PrismaClient;
     resolveIdentity?: IdentityResolver;
     storage?: PrivateStorage;
+    receiptStorage?: PaymentReceiptStorage;
     mail?: InvitationMailer;
     rateLimits?: boolean;
     eventsEnabled?: boolean;
@@ -618,6 +621,16 @@ export function createApp(
         auth,
         limit,
         accessOptions,
+      ),
+    );
+    registrations.use(
+      paymentReceiptRoutes(
+        db,
+        auth,
+        limit,
+        volunteersOnly,
+        accessOptions,
+        dependencies.receiptStorage,
       ),
     );
     app.use("/api/v1", registrations);

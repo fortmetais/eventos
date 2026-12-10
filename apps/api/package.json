@@ -18,6 +18,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "storage:setup": "tsx scripts/setup-storage.ts",
+    "payment-receipts:setup": "tsx scripts/setup-payment-receipt-storage.ts",
+    "payment-receipts:cleanup": "tsx scripts/cleanup-payment-receipts.ts",
     "drafts:cleanup": "tsx scripts/cleanup-drafts.ts",
     "images:thumbnails": "tsx scripts/backfill-image-thumbnails.ts",
     "images:cleanup": "tsx scripts/cleanup-profile-photos.ts"

@@ -281,6 +281,9 @@
   gap: 0.8rem;
   padding: 0 1.2rem 1rem;
 }
+.meeting-mobile-department {
+  display: none;
+}
 .meeting-attendee {
   padding: 1rem 1.2rem;
   border-top: 1px solid var(--border);
@@ -469,6 +472,10 @@
     flex-wrap: wrap;
     gap: 0.5rem;
   }
+  .meeting-detail-actions .button {
+    gap: 0.45rem;
+    white-space: normal;
+  }
   .meetings-detail-fields {
     grid-template-columns: 1fr 1fr;
     gap: 0.65rem;
@@ -482,9 +489,18 @@
     padding: 0.9rem;
   }
   .meeting-attendance-heading .button {
-    width: 100%;
+    padding: 0.5rem 0.6rem;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    text-align: left;
+    white-space: normal;
+  }
+  .meeting-attendance-heading .button svg {
+    flex-shrink: 0;
   }
   .meeting-attendance-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
     width: 100%;
   }
   .meeting-department-heading {
@@ -495,19 +511,39 @@
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
     gap: 0.6rem;
   }
+  .meetings-attendee-filters:has(.meeting-mobile-department) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  }
+  .meetings-attendee-filters:has(.meeting-mobile-department)
+    > .field:first-child {
+    grid-column: 1 / -1;
+  }
+  .meeting-mobile-department {
+    display: block;
+    min-width: 0;
+  }
+  .meeting-mobile-department-filtered {
+    display: none;
+  }
   .meeting-attendee {
-    padding: 0.9rem;
+    padding: 0.7rem 0.9rem 0.2rem;
   }
   .meeting-attendee-main {
     flex-direction: column;
     align-items: stretch;
-    gap: 0.65rem;
+    gap: 0.45rem;
+  }
+  .meeting-attendee-name strong {
+    font-size: 0.9rem;
   }
   .meeting-presence-buttons {
     width: 100%;
   }
   .meeting-presence {
     padding: 0.45rem 0.25rem;
+  }
+  .meeting-person-notes {
+    margin-top: 0.15rem;
   }
   .meeting-lifecycle .button {
     flex: 1 1 10rem;
@@ -522,6 +558,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .meetings-attendee-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .meetings-attendee-filters:has(.meeting-mobile-department) {
     grid-template-columns: minmax(0, 1fr);
   }
   .meetings-event .field,

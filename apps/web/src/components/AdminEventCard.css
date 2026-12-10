@@ -101,6 +101,10 @@
   white-space: normal;
 }
 
+.admin-event-lifecycle-actions {
+  display: contents;
+}
+
 .admin-event-card-body > :has(+ .admin-event-actions) {
   margin-bottom: 14px;
 }

@@ -11,6 +11,7 @@ import {
   pendingInvitation,
   rememberInvitation,
 } from "../lib/navigation";
+import "./ParticipantPages.css";
 
 type LoginMode = "password" | "signup" | "recovery";
 
@@ -236,7 +237,7 @@ export function Login() {
   const waitingToRetry = recovery && retrySeconds > 0;
 
   return (
-    <div className="auth-shell">
+    <div className="auth-shell participant-page">
       <div className="auth-icon">
         <Mail size={30} aria-hidden="true" />
       </div>

@@ -1,0 +1,112 @@
+@media (max-width: 800px) {
+  .event-admin-workspace .page-heading {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .event-admin-workspace .page-heading h1,
+  .event-admin-workspace .event-admin-editor h2,
+  .event-admin-workspace .event-setup-form h2 {
+    font-size: 20px;
+  }
+
+  .event-admin-workspace .page-heading p {
+    font-size: 13px;
+  }
+
+  .event-admin-workspace .review-event-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .event-admin-workspace .review-event-art {
+    height: auto;
+    max-height: 13rem;
+    aspect-ratio: 9 / 4;
+  }
+
+  .event-admin-workspace .admin-event-card-body {
+    padding: 12px;
+  }
+
+  .event-admin-workspace .admin-event-card-body h2 {
+    margin-bottom: 6px;
+    font-size: 17px;
+  }
+
+  .event-admin-workspace .admin-event-campaigns {
+    gap: 6px;
+    margin-top: 9px;
+    font-size: 12px;
+  }
+
+  .event-admin-workspace .admin-event-actions,
+  .event-admin-workspace .admin-event-lifecycle-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .event-admin-workspace .admin-event-lifecycle-actions {
+    grid-column: 1 / -1;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+  }
+
+  .event-admin-workspace .admin-event-actions :is(.button, .text-button) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .event-admin-workspace :is(.event-admin-editor, .event-setup-form) {
+    padding: 12px;
+  }
+
+  .event-admin-workspace :is(.event-admin-editor, .event-setup-form) .form-grid,
+  .event-admin-workspace .registration-periods {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .event-admin-workspace :is(.event-admin-editor, .event-setup-form) .field {
+    margin-bottom: 10px;
+  }
+
+  .event-admin-workspace .form-grid .field {
+    margin-bottom: 0;
+  }
+
+  .event-admin-workspace .form-grid + .field {
+    margin-top: 10px;
+  }
+
+  .event-admin-workspace .registration-periods .period-panel {
+    min-width: 0;
+    padding: 10px;
+  }
+
+  .event-admin-workspace :is(input[type="date"], input[type="datetime-local"]) {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .event-admin-workspace .departments-editor .department-row {
+    align-items: end;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 7rem);
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .event-admin-workspace .departments-editor .department-remove {
+    grid-column: 1 / -1;
+    justify-self: start;
+    min-height: 44px;
+    padding-block: 4px;
+  }
+
+  .event-admin-workspace .event-admin-editor > .button-row,
+  .event-admin-workspace .event-setup-form > fieldset > .button-row {
+    gap: 8px;
+  }
+}

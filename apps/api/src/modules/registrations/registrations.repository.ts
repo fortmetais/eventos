@@ -62,7 +62,7 @@ const storedStatus = {
 
 // Built-in functions keep this query usable on gradual installations without
 // adding the unaccent extension. NFC and NFD Portuguese names share the order.
-const normalizeNameSql = (
+export const normalizeNameSql = (
   name: Prisma.Sql,
 ) => Prisma.sql`lower(translate(${name},
   'ÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäåéèêëíìîïóòôõöúùûüçņ̃́̀̂̃̈̊',
@@ -70,7 +70,7 @@ const normalizeNameSql = (
 const normalizedName = normalizeNameSql(Prisma.sql`p.nome`);
 const normalizedInvitationName = normalizeNameSql(Prisma.sql`i.nome`);
 
-const normalizeSearch = (value: string) =>
+export const normalizeSearch = (value: string) =>
   value
     .normalize("NFC")
     .normalize("NFD")

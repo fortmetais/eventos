@@ -22,7 +22,9 @@ export class ApiError extends Error {
 
 export function apiFieldErrorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return "";
-  return Object.values(error.fields?.fieldErrors ?? {}).flat().join(" ");
+  return Object.values(error.fields?.fieldErrors ?? {})
+    .flat()
+    .join(" ");
 }
 
 export interface ApiRequestOptions {
@@ -32,10 +34,10 @@ export interface ApiRequestOptions {
   signal?: AbortSignal;
 }
 
-export async function api<T>(
+async function apiResponse(
   path: string,
   options: ApiRequestOptions = {},
-): Promise<T> {
+): Promise<Response> {
   const requestToken = token;
   const headers: Record<string, string> = {};
   if (requestToken) headers.Authorization = `Bearer ${requestToken}`;
@@ -56,6 +58,7 @@ export async function api<T>(
     signal: options.signal,
     cache: "no-store",
   });
+  if (response.ok) return response;
   const data = await response.json().catch(() => null);
   if (
     response.status === 401 &&
@@ -64,12 +67,25 @@ export async function api<T>(
     requestToken === token
   )
     sessionExpiredHandler?.(requestToken);
-  if (!response.ok)
-    throw new ApiError(
-      data?.error?.message ?? "Não foi possível conectar. Tente novamente.",
-      response.status,
-      data?.error?.fields,
-      typeof data?.error?.code === "string" ? data.error.code : undefined,
-    );
-  return data as T;
+  throw new ApiError(
+    data?.error?.message ?? "Não foi possível conectar. Tente novamente.",
+    response.status,
+    data?.error?.fields,
+    typeof data?.error?.code === "string" ? data.error.code : undefined,
+  );
+}
+
+export async function api<T>(
+  path: string,
+  options?: ApiRequestOptions,
+): Promise<T> {
+  const response = await apiResponse(path, options);
+  return (await response.json().catch(() => null)) as T;
+}
+
+export async function apiBlob(
+  path: string,
+  options?: ApiRequestOptions,
+): Promise<Blob> {
+  return (await apiResponse(path, options)).blob();
 }

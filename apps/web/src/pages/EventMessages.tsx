@@ -261,7 +261,7 @@ function MessageEditor({
     (original, key: string) => data.previewValues[key] ?? original,
   );
   return (
-    <section className="panel">
+    <section className="panel event-message-template">
       <h2>
         {camper ? "Aprovação de campistas" : "Aceite para servir"} ·{" "}
         {data.event.name}
@@ -357,7 +357,7 @@ function MessageEditor({
           </Field>
           <small>{text.length}/5.000 caracteres</small>
         </div>
-        <section aria-label="Prévia da mensagem">
+        <section className="message-preview-section" aria-label="Prévia da mensagem">
           <h3 className="message-preview-label">Prévia com dados fictícios</h3>
           <p className="message-preview">{preview}</p>
           <p className="muted">

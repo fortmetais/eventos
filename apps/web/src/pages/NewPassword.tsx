@@ -8,6 +8,7 @@ import {
   pendingInvitation,
   rememberInvitation,
 } from "../lib/navigation";
+import "./ParticipantPages.css";
 
 export function NewPassword() {
   const auth = useAuth();
@@ -86,7 +87,7 @@ export function NewPassword() {
   if (auth.loading) return <Loading />;
   if (complete)
     return (
-      <div className="auth-shell">
+      <div className="auth-shell participant-page">
         <PageHeading title="Senha atualizada" />
         <section className="panel">
           <Notice kind="success">
@@ -99,7 +100,7 @@ export function NewPassword() {
       </div>
     );
   return (
-    <div className="auth-shell">
+    <div className="auth-shell participant-page">
       <PageHeading title="Definir nova senha">
         {requiredChange
           ? "Antes de continuar, substitua a senha temporária por uma senha pessoal com pelo menos 12 caracteres."

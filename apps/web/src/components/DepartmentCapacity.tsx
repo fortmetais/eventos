@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Team } from "../lib/types";
 import { Field, Notice } from "./ui";
+import "./DepartmentCapacity.css";
 export function DepartmentCapacity({
   team,
   organizationId,
@@ -68,7 +69,7 @@ export function DepartmentCapacity({
   }
   return (
     <div className="department-capacity">
-      <div>
+      <div className="department-capacity-summary">
         <strong>{team.name}</strong>
         <p>
           {team.occupied ?? 0} alocados ·{" "}
@@ -101,7 +102,7 @@ export function DepartmentCapacity({
         </form>
       )}
       {editable && (
-        <div>
+        <div className="department-capacity-deletion">
           {confirmingDelete ? (
             <>
               <p>Excluir {team.name} e suas vagas?</p>

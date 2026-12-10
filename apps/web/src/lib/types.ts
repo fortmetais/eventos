@@ -338,6 +338,14 @@ export const statusLabels: Record<RegistrationStatus, string> = {
   REJECTED: "Recusada",
   CANCELLED: "Cancelada",
 };
+export function registrationDecisionLabel(
+  status: RegistrationStatus,
+  campaign: Campaign["kind"],
+) {
+  return status === "APPROVED" && campaign === "VOLUNTEER"
+    ? "Aceita"
+    : statusLabels[status];
+}
 export const roleLabels: Record<Role, string> = {
   ORGANIZER: "Organizador",
   SECRETARY: "Secretaria",

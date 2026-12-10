@@ -1,0 +1,48 @@
+@media (max-width: 800px) {
+  .department-capacity {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    padding-block: 12px;
+  }
+
+  .department-capacity-summary {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .department-capacity-summary p,
+  .department-capacity-deletion p {
+    margin: 4px 0 0;
+  }
+
+  .department-capacity .department-capacity-form {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
+    gap: 8px;
+  }
+
+  .department-capacity .department-capacity-form .field {
+    width: auto;
+  }
+
+  .department-capacity .department-capacity-form > button {
+    padding-inline: 10px;
+    white-space: normal;
+  }
+
+  .department-capacity-deletion {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0 8px;
+  }
+
+  .department-capacity-deletion .text-button {
+    min-height: 44px;
+  }
+
+  .department-capacity-deletion small {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}

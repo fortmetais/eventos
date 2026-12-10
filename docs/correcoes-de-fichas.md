@@ -12,6 +12,10 @@ Dados cadastrais, contatos, camiseta, disponibilidade e respostas gerais podem s
 
 **Histórico e vínculo → Edições da ficha** mostra quem editou, quando, quais campos mudaram e os valores anteriores e novos. O registro é gravado na mesma transação da alteração; salvar sem alterações não cria uma edição. A razão técnica padrão é registrada automaticamente, sem exigir texto do organizador.
 
+Em **Inscrições → Histórico de edições**, consulte as correções da campanha de servos ou campistas selecionada. Pesquise por nome ou protocolo, filtre pelo período em horário de Brasília e abra uma edição para conferir os valores registrados. Administradores e organizadores consultam as organizações que gerenciam. A coordenação geral consulta apenas os eventos aos quais está vinculada.
+
+A aba reúne os registros de correção já gravados. Situação da inscrição, alocação e resposta ao convite continuam disponíveis nas suas respectivas áreas. O histórico usa a versão da ficha para identificar os campos que a organização pode consultar.
+
 Os originais da importação, o rascunho enviado, a versão da ficha e os documentos assinados permanecem preservados. Quando a pessoa está compartilhada por mais de uma inscrição, a correção não é propagada silenciosamente para as outras fichas.
 
 ## Proteções
@@ -25,6 +29,8 @@ Os originais da importação, o rascunho enviado, a versão da ficha e os docume
 ## Contrato e banco
 
 `PATCH /organizations/:organizationId/registrations/:registrationId/corrections` recebe `updatedAt`, `overrides` e a razão automática da interface. A rota anterior `imported-data` continua compatível para candidaturas importadas.
+
+`GET /organizations/:organizationId/events/:eventId/registration-corrections` recebe `campaignId` e opcionalmente `q`, `from`, `to`, `registrationId` e `cursor`. Retorna até 20 edições, das mais recentes para as mais antigas. O detalhe em `/:auditId` usa a mesma campanha e entrega somente as diferenças visíveis da edição.
 
 A etapa `database/manual/21_correcoes_fichas.sql` acrescenta `organizacoes.auditoria.detalhes` e atualiza a proteção das respostas para permitir somente correções acompanhadas do registro auditado correspondente. Não cria tabelas, não depende da etapa 20 e não altera respostas existentes. O SQL aceita reaplicação e instalação gradual.
 

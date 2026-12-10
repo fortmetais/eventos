@@ -170,11 +170,15 @@ export function Field({
     </Container>
   );
 }
-export function Badge({ status }: { status: RegistrationStatus }) {
+export function Badge({
+  status,
+  label = statusLabels[status],
+}: {
+  status: RegistrationStatus;
+  label?: string;
+}) {
   return (
-    <span className={`badge status-${status.toLowerCase()}`}>
-      {statusLabels[status]}
-    </span>
+    <span className={`badge status-${status.toLowerCase()}`}>{label}</span>
   );
 }
 export function Empty({

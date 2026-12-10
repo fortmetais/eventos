@@ -1,0 +1,169 @@
+@media screen and (max-width: 600px) {
+  .participant-page.auth-shell,
+  .participant-registration.wizard-shell {
+    margin: 20px auto 32px;
+    padding-inline: 12px;
+  }
+
+  .participant-page.narrow-shell {
+    padding: 18px 12px 32px;
+  }
+
+  .participant-page .panel {
+    padding: 16px;
+  }
+
+  .participant-page :is(h1, h2, h3, .protocol, .profile-intro p) {
+    overflow-wrap: anywhere;
+  }
+
+  .participant-page :is(.page-heading, .wizard-heading) {
+    margin-bottom: 16px;
+  }
+
+  .participant-page.auth-shell h1 {
+    font-size: 22px;
+    line-height: 1.25;
+  }
+
+  .participant-page :is(.auth-icon, .success-icon) {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 12px;
+    border-radius: 14px;
+  }
+
+  .participant-page :is(.auth-icon, .success-icon) svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .participant-page :is(.back-link, .text-button) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .participant-page .button {
+    min-height: 44px;
+    white-space: normal;
+  }
+
+  .participant-page .field {
+    min-width: 0;
+  }
+
+  .participant-page
+    .field
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="file"]),
+      select,
+      textarea
+    ) {
+    min-width: 0;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .participant-page .safe-note {
+    margin-top: 12px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .participant-page .safe-note svg {
+    flex-shrink: 0;
+  }
+
+  .participant-registration .wizard-event {
+    margin-bottom: 16px;
+  }
+
+  .participant-registration .steps {
+    margin-bottom: 16px;
+  }
+
+  .participant-registration .steps::before {
+    top: 15px;
+  }
+
+  .participant-registration .steps li {
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .participant-registration .steps li > span {
+    width: 30px;
+    height: 30px;
+    border-width: 3px;
+  }
+
+  .participant-registration .steps li small {
+    font-size: 10px;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .participant-registration .wizard-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 12px;
+  }
+
+  .participant-registration .wizard-footer .button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .participant-registration .wizard-footer .autosave {
+    grid-column: 1 / -1;
+    font-size: 12px;
+  }
+
+  .participant-guardian .guardian-identity {
+    margin-block: 12px;
+    gap: 8px;
+  }
+
+  .participant-profile .button-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .participant-profile .history-card {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    gap: 6px 10px;
+  }
+
+  .participant-profile .history-icon {
+    width: 36px;
+    height: 36px;
+  }
+
+  .participant-profile .history-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .participant-profile .history-card > .badge {
+    grid-column: 2;
+    justify-self: start;
+    margin: 0;
+  }
+}
+
+@media screen and (max-width: 360px) {
+  .participant-registration .steps li small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+}

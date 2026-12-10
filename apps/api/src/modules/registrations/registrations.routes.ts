@@ -5,6 +5,7 @@ import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { param } from "../../core/security.js";
 import type { RegistrationsController } from "./registrations.controller.js";
 import { RegistrationCorrectionsService } from "./registration-corrections.service.js";
+import { RegistrationCorrectionFeed } from "./registration-correction-feed.js";
 import { campaignTeamsRoutes } from "./campaign-teams.routes.js";
 export function registrationsRoutes(
   c: RegistrationsController,
@@ -41,6 +42,13 @@ export function registrationsRoutes(
     "registration.correct",
     accessOptions,
   );
+  const readCorrections = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "registration.correctionHistory.read",
+    accessOptions,
+  );
   const teams = organizationAccess(
     db,
     ["ORGANIZER"],
@@ -63,12 +71,39 @@ export function registrationsRoutes(
     accessOptions,
   );
   const corrections = new RegistrationCorrectionsService(db, volunteersOnly);
+  const correctionFeed = new RegistrationCorrectionFeed(db, volunteersOnly);
   r.use(campaignTeamsRoutes(db, auth, limit, volunteersOnly, accessOptions));
   r.get(
     "/organizations/:organizationId/events/:eventId/registration-summary",
     auth,
     read,
     c.summary,
+  );
+  const correctionHistory =
+    "/organizations/:organizationId/events/:eventId/registration-corrections";
+  r.get(correctionHistory, auth, readCorrections, async (req, res) => {
+    res.json(
+      await correctionFeed.list(
+        param(req, "organizationId"),
+        param(req, "eventId"),
+        req.query,
+      ),
+    );
+  });
+  r.get(
+    `${correctionHistory}/:auditId`,
+    auth,
+    readCorrections,
+    async (req, res) => {
+      res.json(
+        await correctionFeed.detail(
+          param(req, "organizationId"),
+          param(req, "eventId"),
+          param(req, "auditId"),
+          req.query,
+        ),
+      );
+    },
   );
   r.patch(
     "/organizations/:organizationId/registrations/:registrationId/corrections",

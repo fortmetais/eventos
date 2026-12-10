@@ -387,4 +387,65 @@
   .review-section-navigation {
     margin-bottom: 8px;
   }
+  .review-card-list tr {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .review-card-list td:first-child {
+    padding-right: 96px !important;
+  }
+  .review-card-list tr:has(.review-cell-account-invitation button) > .review-person {
+    padding-right: 148px !important;
+  }
+  .review-card-list td.review-cell-detail,
+  .review-card-list td.review-cell-account-invitation {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .review-card-list td.review-cell-detail {
+    width: 88px !important;
+  }
+  .review-card-list td.review-cell-account-invitation {
+    margin-right: 96px;
+  }
+  .review-card-list .review-cell-detail .review-action-label {
+    display: inline;
+    white-space: nowrap;
+  }
+  .review-card-list .review-cell-decision::before,
+  .review-card-list .review-cell-invite::before {
+    height: auto;
+    min-height: 16px;
+  }
+  .review-card-list td.review-cell-whatsapp {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    padding-top: 0 !important;
+  }
+  .review-card-list .review-share-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .review-card-list .review-share-buttons button {
+    width: 100%;
+    padding-inline: 4px;
+  }
+  .review-card-list .review-whatsapp-control {
+    width: 100%;
+  }
+  .review-card-list .review-whatsapp-control > .review-whatsapp {
+    flex: 1 1 auto;
+  }
+  .review-card-list .review-whatsapp-tooltip {
+    left: 0;
+    right: auto;
+  }
+  .review-card-list .review-share .review-action-label {
+    display: inline;
+  }
+  .review-card-list .review-person-heading strong,
+  .review-card-list .review-person > small {
+    overflow-wrap: anywhere;
+  }
 }

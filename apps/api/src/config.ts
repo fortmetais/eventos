@@ -61,6 +61,10 @@ const environment = z
     SUPABASE_ANON_KEY: z.string().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
     SUPABASE_PRIVATE_BUCKET: z.string().default("identificacao"),
+    SUPABASE_PAYMENT_RECEIPTS_BUCKET: z
+      .string()
+      .min(1)
+      .default("comprovantes-inscricoes"),
     SUPABASE_ARTWORK_BUCKET: z.string().default("artes-eventos"),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().default(587),

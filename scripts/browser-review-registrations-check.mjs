@@ -1,9 +1,21 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { chromium, expect } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import { chromium, expect, webkit } from "@playwright/test";
 
 // React real e serviços fictícios: nenhuma conexão com dados ou mensageria reais.
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
+const historyOnly = process.argv.includes("--history");
+const receiptsOnly = process.argv.includes("--receipts");
+const scopedFixture = historyOnly || receiptsOnly;
+const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
+const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
+if (historyOnly && receiptsOnly)
+  throw new Error("Execute --history e --receipts separadamente.");
+if (!["chromium", "webkit"].includes(browserEngine))
+  throw new Error("BROWSER_ENGINE deve ser chromium ou webkit.");
 if (!["localhost", "127.0.0.1"].includes(new URL(target).hostname))
   throw new Error("Execute somente contra a aplicação local.");
 const orgId = "00000000-0000-4000-8000-000000000001";
@@ -52,9 +64,18 @@ const organization = {
   kind: "PARISH",
   active: true,
 };
-const browser = await chromium.launch({
+const membership = {
+  id: "member",
+  organizationId: orgId,
+  accountId: user.id,
+  organization,
+  role: "ORGANIZER",
+  active: true,
+  healthEventIds: [],
+};
+const browser = await (browserEngine === "webkit" ? webkit : chromium).launch({
   headless: true,
-  ...(process.platform === "win32"
+  ...(process.platform === "win32" && browserEngine === "chromium"
     ? {
         executablePath:
           process.env.CHROME_PATH ??
@@ -62,6 +83,24 @@ const browser = await chromium.launch({
       }
     : {}),
 });
+const receiptFiles = receiptsOnly
+  ? [
+      {
+        name: "comprovante-inicial.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.from(
+          "%PDF-1.4\n% Comprovante fictício de teste\n%%EOF\n",
+        ),
+      },
+      {
+        name: "comprovante-adicional.jpg",
+        mimeType: "image/jpeg",
+        buffer: await readFile(
+          new URL("../apps/api/public/fac-2027.jpg", import.meta.url),
+        ),
+      },
+    ]
+  : [];
 mkdirSync(".local/screenshots", { recursive: true });
 try {
   for (const viewport of [
@@ -69,13 +108,15 @@ try {
     { width: 390, height: 844 },
     { width: 320, height: 740 },
     { width: 430, height: 932 },
-  ]) {
+  ].filter(({ width }) => !viewportWidths || viewportWidths.includes(width))) {
     const mobile = viewport.width <= 800;
     const screenLabel = mobile
       ? viewport.width === 390
         ? "mobile"
         : `mobile-${viewport.width}`
       : "desktop";
+    const screenshotLabel =
+      browserEngine === "webkit" ? `${screenLabel}-webkit` : screenLabel;
     const context = await browser.newContext({
       viewport,
       isMobile: mobile,
@@ -103,8 +144,13 @@ try {
     });
     const errors = [],
       queries = [],
-      changes = [];
+      changes = [],
+      historyRequests = [],
+      receiptRequests = [];
     const noticeReadFailures = new Set();
+    const receipts = new Map();
+    const receiptRequestIds = new Set();
+    let specialAccessAllowed = true;
     let emails = 0,
       detailReads = 0,
       noticeReads = 0,
@@ -219,6 +265,27 @@ try {
       },
       form: { config: { questions: [], terms: "Termos fictícios" } },
     }));
+    const corrections = [
+      {
+        id: "00000000-0000-4000-8000-000000000041",
+        registrationId: rows[0].id,
+        participantName: people[0],
+        protocol: rows[0].protocol,
+        actorName: "Secretaria de Teste",
+        createdAt: "2026-11-12T15:00:00.000Z",
+        fields: ["Nome completo"],
+      },
+      {
+        id: "00000000-0000-4000-8000-000000000042",
+        registrationId: rows[1].id,
+        participantName: people[1],
+        protocol: rows[1].protocol,
+        actorName: "Coordenação de Teste",
+        createdAt: "2026-11-11T15:00:00.000Z",
+        fields: ["Cidade"],
+      },
+    ];
+    const previousName = "Ágata da Silva (valor anterior)";
     Object.assign(rows[0].snapshot, {
       phone: "44988776655",
       email: "privado@example.test",
@@ -353,6 +420,69 @@ try {
         contentType: "application/json",
         body: JSON.stringify(value),
       });
+    const receiptUploadServer = receiptsOnly
+      ? createServer(async (request, response) => {
+          response.setHeader("Content-Type", "application/json");
+          response.setHeader(
+            "Access-Control-Allow-Origin",
+            new URL(target).origin,
+          );
+          if (request.method === "OPTIONS") {
+            response.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+            response.setHeader(
+              "Access-Control-Allow-Headers",
+              "Authorization, Content-Type",
+            );
+            response.statusCode = 204;
+            response.end();
+            return;
+          }
+          try {
+            assert.equal(request.method, "POST");
+            assert.equal(request.headers.authorization, `Bearer ${jwt}`);
+            const contentType = request.headers["content-type"];
+            assert.match(contentType, /^multipart\/form-data; boundary=/i);
+            const chunks = [];
+            for await (const chunk of request) chunks.push(chunk);
+            const form = await new Response(Buffer.concat(chunks), {
+              headers: { "Content-Type": contentType },
+            }).formData();
+            const file = form.get("file");
+            const requestId = form.get("requestId");
+            assert.equal(typeof requestId, "string");
+            assert(!receiptRequestIds.has(requestId));
+            receiptRequestIds.add(requestId);
+            assert(file instanceof File);
+            const expected = receiptFiles.find(
+              ({ name }) => name === file.name,
+            );
+            assert(expected);
+            assert.equal(file.type, expected.mimeType);
+            const bytes = Buffer.from(await file.arrayBuffer());
+            assert.deepEqual(bytes, expected.buffer);
+            const id = `00000000-0000-4000-8000-${String(61 + receiptRequestIds.size).padStart(12, "0")}`;
+            const metadata = {
+              id,
+              name: file.name,
+              contentType: file.type,
+              size: file.size,
+              createdAt: "2026-11-12T15:00:00.000Z",
+              authorName: "Secretaria de Teste",
+            };
+            receipts.set(id, { metadata, bytes });
+            response.statusCode = 201;
+            response.end(JSON.stringify(metadata));
+          } catch (error) {
+            errors.push(error.message);
+            response.statusCode = 500;
+            response.end("{}");
+          }
+        })
+      : null;
+    if (receiptUploadServer) {
+      receiptUploadServer.listen(0, "127.0.0.1");
+      await once(receiptUploadServer, "listening");
+    }
     await context.route("**/*", async (route) => {
       const request = route.request(),
         url = new URL(request.url());
@@ -374,8 +504,10 @@ try {
           supabaseAnonKey: "sb_publishable_test",
           eventsEnabled: true,
           eventManagementEnabled: true,
+          ...(scopedFixture ? { scopedAccessEnabled: true } : {}),
         });
-      if (url.pathname === "/api/v1/me/access")
+      if (url.pathname === "/api/v1/me/access") {
+        const receiptOrganizer = receiptsOnly && specialAccessAllowed;
         return json(route, {
           account: {
             id: user.id,
@@ -383,29 +515,152 @@ try {
             profile: {},
             platformAdmin: false,
           },
-          organizations: [
-            {
-              id: "member",
-              organizationId: orgId,
-              accountId: user.id,
-              organization,
-              role: "ORGANIZER",
-              active: true,
-              healthEventIds: [],
-            },
-          ],
+          organizations: !scopedFixture || receiptOrganizer ? [membership] : [],
+          ...(scopedFixture
+            ? {
+                scopedAccessEnabled: true,
+                scopeOrganizations: [
+                  {
+                    organizationId: orgId,
+                    organization,
+                    membership: receiptOrganizer ? membership : null,
+                    authorization: {
+                      roleLabel: receiptOrganizer
+                        ? "Organizador"
+                        : "Coordenação geral",
+                      scopedRole: receiptOrganizer ? null : "EVENT_COORDINATOR",
+                      permissions: receiptOrganizer
+                        ? ["registration.paymentReceipts.manage"]
+                        : [],
+                      eventPermissions: {
+                        [eventId]: [
+                          "event.read",
+                          "registration.read",
+                          ...(historyOnly && specialAccessAllowed
+                            ? ["registration.correctionHistory.read"]
+                            : []),
+                        ],
+                      },
+                      visibleEventIds: [eventId],
+                      departmentIds: [],
+                      camperTeamIds: [],
+                      canManageAccess: false,
+                    },
+                  },
+                ],
+              }
+            : {}),
         });
+      }
       const base = `/api/v1/organizations/${orgId}`;
+      const historyBase = `${base}/events/${eventId}/registration-corrections`;
+      if (
+        historyOnly &&
+        (url.pathname === historyBase ||
+          url.pathname.startsWith(`${historyBase}/`))
+      ) {
+        const params = url.searchParams;
+        assert.equal(request.method(), "GET");
+        assert.equal(params.get("campaignId"), campaignId);
+        const id = url.pathname.slice(historyBase.length + 1);
+        historyRequests.push({ id, params });
+        if (!specialAccessAllowed) return json(route, {}, 403);
+        if (id) {
+          assert.equal(id, corrections[0].id);
+          return json(route, {
+            id,
+            changes: [
+              {
+                field: "name",
+                label: "Nome completo",
+                before: previousName,
+                after: people[0],
+              },
+            ],
+          });
+        }
+        const q = params.get("q")?.toLowerCase();
+        const from = params.get("from");
+        const to = params.get("to");
+        const registrationId = params.get("registrationId");
+        const items = corrections.filter((entry) => {
+          const date = entry.createdAt.slice(0, 10);
+          return (
+            (!q ||
+              `${entry.participantName} ${entry.protocol}`
+                .toLowerCase()
+                .includes(q)) &&
+            (!from || date >= from) &&
+            (!to || date <= to) &&
+            (!registrationId || entry.registrationId === registrationId)
+          );
+        });
+        const nextPage = params.get("cursor") === "fixture-next";
+        return json(route, {
+          items: nextPage ? items.slice(1) : items.slice(0, 1),
+          nextCursor: !nextPage && items.length > 1 ? "fixture-next" : null,
+        });
+      }
+      const receiptsBase = `${base}/registrations/${rows[0].id}/payment-receipts`;
+      if (
+        receiptsOnly &&
+        (url.pathname === receiptsBase ||
+          url.pathname.startsWith(`${receiptsBase}/`))
+      ) {
+        const suffix = url.pathname.slice(receiptsBase.length);
+        const method = request.method();
+        receiptRequests.push(`${method} ${suffix || "/"}`);
+        assert.equal(request.headers().authorization, `Bearer ${jwt}`);
+        if (!specialAccessAllowed) return json(route, {}, 403);
+        if (method === "GET" && !suffix)
+          return json(route, {
+            items: [...receipts.values()].map(({ metadata }) => metadata),
+          });
+        // A leitura do POST pelo interceptador do WebKit omite os bytes dos arquivos.
+        if (method === "POST" && !suffix)
+          return route.continue({
+            url: `http://127.0.0.1:${receiptUploadServer.address().port}${receiptsBase}`,
+          });
+        const [, id, downloadSuffix] = suffix.split("/");
+        const receipt = receipts.get(id);
+        if (receipt && method === "GET" && downloadSuffix === "download")
+          return route.fulfill({
+            status: 200,
+            body: receipt.bytes,
+            contentType: receipt.metadata.contentType,
+            headers: {
+              "Content-Disposition": `attachment; filename="${receipt.metadata.name}"`,
+              "Cache-Control": "no-store",
+            },
+          });
+        if (receipt && method === "DELETE" && !downloadSuffix) {
+          receipts.delete(id);
+          return json(route, { removed: true, cleanupPending: false });
+        }
+        errors.push(`Comprovante inesperado: ${method} ${suffix}`);
+        return json(route, {}, 404);
+      }
+      if (
+        !receiptsOnly &&
+        request.method() === "GET" &&
+        url.pathname.startsWith(`${base}/registrations/`) &&
+        url.pathname.endsWith("/payment-receipts")
+      )
+        return json(route, { items: [] });
       if (url.pathname === `${base}/events`)
         return json(route, [
           event,
-          {
-            ...event,
-            id: otherEventId,
-            name: "Retiro de formação",
-            teams: [],
-            campaigns: [],
-          },
+          ...(scopedFixture
+            ? []
+            : [
+                {
+                  ...event,
+                  id: otherEventId,
+                  name: "Retiro de formação",
+                  teams: [],
+                  campaigns: [],
+                },
+              ]),
         ]);
       if (
         url.pathname === `${base}/campaigns/${campaignId}/teams` &&
@@ -642,6 +897,260 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     page.setDefaultTimeout(15000);
     try {
+      if (historyOnly) {
+        const registrationsUrl = `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}`;
+        const historyTab = page.getByRole("tab", {
+          name: "Histórico de edições",
+        });
+        const historyPanel = page.getByRole("tabpanel", {
+          name: "Histórico de edições",
+        });
+        const name = page.getByLabel("Nome ou protocolo", { exact: true });
+
+        await page.goto(registrationsUrl);
+        await expect(historyTab).toBeVisible();
+        assert.equal(
+          historyRequests.length,
+          0,
+          "O histórico deve carregar sob demanda.",
+        );
+        const tablist = page.getByRole("tablist");
+        await tablist
+          .getByRole("tab", { name: "Inscrições", exact: true })
+          .focus();
+        await page.keyboard.press("End");
+        await expect(historyTab).toBeFocused();
+        await expect(historyTab).toHaveAttribute("aria-selected", "true");
+        await expect(historyPanel).toBeVisible();
+        await expect(page).toHaveURL(
+          (url) => url.searchParams.get("aba") === "historico",
+        );
+        await expect(
+          historyPanel.getByText(people[0], { exact: true }),
+        ).toBeVisible();
+        await expect(
+          historyPanel.getByText("Secretaria de Teste"),
+        ).toBeVisible();
+        await expect(page.getByText(previousName)).toHaveCount(0);
+        await historyPanel
+          .getByRole("button", { name: "Carregar mais" })
+          .click();
+        await expect(
+          historyPanel.getByText(people[1], { exact: true }),
+        ).toBeVisible();
+        assert(
+          historyRequests.some(
+            ({ params }) => params.get("cursor") === "fixture-next",
+          ),
+        );
+
+        await name.fill(rows[0].protocol);
+        await page.getByLabel("De", { exact: true }).fill("2026-11-12");
+        await page.getByLabel("Até", { exact: true }).fill("2026-11-13");
+        await historyPanel
+          .getByRole("button", { name: "Filtrar", exact: true })
+          .click();
+        await expect(
+          historyPanel.getByText(people[1], { exact: true }),
+        ).toHaveCount(0);
+        await expect
+          .poll(() =>
+            historyRequests.some(
+              ({ id, params }) =>
+                !id &&
+                params.get("q") === rows[0].protocol &&
+                params.get("from") === "2026-11-12" &&
+                params.get("to") === "2026-11-13",
+            ),
+          )
+          .toBe(true);
+        await expect(page).toHaveURL(
+          (url) =>
+            url.searchParams.get("historicoBusca") === rows[0].protocol &&
+            url.searchParams.get("historicoDe") === "2026-11-12" &&
+            url.searchParams.get("historicoAte") === "2026-11-13",
+        );
+        await historyPanel
+          .getByRole("button", { name: `Ver alterações de ${people[0]}` })
+          .click();
+        await expect(page.getByText(previousName)).toBeVisible();
+        assert(historyRequests.some(({ id }) => id === corrections[0].id));
+
+        const openFicha = historyPanel.getByRole("button", {
+          name: `Abrir ficha de ${people[0]}`,
+        });
+        const openSheet = async () => {
+          const before = detailReads;
+          await openFicha.press("Enter");
+          const ficha = page.getByRole("dialog", {
+            name: "Ficha do participante",
+          });
+          await expect(
+            ficha.getByRole("heading", { name: people[0] }),
+          ).toBeVisible();
+          assert(
+            detailReads > before,
+            "A ficha deve carregar na inscrição apropriada.",
+          );
+          return ficha;
+        };
+        const ficha = await openSheet();
+        await page.keyboard.press("Escape");
+        await expect(ficha).toHaveCount(0);
+        await expect(historyTab).toHaveAttribute("aria-selected", "true");
+        await expect(name).toHaveValue(rows[0].protocol);
+        await expect(page).toHaveURL(
+          (url) =>
+            url.searchParams.get("aba") === "historico" &&
+            url.searchParams.get("historicoBusca") === rows[0].protocol &&
+            !url.searchParams.has("inscricao"),
+        );
+        await expect(openFicha).toBeFocused();
+        await page.screenshot({
+          path: `.local/screenshots/review-history-${screenshotLabel}.png`,
+          fullPage: true,
+        });
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+
+        await openFicha.click();
+        await expect(
+          ficha.getByRole("heading", { name: people[0] }),
+        ).toBeVisible();
+        await ficha
+          .getByRole("button", { name: "Histórico e vínculo" })
+          .click();
+        await ficha
+          .getByRole("button", { name: "Ver histórico de edições" })
+          .click();
+        await expect(ficha).toHaveCount(0);
+        await expect(historyTab).toHaveAttribute("aria-selected", "true");
+        await expect(page).toHaveURL(
+          (url) => url.searchParams.get("historicoInscricao") === rows[0].id,
+        );
+        await expect
+          .poll(() =>
+            historyRequests.some(
+              ({ params }) => params.get("registrationId") === rows[0].id,
+            ),
+          )
+          .toBe(true);
+        specialAccessAllowed = false;
+        const permittedReadCount = historyRequests.length;
+        await page.goto(`${registrationsUrl}&aba=historico`);
+        await expect(
+          page.getByRole("tabpanel", { name: "Inscrições", exact: true }),
+        ).toBeVisible();
+        await expect(historyTab).toHaveCount(0);
+        assert.equal(historyRequests.length, permittedReadCount);
+        assert.deepEqual(errors, []);
+        console.log(`Histórico de edições validado em ${screenshotLabel}.`);
+        continue;
+      }
+      if (receiptsOnly) {
+        const registrationsUrl = `${target}/organizacao/${orgId}/inscricoes?evento=${eventId}&campaign=${campaignId}`;
+        const openFicha = page.getByRole("button", {
+          name: `Abrir ficha de ${people[0]}`,
+        });
+        const ficha = page.getByRole("dialog", {
+          name: "Ficha do participante",
+        });
+        const section = ficha.getByRole("button", {
+          name: "Comprovantes de pagamento",
+          exact: true,
+        });
+        const file = ficha.getByLabel("Arquivo do comprovante", {
+          exact: true,
+        });
+        const [pdf, image] = receiptFiles;
+
+        await page.goto(registrationsUrl);
+        await openFicha.click();
+        await expect(section).toBeVisible();
+        await expect(section).toHaveAttribute("aria-expanded", String(mobile));
+        if (!mobile) {
+          assert.deepEqual(receiptRequests, []);
+          await section.click();
+        }
+        await expect(file).toBeVisible();
+        await expect.poll(() => receiptRequests).toEqual(["GET /"]);
+
+        for (const upload of receiptFiles) {
+          await file.setInputFiles(upload);
+          const attach = ficha.getByRole("button", {
+            name: "Anexar comprovante",
+            exact: true,
+          });
+          await expect(attach).toBeEnabled();
+          if (browserEngine === "webkit") await attach.press("Enter");
+          else await attach.click();
+          await expect(
+            ficha.getByRole("button", { name: `Baixar ${upload.name}` }),
+          ).toBeVisible();
+        }
+        assert.equal(receiptRequestIds.size, 2);
+        assert.equal(receipts.size, 2);
+
+        const [download] = await Promise.all([
+          page.waitForEvent("download"),
+          ficha.getByRole("button", { name: `Baixar ${pdf.name}` }).click(),
+        ]);
+        assert.equal(download.suggestedFilename(), pdf.name);
+        assert.match(download.url(), /^blob:/);
+        assert.deepEqual(await readFile(await download.path()), pdf.buffer);
+
+        const remove = ficha.getByRole("button", {
+          name: `Remover ${pdf.name}`,
+        });
+        const confirm = page.getByRole("dialog", {
+          name: "Remover comprovante",
+        });
+        await remove.click();
+        await expect(confirm).toBeVisible();
+        await confirm
+          .getByRole("button", { name: "Cancelar", exact: true })
+          .click();
+        await expect(confirm).toHaveCount(0);
+        await expect(remove).toBeVisible();
+        assert(
+          !receiptRequests.some((request) => request.startsWith("DELETE")),
+        );
+        await remove.click();
+        await confirm
+          .getByRole("button", { name: "Remover comprovante", exact: true })
+          .click();
+        await expect(remove).toHaveCount(0);
+        await expect(
+          ficha.getByRole("button", { name: `Baixar ${image.name}` }),
+        ).toBeVisible();
+        assert.equal(receipts.size, 1);
+        await page.screenshot({
+          path: `.local/screenshots/review-receipts-${screenshotLabel}.png`,
+        });
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+
+        specialAccessAllowed = false;
+        const permittedReadCount = receiptRequests.length;
+        await page.goto(registrationsUrl);
+        await openFicha.click();
+        await expect(
+          ficha.getByRole("heading", { name: people[0] }),
+        ).toBeVisible();
+        await expect(section).toHaveCount(0);
+        assert.equal(receiptRequests.length, permittedReadCount);
+        assert.deepEqual(errors, []);
+        console.log(
+          `Comprovantes de pagamento validados em ${screenshotLabel}.`,
+        );
+        continue;
+      }
       await page.goto(`${target}/organizacao/${orgId}/inscricoes`);
       await expect(
         page.getByText(event.name, { exact: true }).first(),
@@ -1054,10 +1563,15 @@ try {
           name: "Departamento de Ágata Silva",
           exact: true,
         });
+        await expect(page.getByText("Ágata Silva", { exact: true })).toBeInViewport();
+        await firstDepartment.evaluate((control) =>
+          control.scrollIntoView({ block: "center", behavior: "instant" }),
+        );
+        await expect(firstDepartment).toBeInViewport({ ratio: 1 });
         const bounds = await firstDepartment.boundingBox();
         assert(
-          bounds && bounds.y >= 0 && bounds.y + bounds.height < viewport.height,
-          "O primeiro departamento deve estar acessível na primeira tela.",
+          bounds && bounds.width <= viewport.width,
+          "O primeiro departamento deve ficar visível ao levar o cartão à tela.",
         );
         assert.equal(
           await firstDepartment.evaluate(
@@ -1167,30 +1681,38 @@ try {
           mainControls.every(Boolean),
           "Decisão, convite e compartilhamento devem permanecer acessíveis.",
         );
-        for (let index = 0; index < mainControls.length; index += 1) {
-          const control = mainControls[index];
+        for (const control of mainControls) {
           assert(
             control.width >= 44 && control.height >= 44 && control.height <= 48,
             "Os quatro controles precisam manter área de toque de 44 px.",
           );
-          assert(
-            Math.abs(control.y - mainControls[0].y) <= 1,
-            "Decisão, convite, WhatsApp e cópia devem ocupar a mesma linha no celular.",
-          );
-          if (index > 0)
-            assert(
-              control.x >=
-                mainControls[index - 1].x + mainControls[index - 1].width,
-              "Os controles da linha não devem se sobrepor.",
-            );
         }
+        const [decision, inviteAction, whatsapp, copy] = mainControls;
+        assert(
+          Math.abs(decision.y - inviteAction.y) <= 1 &&
+            Math.abs(whatsapp.y - copy.y) <= 1 &&
+            whatsapp.y >= decision.y + decision.height &&
+            inviteAction.x >= decision.x + decision.width &&
+            copy.x >= whatsapp.x + whatsapp.width,
+          "Decisão e convite devem ficar juntos, com o compartilhamento abaixo, sem sobreposição.",
+        );
         assert.equal(
           await firstCard
             .locator(".review-cell-detail .review-action-label")
             .isVisible(),
-          false,
-          "A ficha no celular deve mostrar somente o ícone.",
+          true,
+          "A ficha deve ter rótulo visível no celular.",
         );
+        const whatsappLabel = importedCandidate.getByText("WhatsApp", { exact: true });
+        await expect(whatsappLabel).toBeVisible();
+        const whatsappLabelBounds = await whatsappLabel.boundingBox();
+        assert(
+          whatsappLabelBounds &&
+            whatsappLabelBounds.height <= whatsapp.height - 8 &&
+            whatsappLabelBounds.x + whatsappLabelBounds.width <= whatsapp.x + whatsapp.width,
+          "O rótulo de WhatsApp deve caber por inteiro no botão.",
+        );
+        await expect(importedCandidate.getByText("Copiar link", { exact: true })).toBeVisible();
         const name = await firstCard
           .locator(".review-person-heading strong")
           .elementHandle();
@@ -1239,13 +1761,28 @@ try {
       await expect(
         page.getByRole("button", { name: "Criar departamento" }),
       ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /Salvar vagas de SECRETARIA/ }),
+      ).toBeVisible();
+      if (mobile)
+        assert(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          "A gestão dos departamentos deve caber na largura do celular.",
+        );
       await page.getByRole("tab", { name: "Inscrições", exact: true }).click();
       const search = page.getByRole("searchbox", { name: /pesquis|busc/i });
+      await expect(
+        page.getByText("Bruno Souza", { exact: true }),
+      ).toBeVisible();
       await search.fill("agata");
+      await expect
+        .poll(() =>
+          queries.some((q) => new URLSearchParams(q).get("q") === "agata"),
+        )
+        .toBe(true);
       await expect(page.getByText("Bruno Souza", { exact: true })).toHaveCount(
         0,
       );
-      assert(queries.some((q) => new URLSearchParams(q).get("q") === "agata"));
       await page.reload();
       await expect(search).toHaveValue("agata");
       await search.fill("");
@@ -1253,23 +1790,22 @@ try {
         page.getByText("Bruno Souza", { exact: true }),
       ).toBeVisible();
       const openFilters = async () => {
-        if (mobile)
-          await page
-            .getByRole("button", { name: /^Filtros e ordenação/ })
-            .tap();
+        const trigger = page.getByRole("button", { name: /^Filtros(?:,|$)/ });
+        if ((await trigger.getAttribute("aria-expanded")) !== "true")
+          await trigger.click();
       };
       const closeFilters = async () => {
-        if (mobile)
-          await page.getByRole("button", { name: /^Ver .*inscri/ }).tap();
+        const trigger = page.getByRole("button", { name: /^Filtros(?:,|$)/ });
+        if (mobile && (await trigger.getAttribute("aria-expanded")) === "true")
+          await trigger.click();
       };
       const ordering = page.getByRole("combobox", { name: /^Ordenar/ });
-      await openFilters();
+      await expect(ordering).toBeVisible();
+      await expect(page.getByRole("button", { name: "Atualizar inscrições" })).toBeVisible();
       await ordering.selectOption("NAME_DESC");
-      await closeFilters();
       await expect(
         page.locator("tbody tr .review-person strong").first(),
       ).toHaveText("Daniel Lima");
-      await openFilters();
       await page
         .getByRole("button", { name: /Recusadas e canceladas ocultas/i })
         .click();
@@ -1277,23 +1813,17 @@ try {
         "aria-pressed",
         "true",
       );
-      await closeFilters();
       await expect(
         page.getByText("Carla Oliveira", { exact: true }),
       ).toBeVisible();
-      await openFilters();
       await ordering.selectOption("ACCEPTED_FIRST");
-      await closeFilters();
       await expect(
         page.locator("tbody tr .review-person strong").first(),
       ).toHaveText("Bruno Souza");
-      await openFilters();
       await ordering.selectOption("RECEIVED_ASC");
-      await closeFilters();
       await expect(
         page.locator("tbody tr .review-person strong").first(),
       ).toHaveText("Ágata Silva");
-      await openFilters();
       await ordering.selectOption("NAME_ASC");
       await page
         .getByRole("button", { name: /Recusadas e canceladas visíveis/i })
@@ -1302,7 +1832,6 @@ try {
         "aria-pressed",
         "false",
       );
-      await closeFilters();
       await expect(
         page.getByText("Carla Oliveira", { exact: true }),
       ).toHaveCount(0);
@@ -1330,7 +1859,7 @@ try {
           .scrollIntoViewIfNeeded();
         await expect(search).toBeInViewport();
         await expect(
-          page.getByRole("button", { name: /^Filtros e ordenação/ }),
+          page.getByRole("button", { name: /^Filtros(?:,|$)/ }),
         ).toBeInViewport();
       }
       await candidate.getByRole("button", { name: /ficha/i }).click();
@@ -1345,13 +1874,24 @@ try {
         "Dados pessoais e contato",
         "Participação e respostas",
         "Contato de emergência",
-        "Departamento e decisão",
-        "Convite e presença",
         "Histórico e vínculo",
       ]) {
         await expect(
           dialog.getByRole("button", { name: title, exact: true }),
         ).toHaveAttribute("aria-expanded", "false");
+      }
+      for (const title of ["Departamento e decisão", "Convite e presença"]) {
+        await expect(
+          dialog.getByRole("button", { name: title, exact: true }),
+        ).toHaveAttribute("aria-expanded", String(mobile));
+      }
+      if (mobile) {
+        const summary = dialog.getByRole("region", { name: "Resumo da inscrição" });
+        await expect(summary).toContainText("Decisão gravada");
+        await expect(summary).toContainText("Aceita");
+        await expect(summary).toContainText("SECRETARIA");
+        await expect(summary.getByRole("button", { name: "Editar ficha" })).toBeVisible();
+        await expect(dialog.getByRole("button", { name: "Anexar comprovante" })).toBeVisible();
       }
       for (const value of [
         "44988776655",
@@ -1373,7 +1913,7 @@ try {
         }),
       ).toBeHidden();
       await page.screenshot({
-        path: `.local/screenshots/review-detail-collapsed-${screenLabel}.png`,
+        path: `.local/screenshots/review-detail-initial-${screenLabel}.png`,
         fullPage: false,
       });
       const personalSection = dialog.getByRole("button", {
@@ -1422,7 +1962,23 @@ try {
         name: "Departamento e decisão",
         exact: true,
       });
-      await decisionSection.click();
+      if (!mobile) await decisionSection.click();
+      await expect(dialog.getByLabel("Alocar em departamento")).toHaveValue(
+        teamId,
+      );
+      await expect(
+        dialog.getByLabel("Decisão sobre a candidatura"),
+      ).toHaveValue(
+        await candidate.getByRole("combobox", { name: /decis/i }).inputValue(),
+      );
+      await expect(
+        dialog
+          .getByLabel("Decisão sobre a candidatura")
+          .locator("option:checked"),
+      ).toHaveText("Aceita");
+      await expect(
+        dialog.getByRole("button", { name: "Salvar decisão" }),
+      ).toBeDisabled();
       await page.screenshot({
         path: `.local/screenshots/review-detail-expanded-${screenLabel}.png`,
         fullPage: false,
@@ -1490,37 +2046,41 @@ try {
         name: "Responsável e autorização",
         exact: true,
       });
-      await expect(guardianSection).toHaveAttribute("aria-expanded", "false");
+      const guardianPanel = importedDialog.getByRole("region", {
+        name: "Responsável e autorização",
+        exact: true,
+      });
+      await expect(guardianSection).toHaveAttribute("aria-expanded", String(mobile));
       await expect(
         importedDialog.getByRole("textbox", {
           name: "Link do responsável",
           exact: true,
         }),
       ).toHaveCount(0);
-      await guardianSection.click();
-      const guardianWhatsApp = importedDialog.getByRole("link", {
+      if (!mobile) await guardianSection.click();
+      const guardianWhatsApp = guardianPanel.getByRole("link", {
         name: "Enviar autorização pelo WhatsApp ao responsável",
         exact: true,
       });
       await expect(guardianWhatsApp).toBeVisible();
       await expect(
-        importedDialog.getByRole("button", {
+        guardianPanel.getByRole("button", {
           name: "Copiar link do responsável",
           exact: true,
         }),
       ).toBeVisible();
       const beforeGuardianRenew = guardianRenewals;
-      await importedDialog
+      await guardianPanel
         .getByRole("button", { name: "Renovar link", exact: true })
         .click();
       await expect(
-        importedDialog.getByRole("button", {
+        guardianPanel.getByRole("button", {
           name: "Confirmar renovação",
           exact: true,
         }),
       ).toBeVisible();
       assert.equal(guardianRenewals, beforeGuardianRenew);
-      await importedDialog
+      await guardianPanel
         .getByRole("button", { name: "Manter link atual", exact: true })
         .click();
       assert.equal(guardianRenewals, beforeGuardianRenew);
@@ -1922,7 +2482,7 @@ try {
       });
       const openResponseFilters = async () => {
         const trigger = page.getByRole("button", {
-          name: mobile ? /^Filtros e ordenação/ : "Filtros",
+          name: mobile ? /^Filtros(?:,|$)/ : "Filtros",
           exact: !mobile,
         });
         await expect(trigger).toBeVisible();
@@ -2014,6 +2574,7 @@ try {
           });
         await page.keyboard.press("Escape");
         await expect(responseDialog).toHaveCount(0);
+        await expect.poll(() => new URL(page.url()).searchParams.has("inscricao")).toBe(false);
       };
       await openResponseFilters();
       await campFilter.selectOption("SEM_RESPOSTA");
@@ -2053,6 +2614,7 @@ try {
       );
       await openResponseFilters();
       await campFilter.selectOption("VOU");
+      await assertResponseQuery("VOU", "SEM_RESPOSTA");
       await spiritualityFilter.selectOption("NAO");
       await assertResponseQuery("VOU", "NAO");
       await closeFilters();
@@ -2074,6 +2636,7 @@ try {
       );
       await openResponseFilters();
       await campFilter.selectOption("VOU");
+      await assertResponseQuery("VOU", "NAO");
       await spiritualityFilter.selectOption("SIM");
       await assertResponseQuery("VOU", "SIM");
       await closeFilters();
@@ -2104,6 +2667,7 @@ try {
           .click();
       else {
         await campFilter.selectOption("");
+        await assertResponseQuery("", "SIM");
         await spiritualityFilter.selectOption("");
       }
       await expect(campFilter).toHaveValue("");
@@ -2195,6 +2759,7 @@ try {
         animations: "disabled",
       });
       await campFilter.selectOption("VOU");
+      await assertTeamQuery(teamId, "VOU");
       await spiritualityFilter.selectOption("SIM");
       await assertTeamQuery(teamId, "VOU", "SIM");
       await closeFilters();
@@ -2220,6 +2785,7 @@ try {
       ).toBeVisible();
       await openResponseFilters();
       await campFilter.selectOption("");
+      await assertTeamQuery("NONE", "", "SIM");
       await spiritualityFilter.selectOption("");
       await assertTeamQuery("NONE");
       await closeFilters();
@@ -2268,13 +2834,11 @@ try {
           name: `Campistas — ${event.name} — 2 inscrições`,
         })
         .click();
-      const camperRow = page
-        .locator("tbody tr")
-        .filter({
-          has: page.locator(".review-person strong", {
-            hasText: "Campista Ana",
-          }),
-        });
+      const camperRow = page.locator("tbody tr").filter({
+        has: page.locator(".review-person strong", {
+          hasText: "Campista Ana",
+        }),
+      });
       await expect(camperRow).toBeVisible();
       assert.equal(
         new URL(page.url()).searchParams.get("campaign"),
@@ -2307,7 +2871,7 @@ try {
       await expect(camperTeam).toHaveValue("");
       await page
         .getByRole("button", {
-          name: mobile ? /Filtros e ordenação/ : "Filtros",
+          name: mobile ? /^Filtros(?:,|$)/ : "Filtros",
           exact: !mobile,
         })
         .click();
@@ -2320,8 +2884,7 @@ try {
       await expect(
         page.getByRole("combobox", { name: "Espiritualidade", exact: true }),
       ).toHaveCount(0);
-      if (mobile)
-        await page.getByRole("button", { name: /Ver 2 inscrições/ }).click();
+      await closeFilters();
       await page.screenshot({
         path: `.local/screenshots/review-campers-${screenLabel}.png`,
         fullPage: true,
@@ -2349,12 +2912,13 @@ try {
     } catch (error) {
       if (errors.length) console.error(errors);
       await page.screenshot({
-        path: `.local/screenshots/review-error-${screenLabel}.png`,
+        path: `.local/screenshots/review-error-${screenshotLabel}.png`,
         fullPage: true,
       });
       throw error;
     } finally {
       await context.close();
+      receiptUploadServer?.close();
     }
   }
 } finally {

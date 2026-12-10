@@ -18,6 +18,7 @@ import { PhotoPicker, type PhotoPickerHandle } from "../components/PhotoPicker";
 import { CityAutocomplete } from "../components/CityAutocomplete";
 import { formatBrazilianPhone } from "../lib/phone";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import "./ParticipantPages.css";
 export function Profile() {
   const auth = useAuth();
   const profile = useRemote<{
@@ -117,7 +118,7 @@ export function Profile() {
     }
   }
   return (
-    <div className="narrow-shell">
+    <div className="narrow-shell participant-page participant-profile">
       <PageHeading
         eyebrow="MINHA CAMINHADA"
         title={

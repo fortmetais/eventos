@@ -271,17 +271,30 @@ try {
     path: ".local/screenshots/evento-formulario-desktop.png",
     fullPage: true,
   });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    ),
-    "O formulário não deve transbordar no celular.",
-  );
-  await page.screenshot({
-    path: ".local/screenshots/evento-formulario-celular.png",
-    fullPage: true,
-  });
+  for (const [width, height] of [[320, 740], [390, 844], [430, 932]]) {
+    await page.setViewportSize({ width, height });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+      `O formulário deve caber na largura de ${width}px.`,
+    );
+    for (const name of [
+      "Adicionar departamento",
+      "Remover departamento 1",
+      "Salvar evento",
+      "Cancelar edição",
+    ]) {
+      assert(
+        await page.getByRole("button", { name, exact: true }).isVisible(),
+        `A ação ${name} deve permanecer disponível em ${width}px.`,
+      );
+    }
+    await page.screenshot({
+      path: `.local/screenshots/evento-formulario-celular-${width}.png`,
+      fullPage: true,
+    });
+  }
   await page
     .getByRole("button", { name: "Salvar evento", exact: true })
     .click();

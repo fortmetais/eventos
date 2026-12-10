@@ -90,11 +90,20 @@ const browser = await chromium.launch({
 });
 mkdirSync(".local/screenshots", { recursive: true });
 try {
-  for (const mobile of [false, true]) {
+  for (const viewport of [
+    { width: 1366, height: 1000 },
+    { width: 390, height: 844 },
+    { width: 320, height: 740 },
+    { width: 430, height: 932 },
+  ]) {
+    const mobile = viewport.width <= 600;
+    const screenLabel = mobile
+      ? viewport.width === 390
+        ? "mobile"
+        : `mobile-${viewport.width}`
+      : "desktop";
     const context = await browser.newContext({
-      viewport: mobile
-        ? { width: 390, height: 844 }
-        : { width: 1366, height: 1000 },
+      viewport,
       hasTouch: mobile,
       isMobile: mobile,
     });
@@ -178,6 +187,11 @@ try {
     await page
       .getByRole("heading", { name: "Autorização do responsável" })
       .waitFor();
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
     await assertLegalHeader(page);
     assert.equal(signCount, 0);
     assert.equal(await page.evaluate(() => location.hash), "");
@@ -299,7 +313,7 @@ try {
     }
     assert.equal(await pad.locator("polyline").count(), 1);
     await page.screenshot({
-      path: `.local/screenshots/guardian-${mobile ? "mobile" : "desktop"}-signature.png`,
+      path: `.local/screenshots/guardian-${screenLabel}-signature.png`,
     });
     await page.getByRole("button", { name: "Limpar assinatura" }).click();
     assert.equal(await pad.locator("polyline").count(), 0);
@@ -351,11 +365,12 @@ try {
       false,
     );
     await page.screenshot({
-      path: `.local/screenshots/guardian-${mobile ? "mobile" : "desktop"}-receipt.png`,
+      path: `.local/screenshots/guardian-${screenLabel}-receipt.png`,
       fullPage: true,
     });
     assert.deepEqual(failures, []);
     await context.close();
+    console.info(`Autorização preenchida e assinada em ${screenLabel}.`);
   }
   console.info(
     "Autorização verificada em desktop e celular: identificação legal da organização no termo e comprovante preservada após assinatura e retomada, máscaras de telefone/CPF, CPF opcional, cidade por teclado/toque, parentesco, assinatura, aceites e envio sem duplicação.",

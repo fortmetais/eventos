@@ -140,7 +140,7 @@ const browser = await chromium.launch({
 });
 mkdirSync(".local/screenshots", { recursive: true });
 try {
-  for (const width of [1536, 390, 320]) {
+  for (const width of [1536, 430, 390, 320]) {
     const context = await browser.newContext({
       viewport: { width, height: width < 800 ? 900 : 1000 },
       isMobile: width < 800,
@@ -593,6 +593,60 @@ try {
       name: candidates[1].name,
       exact: true,
     });
+    const departmentFilter = page.getByRole("combobox", {
+      name: "Departamento",
+      exact: true,
+    });
+    if (width <= 700) {
+      await expect(departmentFilter).toBeVisible();
+      await departmentFilter.selectOption(kitchenId);
+      await expect(kitchen).toBeVisible();
+      await expect(secretary).toBeHidden();
+      await expect(julia).toBeHidden();
+      const attendanceSearch = page.getByRole("searchbox", {
+        name: "Pesquisar participante",
+      });
+      await attendanceSearch.fill("Fábio");
+      await expect(
+        page.getByText("Nenhum participante neste departamento", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await attendanceSearch.clear();
+      for (const label of [
+        "Editar reunião",
+        "Imprimir lista de presença",
+        "Atualizar participantes",
+      ]) {
+        const button = page.getByRole("button", { name: label, exact: true });
+        await expect(button).toBeVisible();
+        const bounds = await button.boundingBox();
+        assert(
+          bounds && bounds.width >= 44 && bounds.height >= 44,
+          `${label}: área de toque menor que 44 × 44.`,
+        );
+      }
+
+      await page.evaluate(() => {
+        window.print = () => {};
+      });
+      await page
+        .getByRole("button", {
+          name: "Imprimir lista de presença",
+          exact: true,
+        })
+        .click();
+      await page.emulateMedia({ media: "print" });
+      const sheet = page.locator(".meeting-attendance-print-sheet");
+      await expect(sheet).toContainText(/Marta de Teste/);
+      await expect(sheet).toContainText(/Fábio Importado/);
+      await page.emulateMedia({ media: "screen" });
+      await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+      await departmentFilter.selectOption("");
+      await expect(secretary).toBeVisible();
+    } else {
+      await expect(departmentFilter).toHaveCount(0);
+    }
     await julia.getByRole("button", { name: "Presente", exact: true }).click();
     await expect(
       julia.getByRole("button", { name: "Presente", exact: true }),
@@ -662,6 +716,7 @@ try {
     state.limitedDepartment = departmentId;
     await refresh();
     await expect(secretary).toBeVisible();
+    await expect(departmentFilter).toHaveCount(0);
     await expect(kitchen).toHaveCount(0);
     await page.evaluate(() => {
       window.print = () => {};

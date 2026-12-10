@@ -5,6 +5,7 @@ import { date } from "../lib/types";
 import { BackLink, Loading, Notice } from "../components/ui";
 import { decodeDecisionLink } from "../lib/decision-link";
 import "./DecisionResponse.css";
+import "./ParticipantPages.css";
 
 interface ResponseSummary {
   kind: "ACEITE" | "RECUSA";
@@ -61,7 +62,7 @@ export function ShortDecisionResponse() {
     }
   }, [code, navigate]);
   return error ? (
-    <div className="auth-shell">
+    <div className="auth-shell participant-page">
       <Notice>{error}</Notice>
     </div>
   ) : (
@@ -129,7 +130,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
     (data ? new Date(data.expiresAt).getTime() > Date.now() : false);
   const vacancyConfirmed = data?.registrationStatus === "CONFIRMED";
   return (
-    <div className="auth-shell decision-response">
+    <div className="auth-shell decision-response participant-page">
       <BackLink to="/eventos">Eventos</BackLink>
       {loading ? (
         <Loading />

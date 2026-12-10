@@ -16,6 +16,7 @@ interface AdminEventCardProps {
   draftLabel?: string;
   showCampaignDetails?: boolean;
   actions?: ReactNode;
+  lifecycleActions?: ReactNode;
   configuration?: ReactNode;
 }
 
@@ -24,6 +25,7 @@ export function AdminEventCard({
   draftLabel = statusLabels.DRAFT,
   showCampaignDetails = false,
   actions,
+  lifecycleActions,
   configuration,
 }: AdminEventCardProps) {
   const artwork = event.imageThumbnailUrl || event.imageUrl;
@@ -112,7 +114,16 @@ export function AdminEventCard({
             08.
           </Notice>
         )}
-        {actions && <footer className="admin-event-actions">{actions}</footer>}
+        {(actions || lifecycleActions) && (
+          <footer className="admin-event-actions">
+            {actions}
+            {lifecycleActions && (
+              <div className="admin-event-lifecycle-actions">
+                {lifecycleActions}
+              </div>
+            )}
+          </footer>
+        )}
         {configuration}
       </div>
     </article>

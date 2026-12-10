@@ -130,6 +130,14 @@ export function PlatformAdmin() {
               >
                 Gerir membros e enviar convite <Users size={17} />
               </Link>
+              {o.active && (
+                <Link
+                  className="button outline full"
+                  to={`/organizacao/${o.id}/inscricoes?aba=historico`}
+                >
+                  Ver histórico de fichas
+                </Link>
+              )}
             </section>
           ))}
         </div>

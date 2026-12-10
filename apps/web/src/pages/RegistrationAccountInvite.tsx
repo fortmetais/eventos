@@ -11,6 +11,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatBrazilianPhone } from "../lib/phone";
 import { date } from "../lib/types";
+import "./ParticipantPages.css";
 
 interface InvitePreview {
   email: string;
@@ -72,7 +73,7 @@ export function RegistrationAccountInvite() {
   const { invitationId } = useParams();
   if (!invitationId || !invitationIdPattern.test(invitationId))
     return (
-      <div className="auth-shell">
+      <div className="auth-shell participant-page">
         <PageHeading title="Vincular inscrição" />
         <Notice>{missingLinkMessage}</Notice>
       </div>
@@ -225,7 +226,7 @@ function RegistrationAccountInviteForm({
     return <Navigate replace to="/meu-perfil" />;
 
   return (
-    <div className="auth-shell">
+    <div className="auth-shell participant-page">
       <PageHeading
         title={linked ? "Inscrição vinculada" : "Vincular inscrição"}
       />

@@ -312,9 +312,13 @@ try {
       fullPage: true,
     });
     if (mobile) {
+      const saveBox = await page.getByRole("button", { name: "Salvar mensagem" }).boundingBox();
       assert(
-        previewBox.y >= editorBox.y + editorBox.height,
-        "A prévia deve vir abaixo do editor no celular.",
+        insertionsBox.y >= editorBox.y + editorBox.height &&
+          saveBox &&
+          saveBox.y >= insertionsBox.y + insertionsBox.height &&
+          previewBox.y >= saveBox.y + saveBox.height,
+        "No celular, as opções de edição e o botão de salvar devem ficar logo após o editor.",
       );
     } else {
       assert(
@@ -325,15 +329,12 @@ try {
         Math.abs(editorBox.width - previewBox.width) <= 2,
         "As colunas devem ter a mesma largura.",
       );
+      assert(
+        insertionsBox.y >=
+          Math.max(editorBox.y + editorBox.height, previewBox.y + previewBox.height),
+        "No computador, as opções automáticas ficam abaixo das duas colunas.",
+      );
     }
-    assert(
-      insertionsBox.y >=
-        Math.max(
-          editorBox.y + editorBox.height,
-          previewBox.y + previewBox.height,
-        ),
-      "As opções automáticas devem ficar abaixo dos dois campos.",
-    );
     await editor.fill(
       "Paz e bem, {{nome}}! Você foi escolhido para {{evento}}. Confirme em {{link}} até {{validade}}.\nDepartamento: ",
     );

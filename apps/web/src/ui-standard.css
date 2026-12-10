@@ -6,10 +6,10 @@
 .application-main:focus { outline: none; }
 .skip-link {
   position: fixed; top: 8px; left: 12px; z-index: 100;
-  transform: translateY(-180%); background: #fff; color: #5146b9;
+  clip-path: inset(50%); background: #fff; color: #5146b9;
   border: 2px solid #5146b9; border-radius: 8px; padding: 12px 16px;
 }
-.skip-link:focus { transform: translateY(0); }
+.skip-link:focus { clip-path: none; }
 .site-menu-toggle, .header-account-icon { display: none; }
 .site-header--standard { height: 72px; }
 .site-header--standard .header-inner { gap: 32px; }
@@ -84,12 +84,22 @@
     padding: 7px 10px; border: 0; border-radius: 10px; background: #fff;
     color: #5146b9; text-align: left;
   }
-  .ui-standard .admin-shell--mobile-navigation .sidebar nav { display: none; }
-  .ui-standard .admin-shell--mobile-navigation .sidebar.mobile-organization-open nav {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .admin-shell--mobile-navigation .sidebar nav {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
     gap: 4px; overflow: visible; padding: 8px; border-top: 1px solid var(--border);
   }
-  .ui-standard .admin-shell--mobile-navigation .sidebar nav a { min-height: 44px; white-space: normal; padding: 10px; font-size: 12px; overflow-wrap: anywhere; }
+  .admin-shell--mobile-navigation .sidebar:not(.mobile-organization-open) nav a:not(.organization-mobile-primary) {
+    display: none;
+  }
+  .admin-shell--mobile-navigation .sidebar nav a {
+    min-height: 44px; gap: 6px; white-space: normal; padding: 6px;
+    font-size: 12px; overflow-wrap: anywhere;
+  }
+  .admin-shell--mobile-navigation .sidebar nav a svg { flex-shrink: 0; }
+  .admin-shell--mobile-navigation .sidebar.mobile-organization-open nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .ui-standard .page-heading { align-items: flex-start; gap: 10px; margin: 12px 0 16px; }
   .ui-standard .page-heading h1 { font-size: 22px; }
   .ui-standard .page-heading p { font-size: 13px; margin-top: 6px; }
@@ -103,9 +113,7 @@
   .ui-standard .health-layout > .panel:first-child { max-height: 380px; }
 }
 @media (max-width: 500px) {
-  .header-account-label { display: none; }
-  .site-header .header-account-icon { display: block; }
-  .site-header .header-account { width: 44px; min-height: 44px; padding: 10px; }
+  .site-header .header-account { min-height: 44px; padding: 8px 10px; }
   .ui-standard .page-heading { flex-wrap: wrap; }
   .ui-standard .page-heading > .button { align-self: flex-start; }
   .ui-standard :is(.button-row, .list-row) { flex-wrap: wrap; }

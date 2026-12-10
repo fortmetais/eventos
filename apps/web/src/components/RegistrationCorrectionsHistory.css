@@ -1,0 +1,125 @@
+.correction-history {
+  display: grid;
+  gap: 1rem;
+}
+
+.correction-history-filters {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) repeat(2, minmax(8.5rem, auto)) auto;
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.correction-history-filters .field {
+  margin-bottom: 0;
+}
+
+.correction-history-filters input {
+  min-width: 0;
+}
+
+.correction-history-actions,
+.correction-history-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.correction-history-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.correction-history-entry {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(9rem, 0.9fr) minmax(
+      8rem,
+      1fr
+    ) auto;
+  align-items: start;
+  gap: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  padding: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.correction-history-entry h3,
+.correction-history-entry h4,
+.correction-history-entry p,
+.correction-history-entry dl,
+.correction-history-entry dd {
+  margin: 0;
+}
+
+.correction-history-entry h3,
+.correction-history-entry h4 {
+  font-size: inherit;
+}
+
+.correction-history-entry p {
+  color: var(--muted);
+  font-size: 0.875em;
+}
+
+.correction-history-changes {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 0.875rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.875rem;
+}
+
+.correction-history-change dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.correction-history-change dt {
+  color: var(--muted);
+  font-size: 0.875em;
+}
+
+.correction-history-change dd {
+  white-space: pre-wrap;
+}
+
+.correction-history > button {
+  justify-self: start;
+}
+
+@media (max-width: 1200px) {
+  .correction-history-filters,
+  .correction-history-entry {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .review-tabs.review-tabs-with-history {
+    flex-wrap: wrap;
+  }
+
+  .correction-history-filters > :first-child,
+  .correction-history-filters > .correction-history-actions,
+  .correction-history-fields,
+  .correction-history-entry > .correction-history-actions {
+    grid-column: 1 / -1;
+  }
+
+  .correction-history-change dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 360px) {
+  .correction-history-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

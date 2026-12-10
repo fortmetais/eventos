@@ -5,9 +5,23 @@ type Operation = {
   security?: "account" | "draft" | "both";
   body?: string;
   query?: string[];
+  requiredQuery?: string[];
   multipart?: boolean;
+  multipartSchema?: Record<string, unknown>;
   response?: string;
+  createdResponse?: string;
+  download?: string[];
+  errors?: Record<string, string>;
 };
+const paymentReceiptsPath =
+  "/organizations/{organizationId}/registrations/{registrationId}/payment-receipts";
+const paymentReceiptContentTypes = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+];
+const paymentReceiptSetupError =
+  "Estrutura de comprovantes ou armazenamento privado indisponível.";
 const operations: Operation[] = [
   { method: "get", path: "/health", summary: "Verificar processo" },
   { method: "get", path: "/readiness", summary: "Verificar banco" },
@@ -646,9 +660,90 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/registration-corrections",
+    summary:
+      "Listar edições auditadas de fichas agrupadas por campanha, da mais recente à mais antiga. As datas inicial e final incluem o dia inteiro no horário de Brasília. Acesso administrativo, organizador ou coordenador geral do evento.",
+    security: "account",
+    query: ["campaignId", "q", "from", "to", "registrationId", "cursor"],
+    requiredQuery: ["campaignId"],
+    response: "RegistrationCorrectionFeed",
+  },
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/registration-corrections/{auditId}",
+    summary:
+      "Consultar valores anteriores e novos dos campos autorizados de uma edição da ficha na campanha selecionada.",
+    security: "account",
+    query: ["campaignId"],
+    requiredQuery: ["campaignId"],
+    response: "RegistrationCorrectionDetail",
+  },
+  {
+    method: "get",
     path: "/organizations/{organizationId}/registrations/{registrationId}",
     summary: "Consultar ficha e histórico sem saúde",
     security: "account",
+  },
+  {
+    method: "get",
+    path: paymentReceiptsPath,
+    summary:
+      "Listar metadados dos comprovantes privados da inscrição. Acesso de administrador ou organizador da organização.",
+    security: "account",
+    response: "RegistrationPaymentReceipts",
+    errors: { "503": paymentReceiptSetupError },
+  },
+  {
+    method: "post",
+    path: paymentReceiptsPath,
+    summary:
+      "Anexar um comprovante. Repetir o mesmo arquivo com o mesmo identificador de envio reutiliza o comprovante.",
+    security: "account",
+    multipart: true,
+    multipartSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        file: {
+          type: "string",
+          format: "binary",
+          description: "Um arquivo PDF, JPEG ou PNG de até 10 MB.",
+        },
+        requestId: {
+          type: "string",
+          format: "uuid",
+          description:
+            "Identificador estável da tentativa de enviar este arquivo.",
+        },
+      },
+      required: ["file", "requestId"],
+    },
+    response: "RegistrationPaymentReceipt",
+    createdResponse: "RegistrationPaymentReceipt",
+    errors: {
+      "409":
+        "Identificador já utilizado com outro arquivo ou comprovante removido.",
+      "413": "Arquivo excede o limite de 10 MB.",
+      "503": paymentReceiptSetupError,
+    },
+  },
+  {
+    method: "get",
+    path: `${paymentReceiptsPath}/{receiptId}/download`,
+    summary:
+      "Baixar um comprovante privado como anexo autenticado, sem cache ou link público.",
+    security: "account",
+    download: paymentReceiptContentTypes,
+    errors: { "503": paymentReceiptSetupError },
+  },
+  {
+    method: "delete",
+    path: `${paymentReceiptsPath}/{receiptId}`,
+    summary:
+      "Retirar o acesso ao comprovante. A resposta indica se a exclusão física do arquivo precisa ser repetida.",
+    security: "account",
+    response: "RegistrationPaymentReceiptRemoval",
+    errors: { "503": paymentReceiptSetupError },
   },
   {
     method: "patch",
@@ -777,6 +872,88 @@ const organization = {
   logoUrl: { type: "string", format: "uri", nullable: true },
 };
 const schemas = {
+  RegistrationPaymentReceipt: object(
+    {
+      id: uuid,
+      name: string,
+      contentType: { ...string, enum: paymentReceiptContentTypes },
+      size: { type: "integer", minimum: 1, maximum: 10 * 1024 * 1024 },
+      createdAt: { ...string, format: "date-time" },
+      authorName: string,
+    },
+    ["id", "name", "contentType", "size", "createdAt", "authorName"],
+  ),
+  RegistrationPaymentReceipts: object(
+    {
+      items: {
+        type: "array",
+        items: { $ref: "#/components/schemas/RegistrationPaymentReceipt" },
+      },
+    },
+    ["items"],
+  ),
+  RegistrationPaymentReceiptRemoval: object(
+    { removed: { ...boolean, enum: [true] }, cleanupPending: boolean },
+    ["removed", "cleanupPending"],
+  ),
+  RegistrationCorrectionFeed: object(
+    {
+      items: {
+        type: "array",
+        maxItems: 20,
+        items: object(
+          {
+            id: uuid,
+            registrationId: uuid,
+            participantName: string,
+            protocol: string,
+            actorName: string,
+            createdAt: { ...string, format: "date-time" },
+            fields: { type: "array", items: string },
+          },
+          [
+            "id",
+            "registrationId",
+            "participantName",
+            "protocol",
+            "actorName",
+            "createdAt",
+            "fields",
+          ],
+        ),
+      },
+      nextCursor: { ...string, nullable: true },
+    },
+    ["items", "nextCursor"],
+  ),
+  RegistrationCorrectionDetail: object(
+    {
+      id: uuid,
+      changes: {
+        type: "array",
+        items: object(
+          {
+            field: string,
+            label: string,
+            before: {
+              $ref: "#/components/schemas/RegistrationCorrectionValue",
+            },
+            after: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
+          },
+          ["field", "label", "before", "after"],
+        ),
+      },
+    },
+    ["id", "changes"],
+  ),
+  RegistrationCorrectionValue: {
+    oneOf: [
+      { ...string, nullable: true },
+      boolean,
+      { type: "number" },
+      { type: "array", items: string },
+    ],
+  },
   EventRegistrationSummary: object(
     {
       eventId: uuid,
@@ -1249,6 +1426,17 @@ const schemas = {
   ),
 };
 const paths: Record<string, Record<string, unknown>> = {};
+function jsonResponse(schema: string | undefined) {
+  return schema
+    ? {
+        content: {
+          "application/json": {
+            schema: { $ref: `#/components/schemas/${schema}` },
+          },
+        },
+      }
+    : {};
+}
 for (const operation of operations) {
   const parameters = [
     ...Array.from(operation.path.matchAll(/\{([^}]+)\}/g), (match) => ({
@@ -1260,6 +1448,7 @@ for (const operation of operations) {
     ...(operation.query ?? []).map((name) => ({
       name,
       in: "query",
+      ...(operation.requiredQuery?.includes(name) ? { required: true } : {}),
       schema: ["page", "pageSize"].includes(name)
         ? { type: "integer", minimum: 1 }
         : string,
@@ -1313,47 +1502,49 @@ for (const operation of operations) {
           required: true,
           content: {
             "multipart/form-data": {
-              schema: object(
-                operation.path.includes("/participant-imports/")
-                  ? {
-                      file: {
-                        type: "string",
-                        format: "binary",
-                        description: "XLSX até 10 MB e 5.000 respostas.",
-                      },
-                      ...(operation.path.endsWith("/preview")
-                        ? {
-                            sheet: string,
-                            mapping: {
-                              ...string,
-                              description:
-                                "JSON com índices de colunas começando em zero; name, birthDate e phone obrigatórios; city, sex e shirt podem ser null.",
-                            },
-                          }
-                        : {}),
-                    }
-                  : operation.path.includes("event-setups")
+              schema:
+                operation.multipartSchema ??
+                object(
+                  operation.path.includes("/participant-imports/")
                     ? {
-                        data: {
-                          ...string,
-                          description: operation.path.endsWith("/details")
-                            ? "JSON com apenas event. Não altera períodos, departamentos, fichas ou estado. Datas são preservadas quando há inscrições."
-                            : "JSON com event, departments e campaigns (servos e campistas).",
+                        file: {
+                          type: "string",
+                          format: "binary",
+                          description: "XLSX até 10 MB e 5.000 respostas.",
                         },
-                        artwork: { type: "string", format: "binary" },
+                        ...(operation.path.endsWith("/preview")
+                          ? {
+                              sheet: string,
+                              mapping: {
+                                ...string,
+                                description:
+                                  "JSON com índices de colunas começando em zero; name, birthDate e phone obrigatórios; city, sex e shirt podem ser null.",
+                              },
+                            }
+                          : {}),
                       }
-                    : {
-                        photo: { type: "string", format: "binary" },
-                        crop: string,
-                      },
-                operation.path.includes("/participant-imports/")
-                  ? operation.path.endsWith("/preview")
-                    ? ["file", "sheet", "mapping"]
-                    : ["file"]
-                  : operation.path.includes("event-setups")
-                    ? ["data"]
-                    : ["photo"],
-              ),
+                    : operation.path.includes("event-setups")
+                      ? {
+                          data: {
+                            ...string,
+                            description: operation.path.endsWith("/details")
+                              ? "JSON com apenas event. Não altera períodos, departamentos, fichas ou estado. Datas são preservadas quando há inscrições."
+                              : "JSON com event, departments e campaigns (servos e campistas).",
+                          },
+                          artwork: { type: "string", format: "binary" },
+                        }
+                      : {
+                          photo: { type: "string", format: "binary" },
+                          crop: string,
+                        },
+                  operation.path.includes("/participant-imports/")
+                    ? operation.path.endsWith("/preview")
+                      ? ["file", "sheet", "mapping"]
+                      : ["file"]
+                    : operation.path.includes("event-setups")
+                      ? ["data"]
+                      : ["photo"],
+                ),
             },
           },
         }
@@ -1367,20 +1558,32 @@ for (const operation of operations) {
     responses: {
       "200": {
         description: "Operação concluída",
-        ...(operation.response
+        ...(operation.download
           ? {
-              content: {
-                "application/json": {
-                  schema: {
-                    $ref: `#/components/schemas/${operation.response}`,
-                  },
+              headers: {
+                "Content-Disposition": {
+                  schema: string,
+                  description:
+                    "Anexo com nome de arquivo apresentado na ficha.",
                 },
+                "Cache-Control": { schema: { ...string, enum: ["no-store"] } },
               },
+              content: Object.fromEntries(
+                operation.download.map((mime) => [
+                  mime,
+                  { schema: { ...string, format: "binary" } },
+                ]),
+              ),
             }
-          : {}),
+          : jsonResponse(operation.response)),
       },
       ...(operation.method === "post"
-        ? { "201": { description: "Recurso criado" } }
+        ? {
+            "201": {
+              description: "Recurso criado",
+              ...jsonResponse(operation.createdResponse),
+            },
+          }
         : {}),
       "401": { description: "Credencial inválida" },
       "403": { description: "Sem permissão" },
@@ -1394,6 +1597,12 @@ for (const operation of operations) {
           },
         },
       },
+      ...Object.fromEntries(
+        Object.entries(operation.errors ?? {}).map(([status, description]) => [
+          status,
+          { description, ...jsonResponse("Error") },
+        ]),
+      ),
     },
   };
 }

@@ -18,13 +18,20 @@ import type {
   RegistrationStatus,
   Team,
 } from "../lib/types";
-import { date, dateTime, statusLabels } from "../lib/types";
+import {
+  date,
+  dateTime,
+  registrationDecisionLabel,
+  statusLabels,
+} from "../lib/types";
 import { registrationPendingInformation } from "../lib/registration-pending";
 import { effectiveRegistrationPresence } from "../lib/registration-presence";
 import { Badge, Field, Loading, Notice } from "./ui";
 import { GuardianNotice, type GuardianNoticeState } from "./GuardianNotice";
 import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
 import { RegistrationCorrection } from "./RegistrationCorrection";
+import { correctionFieldValue } from "./RegistrationCorrectionsHistory";
+import { RegistrationPaymentReceipts } from "./RegistrationPaymentReceipts";
 import { DetailSection } from "./DetailSection";
 import "./RegistrationDetail.css";
 import { canOrganizationAction } from "../lib/organization-permissions";
@@ -34,6 +41,7 @@ type SectionId =
   | "emergency"
   | "guardian"
   | "management"
+  | "payment"
   | "invitation"
   | "imports"
   | "history";
@@ -53,23 +61,23 @@ const statusOptions: Record<RegistrationStatus, RegistrationStatus[]> = {
   REJECTED: ["RECEIVED", "REVIEW"],
   CANCELLED: ["RECEIVED", "REVIEW"],
 };
-function correctedValue(value: unknown) {
-  if (value == null || value === "" || (Array.isArray(value) && !value.length))
-    return "Não informado";
-  if (typeof value === "boolean") return value ? "Sim" : "Não";
-  return Array.isArray(value) ? value.join("; ") : String(value);
-}
 export function RegistrationDetail({
   organizationId,
   registrationId,
   onChanged,
   onDirtyChange,
+  onOpenCorrectionHistory,
+  mobileActions = false,
+  detailContext,
   teamContext,
 }: {
   organizationId: string;
   registrationId: string;
   onChanged: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  onOpenCorrectionHistory?: () => void;
+  mobileActions?: boolean;
+  detailContext?: ReturnType<typeof useRemote<Registration>>;
   teamContext?: {
     campaignId: string;
     teams: Team[] | null;
@@ -80,9 +88,12 @@ export function RegistrationDetail({
   const auth = useAuth();
   const organizationContext = useOrganization();
   const selected = registrationId;
-  const detail = useRemote<Registration>(
-    `/organizations/${organizationId}/registrations/${registrationId}`,
+  const ownDetail = useRemote<Registration>(
+    detailContext
+      ? null
+      : `/organizations/${organizationId}/registrations/${registrationId}`,
   );
+  const detail = detailContext ?? ownDetail;
   const events = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
@@ -96,6 +107,11 @@ export function RegistrationDetail({
   const canCorrect = canOrganizationAction(
     organizationContext,
     "registration.correct",
+    registrationEventId,
+  );
+  const canManagePaymentReceipts = canOrganizationAction(
+    organizationContext,
+    "registration.paymentReceipts.manage",
     registrationEventId,
   );
   const canInvite = canOrganizationAction(
@@ -126,6 +142,11 @@ export function RegistrationDetail({
     ? suppliedTeams.loading
     : teamOptions.loading;
   const teamsError = suppliedTeams ? suppliedTeams.error : teamOptions.error;
+  const currentTeamOutsideOptions =
+    registration?.team &&
+    !teams?.some((team) => team.id === registration.team?.id)
+      ? registration.team
+      : null;
   const camper = registration?.campaign.kind === "CAMPER";
   const teamLabel = camper ? "Equipe" : "Departamento";
   const pendingInformation = registration
@@ -145,7 +166,22 @@ export function RegistrationDetail({
   const [info, setInfo] = useState("");
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
-  const [nextStatus, setNextStatus] = useState<RegistrationStatus | " ">(" ");
+  const [nextStatus, setNextStatus] = useState<RegistrationStatus | null>(null);
+  const decisions = registration
+    ? statusOptions[registration.status].filter(
+        (status) =>
+          status !== "WAITLIST" || registration.campaign.allowWaitlist,
+      )
+    : [];
+  const decisionsClosed = ["CANCELLED", "COMPLETED"].includes(
+    edition?.status ?? "",
+  );
+  const selectedDecision =
+    nextStatus &&
+    decisions.includes(nextStatus) &&
+    (!decisionsClosed || nextStatus === "CANCELLED")
+      ? nextStatus
+      : null;
   const [teamDraft, setTeamId] = useState<string | undefined>();
   const teamId = teamDraft ?? registration?.team?.id ?? "";
   const [linkEmail, setLinkEmail] = useState("");
@@ -169,9 +205,9 @@ export function RegistrationDetail({
       setNoticeState({ context: noticeContext, state }),
     [noticeContext],
   );
-  const [openSections, setOpenSections] = useState<Set<SectionId>>(
-    () => new Set(),
-  );
+  const [sectionVisibility, setSectionVisibility] = useState<
+    Partial<Record<SectionId, boolean>>
+  >({});
   const [showOriginal, setShowOriginal] = useState(false);
   const [errorSection, setErrorSection] = useState<SectionId | null>(null);
   const sectionButtons = useRef<
@@ -186,7 +222,7 @@ export function RegistrationDetail({
   useEffect(() => {
     if (previousRegistrationId.current === registrationId) return;
     previousRegistrationId.current = registrationId;
-    setOpenSections(new Set());
+    setSectionVisibility({});
     setShowOriginal(false);
     setGuardianState(null);
     setGuardianFailed(false);
@@ -194,7 +230,7 @@ export function RegistrationDetail({
     setEditing(false);
   }, [registrationId]);
   const openSection = useCallback((section: SectionId, focus = false) => {
-    setOpenSections((previous) => new Set(previous).add(section));
+    setSectionVisibility((previous) => ({ ...previous, [section]: true }));
     if (focus)
       requestAnimationFrame(() => {
         const button = sectionButtons.current[section];
@@ -217,16 +253,21 @@ export function RegistrationDetail({
     setCorrectionDirty(false);
     requestAnimationFrame(() => editButton.current?.focus());
   }
+  function isSectionOpen(id: SectionId) {
+    return (
+      sectionVisibility[id] ??
+      (mobileActions &&
+        (id === "management" ||
+          id === "payment" ||
+          id === "invitation" ||
+          (id === "guardian" && canGuardian)))
+    );
+  }
   function sectionProps(id: SectionId) {
     return {
-      open: openSections.has(id),
+      open: isSectionOpen(id),
       onOpenChange: (open: boolean) =>
-        setOpenSections((previous) => {
-          const next = new Set(previous);
-          if (open) next.add(id);
-          else next.delete(id);
-          return next;
-        }),
+        setSectionVisibility((previous) => ({ ...previous, [id]: open })),
       buttonRef: (button: HTMLButtonElement | null) => {
         sectionButtons.current[id] = button;
       },
@@ -240,6 +281,9 @@ export function RegistrationDetail({
   useEffect(() => {
     setTeamId(undefined);
   }, [registrationId]);
+  useEffect(() => {
+    if (nextStatus && !selectedDecision) setNextStatus(null);
+  }, [nextStatus, selectedDecision]);
   // The containing dialog must receive edits before the next native Escape or
   // navigation event. A passive effect can leave its close handler briefly clean.
   useLayoutEffect(() => {
@@ -250,7 +294,7 @@ export function RegistrationDetail({
           reason ||
           linkEmail ||
           linkReason ||
-          nextStatus !== " " ||
+          selectedDecision ||
           (registration && teamId !== (registration.team?.id ?? "")),
         ),
     );
@@ -261,7 +305,7 @@ export function RegistrationDetail({
     reason,
     linkEmail,
     linkReason,
-    nextStatus,
+    selectedDecision,
     teamId,
     registration,
   ]);
@@ -297,7 +341,7 @@ export function RegistrationDetail({
     : null;
   async function change(e: FormEvent) {
     e.preventDefault();
-    if (nextStatus === " ") return;
+    if (!registration || !selectedDecision) return;
     setBusy(true);
     setError("");
     setInfo("");
@@ -307,10 +351,10 @@ export function RegistrationDetail({
         {
           method: "PATCH",
           body: {
-            status: nextStatus,
+            status: selectedDecision,
             reason:
               reason.trim() ||
-              `Situação alterada para ${statusLabels[nextStatus]} pela organização na ficha de inscrição.`,
+              `Situação alterada para ${registrationDecisionLabel(selectedDecision, registration.campaign.kind)} pela organização na ficha de inscrição.`,
           },
         },
       );
@@ -318,12 +362,12 @@ export function RegistrationDetail({
       events.refreshInBackground();
       teamOptions.refreshInBackground();
       onChanged();
-      setNextStatus(" ");
+      setNextStatus(null);
       setReason("");
       if (["REJECTED", "CANCELLED"].includes(changed.status))
         setTeamId(undefined);
       if (changed.noticeWarning) setInfo(changed.noticeWarning);
-      if (nextStatus === "CONFIRMED" && changed.status === "WAITLIST")
+      if (selectedDecision === "CONFIRMED" && changed.status === "WAITLIST")
         showError(
           "A capacidade foi atingida. A inscrição foi encaminhada para a lista de espera.",
           "management",
@@ -350,7 +394,7 @@ export function RegistrationDetail({
       onChanged();
     } catch (e) {
       showError((e as Error).message, "management");
-      setTeamId(registration?.team?.id ?? "");
+      setTeamId(undefined);
       detail.refreshInBackground();
     } finally {
       setBusy(false);
@@ -376,10 +420,11 @@ export function RegistrationDetail({
       setBusy(false);
     }
   }
-  const currentNotice =
-    noticeState?.context === noticeContext && noticeState.state.ready
+  const currentNotice = registration?.decisionSummary
+    ? registration.decisionSummary.notice
+    : noticeState?.context === noticeContext && noticeState.state.ready
       ? noticeState.state.notice
-      : registration?.decisionSummary?.notice;
+      : null;
   const notice = currentNotice?.kind === "ACEITE" ? currentNotice : null;
   const effectivePresence = effectiveRegistrationPresence(registration, notice);
   const campResponse =
@@ -453,6 +498,30 @@ export function RegistrationDetail({
           answerOrder.indexOf(`question:${b}`)
         : 0,
     );
+  const guardianContact =
+    registration &&
+    (registration.snapshot.guardianName ||
+      registration.snapshot.guardianPhone) ? (
+      <dl className="registration-detail-facts">
+        <div>
+          <dt>Responsável informado</dt>
+          <dd>{registration.snapshot.guardianName || "Não informado"}</dd>
+        </div>
+        <div>
+          <dt>Telefone informado</dt>
+          <dd>{registration.snapshot.guardianPhone || "Não informado"}</dd>
+        </div>
+      </dl>
+    ) : null;
+  const storedDecision = registration && (
+    <Badge
+      status={registration.status}
+      label={registrationDecisionLabel(
+        registration.status,
+        registration.campaign.kind,
+      )}
+    />
+  );
   return (
     <div className="registration-detail registration-detail-dialog">
       {info && <Notice kind="success">{info}</Notice>}
@@ -479,7 +548,7 @@ export function RegistrationDetail({
                 <div className="registration-detail-name">
                   <h2>{registration.person.name}</h2>
                   <p className="protocol-small">{registration.protocol}</p>
-                  <Badge status={registration.status} />
+                  {!mobileActions && storedDecision}
                 </div>
                 {canCorrect && !editing && (
                   <button
@@ -494,18 +563,18 @@ export function RegistrationDetail({
                 )}
               </div>
               <dl className="registration-detail-operational" hidden={editing}>
-                <div>
-                  <dt>Evento</dt>
-                  <dd>{registration.campaign.event.name}</dd>
-                </div>
-                <div>
-                  <dt>Participação</dt>
-                  <dd>
-                    {registration.campaign.kind === "VOLUNTEER"
-                      ? "Servo"
-                      : "Campista"}
-                  </dd>
-                </div>
+                {!mobileActions && (
+                  <>
+                    <div>
+                      <dt>Evento</dt>
+                      <dd>{registration.campaign.event.name}</dd>
+                    </div>
+                    <div>
+                      <dt>Participação</dt>
+                      <dd>{camper ? "Campista" : "Servo"}</dd>
+                    </div>
+                  </>
+                )}
                 <div>
                   <dt>{teamLabel}</dt>
                   <dd>
@@ -513,10 +582,17 @@ export function RegistrationDetail({
                       (camper ? "Sem equipe" : "Sem departamento")}
                   </dd>
                 </div>
-                <div>
-                  <dt>Presença</dt>
-                  <dd>{presence}</dd>
-                </div>
+                {mobileActions ? (
+                  <div>
+                    <dt>Decisão gravada</dt>
+                    <dd>{storedDecision}</dd>
+                  </div>
+                ) : (
+                  <div>
+                    <dt>Presença</dt>
+                    <dd>{presence}</dd>
+                  </div>
+                )}
               </dl>
               {!editing &&
                 registration.origin === "IMPORT" &&
@@ -640,6 +716,22 @@ export function RegistrationDetail({
                 }
                 {...sectionProps("participation")}
               >
+                {mobileActions && (
+                  <dl className="registration-detail-facts">
+                    <div>
+                      <dt>Evento</dt>
+                      <dd>{registration.campaign.event.name}</dd>
+                    </div>
+                    <div>
+                      <dt>Participação</dt>
+                      <dd>{camper ? "Campista" : "Servo"}</dd>
+                    </div>
+                    <div>
+                      <dt>Presença</dt>
+                      <dd>{presence}</dd>
+                    </div>
+                  </dl>
+                )}
                 <div className="registration-detail-invitation-answers">
                   <h4>Respostas ao convite</h4>
                   <dl className="registration-detail-facts">
@@ -782,24 +874,13 @@ export function RegistrationDetail({
                   summary={guardianLabel}
                   {...sectionProps("guardian")}
                 >
-                  {(registration.snapshot.guardianName ||
-                    registration.snapshot.guardianPhone) && (
-                    <dl className="registration-detail-facts">
-                      <div>
-                        <dt>Responsável informado</dt>
-                        <dd>
-                          {registration.snapshot.guardianName ||
-                            "Não informado"}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>Telefone informado</dt>
-                        <dd>
-                          {registration.snapshot.guardianPhone ||
-                            "Não informado"}
-                        </dd>
-                      </div>
-                    </dl>
+                  {mobileActions && guardianContact ? (
+                    <details className="registration-detail-guardian-contact">
+                      <summary>Dados do responsável</summary>
+                      {guardianContact}
+                    </details>
+                  ) : (
+                    guardianContact
                   )}
                   {canGuardian && (
                     <GuardianNotice
@@ -866,6 +947,14 @@ export function RegistrationDetail({
                             >
                               {camper ? "Sem equipe" : "Sem departamento"}
                             </option>
+                            {currentTeamOutsideOptions && (
+                              <option
+                                value={currentTeamOutsideOptions.id}
+                                disabled
+                              >
+                                {currentTeamOutsideOptions.name}
+                              </option>
+                            )}
                             {teams?.map((team) => (
                               <option
                                 key={team.id}
@@ -911,76 +1000,86 @@ export function RegistrationDetail({
                           )}
                       </div>
                     )}
-                  {canDecide &&
-                    statusOptions[registration.status].length > 0 && (
-                      <form
-                        onSubmit={change}
-                        className="registration-detail-decision"
+                  {canDecide && decisions.length > 0 && (
+                    <form
+                      onSubmit={change}
+                      className="registration-detail-decision"
+                    >
+                      <Field
+                        label={
+                          registration.campaign.kind === "CAMPER"
+                            ? "Decisão sobre a inscrição"
+                            : "Decisão sobre a candidatura"
+                        }
                       >
-                        <Field
-                          label={
-                            registration.campaign.kind === "CAMPER"
-                              ? "Decisão sobre a inscrição"
-                              : "Decisão sobre a candidatura"
-                          }
+                        <select
+                          disabled={actionBusy}
+                          value={selectedDecision ?? registration.status}
+                          onChange={(event) => {
+                            const status = event.target
+                              .value as RegistrationStatus;
+                            setNextStatus(
+                              status === registration.status ? null : status,
+                            );
+                          }}
                         >
-                          <select
-                            required
-                            disabled={actionBusy}
-                            value={nextStatus}
-                            onChange={(event) =>
-                              setNextStatus(
-                                event.target.value as RegistrationStatus,
-                              )
-                            }
-                          >
-                            <option value=" ">Selecione</option>
-                            {statusOptions[registration.status]
-                              .filter(
-                                (status) =>
-                                  status !== "WAITLIST" ||
-                                  registration.campaign.allowWaitlist,
-                              )
-                              .map((status) => (
-                                <option
-                                  key={status}
-                                  value={status}
-                                  disabled={
-                                    ["CANCELLED", "COMPLETED"].includes(
-                                      edition?.status ?? "",
-                                    ) && status !== "CANCELLED"
-                                  }
-                                >
-                                  {status === "APPROVED"
-                                    ? registration.campaign.kind === "CAMPER"
-                                      ? "Aprovar inscrição"
-                                      : "Aceitar candidatura"
-                                    : status === "REJECTED"
-                                      ? registration.campaign.kind === "CAMPER"
-                                        ? "Recusar inscrição"
-                                        : "Recusar candidatura"
-                                      : statusLabels[status]}
-                                </option>
-                              ))}
-                          </select>
-                        </Field>
-                        <Field label="Motivo adicional (opcional)">
-                          <textarea
-                            disabled={actionBusy}
-                            minLength={3}
-                            maxLength={500}
-                            value={reason}
-                            onChange={(event) => setReason(event.target.value)}
-                          />
-                        </Field>
-                        <button
-                          className="button primary"
-                          disabled={actionBusy || nextStatus === " "}
-                        >
-                          Salvar decisão
-                        </button>
-                      </form>
-                    )}
+                          <option value={registration.status}>
+                            {registrationDecisionLabel(
+                              registration.status,
+                              registration.campaign.kind,
+                            )}
+                          </option>
+                          {decisions.map((status) => (
+                            <option
+                              key={status}
+                              value={status}
+                              disabled={
+                                decisionsClosed && status !== "CANCELLED"
+                              }
+                            >
+                              {status === "APPROVED"
+                                ? registration.campaign.kind === "CAMPER"
+                                  ? "Aprovar inscrição"
+                                  : "Aceitar candidatura"
+                                : status === "REJECTED"
+                                  ? registration.campaign.kind === "CAMPER"
+                                    ? "Recusar inscrição"
+                                    : "Recusar candidatura"
+                                  : statusLabels[status]}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Motivo adicional (opcional)">
+                        <textarea
+                          disabled={actionBusy}
+                          minLength={3}
+                          maxLength={500}
+                          value={reason}
+                          onChange={(event) => setReason(event.target.value)}
+                        />
+                      </Field>
+                      <button
+                        className="button primary"
+                        disabled={actionBusy || !selectedDecision}
+                      >
+                        Salvar decisão
+                      </button>
+                    </form>
+                  )}
+                </DetailSection>
+              )}
+
+              {canManagePaymentReceipts && (
+                <DetailSection
+                  title="Comprovantes de pagamento"
+                  {...sectionProps("payment")}
+                >
+                  <RegistrationPaymentReceipts
+                    organizationId={organizationId}
+                    registrationId={registration.id}
+                    open={!editing && isSectionOpen("payment")}
+                  />
                 </DetailSection>
               )}
 
@@ -1079,6 +1178,15 @@ export function RegistrationDetail({
                 summary={`${registration.history.length + (registration.corrections?.length ?? 0)} registros`}
                 {...sectionProps("history")}
               >
+                {onOpenCorrectionHistory && (
+                  <button
+                    type="button"
+                    className="button outline"
+                    onClick={onOpenCorrectionHistory}
+                  >
+                    Ver histórico de edições
+                  </button>
+                )}
                 {registration.corrections && (
                   <div className="registration-detail-corrections">
                     <h4>Edições da ficha</h4>
@@ -1105,10 +1213,10 @@ export function RegistrationDetail({
                                   <dt>{change.label}</dt>
                                   <dd>
                                     <span>Antes: </span>
-                                    {correctedValue(change.before)}
+                                    {correctionFieldValue(change.before)}
                                     <br />
                                     <span>Depois: </span>
-                                    {correctedValue(change.after)}
+                                    {correctionFieldValue(change.after)}
                                   </dd>
                                 </div>
                               ))}

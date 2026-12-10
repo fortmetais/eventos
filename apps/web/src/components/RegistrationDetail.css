@@ -273,6 +273,22 @@
   min-width: 0;
 }
 @media (max-width: 800px) {
+  .registration-detail-dialog .registration-detail-overview {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+  }
+  .registration-detail-dialog .registration-detail-identity {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .registration-detail-dialog .registration-detail-name {
+    flex: 1 1 9rem;
+  }
+  .registration-detail-dialog .registration-detail-edit {
+    max-width: 100%;
+    padding-inline: 10px;
+  }
   .registration-detail-dialog .registration-correction-toolbar {
     flex-wrap: wrap;
   }
@@ -290,12 +306,21 @@
     font-size: 16px;
   }
   .registration-detail-dialog .registration-detail-photo {
-    width: 48px;
-    height: 48px;
+    width: 40px;
+    height: 40px;
   }
   .registration-detail-dialog .registration-detail-operational {
     gap: 8px 12px;
+    margin-top: 8px;
     font-size: 12px;
+  }
+  .registration-detail-dialog .registration-detail-operational > div {
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .registration-detail-dialog .registration-detail-operational dd .badge {
+    white-space: normal;
   }
   .registration-detail-dialog .registration-detail-section-trigger {
     padding: 10px;
@@ -315,6 +340,23 @@
   }
   .registration-detail-dialog .registration-detail-facts {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .registration-detail-dialog .registration-detail-assignment .field,
+  .registration-detail-dialog .registration-detail-decision .field {
+    margin-bottom: 4px;
+  }
+  .registration-detail-dialog .registration-detail-decision textarea {
+    min-height: 64px;
+  }
+  .registration-detail-dialog .registration-detail-guardian-contact {
+    margin: 0 0 8px;
+  }
+  .registration-detail-dialog .registration-detail-guardian-contact summary {
+    min-height: 44px;
+    padding: 10px 0;
+    color: var(--purple-dark);
+    cursor: pointer;
+    font-weight: 600;
   }
   .registration-detail-dialog .button {
     min-height: 44px;

@@ -1,0 +1,86 @@
+.payment-receipts,
+.payment-receipts-list {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.payment-receipts > p,
+.payment-receipts-list,
+.payment-receipts-description p {
+  margin: 0;
+}
+
+.payment-receipts > button {
+  justify-self: start;
+}
+
+.payment-receipts-upload {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.payment-receipts-upload > .field {
+  flex: 1 1 14rem;
+  margin-bottom: 0;
+}
+
+.payment-receipts-upload input {
+  min-width: 0;
+}
+
+.payment-receipts-upload > button {
+  margin-top: 1.5rem;
+}
+
+.payment-receipts-list {
+  padding: 0;
+  list-style: none;
+}
+
+.payment-receipts-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+}
+
+.payment-receipts-description {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.payment-receipts-description p {
+  color: #626b7f;
+  font-size: 0.875em;
+}
+
+.payment-receipts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.payment-receipts-actions .button.danger {
+  color: #9b324c;
+  border-color: #d8a4af;
+}
+
+@media (max-width: 560px) {
+  .payment-receipts-upload {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .payment-receipts-upload > button {
+    justify-self: start;
+    margin-top: 0;
+  }
+}

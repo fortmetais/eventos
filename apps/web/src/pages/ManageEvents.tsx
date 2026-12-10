@@ -24,6 +24,7 @@ import {
 } from "../components/DepartmentsEditor";
 import { CampaignEditor } from "../components/CampaignEditor";
 import { canOrganizationAction } from "../lib/organization-permissions";
+import "./ManageEvents.css";
 
 const blankEvent = {
   typeName: "FAC",
@@ -40,8 +41,15 @@ const blankEvent = {
 export function ManageEvents() {
   const auth = useAuth();
   const { organizationId } = useOrganization();
-  if (!auth.eventsEnabled) return <EventSetups key={organizationId} />;
-  return <FullManageEvents />;
+  return (
+    <div className="event-admin-workspace">
+      {auth.eventsEnabled ? (
+        <FullManageEvents />
+      ) : (
+        <EventSetups key={organizationId} />
+      )}
+    </div>
+  );
 }
 
 function FullManageEvents() {
@@ -180,7 +188,7 @@ function FullManageEvents() {
       </PageHeading>
       {error && <Notice>{error}</Notice>}
       {editor && (
-        <form className="panel" onSubmit={save}>
+        <form className="panel event-admin-editor" onSubmit={save}>
           <h2>{editingId ? "Editar edição" : "Nova edição"}</h2>
           <div className="form-grid">
             <Field label="Tipo de evento" required>
@@ -349,6 +357,24 @@ function FullManageEvents() {
                       >
                         Mensagem de aceite
                       </Link>
+                      {event.status === "PUBLISHED" && (
+                        <Link
+                          className="button outline"
+                          to={publicEventPath(event)}
+                        >
+                          <Eye size={15} aria-hidden="true" />
+                          Ver página pública
+                        </Link>
+                      )}
+                    </>
+                  )
+                }
+                lifecycleActions={
+                  editable &&
+                  (event.status === "DRAFT" ||
+                    event.status === "PUBLISHED" ||
+                    canCancel) && (
+                    <>
                       {event.status === "DRAFT" && (
                         <button
                           className="button outline"
@@ -359,22 +385,13 @@ function FullManageEvents() {
                         </button>
                       )}
                       {event.status === "PUBLISHED" && (
-                        <>
-                          <Link
-                            className="button outline"
-                            to={publicEventPath(event)}
-                          >
-                            <Eye size={15} aria-hidden="true" />
-                            Ver página pública
-                          </Link>
-                          <button
-                            className="button outline"
-                            disabled={busy}
-                            onClick={() => void status(event.id, "COMPLETED")}
-                          >
-                            Marcar como realizado
-                          </button>
-                        </>
+                        <button
+                          className="button outline"
+                          disabled={busy}
+                          onClick={() => void status(event.id, "COMPLETED")}
+                        >
+                          Marcar como realizado
+                        </button>
                       )}
                       {canCancel && (
                         <button

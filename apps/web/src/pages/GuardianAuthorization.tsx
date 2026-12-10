@@ -13,6 +13,7 @@ import {
   SignatureImage,
   type Signature,
 } from "../components/SignaturePad";
+import "./ParticipantPages.css";
 export function GuardianAuthorization() {
   const { authorizationId } = useParams();
   return <GuardianFormPage key={authorizationId} id={authorizationId!} />;
@@ -143,7 +144,7 @@ function GuardianFormPage({ id }: { id: string }) {
   }
   if (loading) return <Loading />;
   return (
-    <div className="narrow-shell guardian-page">
+    <div className="narrow-shell guardian-page participant-page participant-guardian">
       <BackLink to="/eventos">Eventos</BackLink>
       {error && <Notice>{error}</Notice>}
       {record && form && (

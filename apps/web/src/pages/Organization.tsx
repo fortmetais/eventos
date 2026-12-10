@@ -218,7 +218,11 @@ export function OrganizationLayout() {
               setMobileMenuOpen(false);
           }}
         >
-          <NavLink end to={`${base}${campaignQuery}`}>
+          <NavLink
+            className="organization-mobile-primary"
+            end
+            to={`${base}${campaignQuery}`}
+          >
             <LayoutDashboard size={18} />
             Visão geral
           </NavLink>
@@ -234,7 +238,10 @@ export function OrganizationLayout() {
                   auth.volunteerRegistrationsEnabled ||
                   auth.camperRegistrationsEnabled) &&
                   canAny("registration.read") && (
-                    <NavLink to={`${base}/inscricoes${campaignQuery}`}>
+                    <NavLink
+                      className="organization-mobile-primary"
+                      to={`${base}/inscricoes${campaignQuery}`}
+                    >
                       <ClipboardList size={18} />
                       {auth.eventsEnabled || auth.camperRegistrationsEnabled
                         ? "Inscrições"
@@ -250,7 +257,10 @@ export function OrganizationLayout() {
             </NavLink>
           )}
           {auth.meetingsEnabled && canAny("meeting.read") && (
-            <NavLink to={`${base}/reunioes${campaignQuery}`}>
+            <NavLink
+              className="organization-mobile-primary"
+              to={`${base}/reunioes${campaignQuery}`}
+            >
               <CalendarCheck size={18} />
               Reuniões
             </NavLink>

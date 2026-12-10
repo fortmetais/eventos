@@ -38,6 +38,10 @@ import {
 } from "../components/EventCoordination";
 import { Modal } from "../components/Modal";
 import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
+import {
+  RegistrationCorrectionsHistory,
+  type CorrectionHistoryFilters,
+} from "../components/RegistrationCorrectionsHistory";
 import { RegistrationDetail } from "../components/RegistrationDetail";
 import { RegistrationInvite } from "../components/RegistrationInvite";
 import { RegistrationPublicSignupShare } from "../components/RegistrationPublicSignupShare";
@@ -58,7 +62,12 @@ import type {
   RegistrationStatus,
   Team,
 } from "../lib/types";
-import { date, dateTime, statusLabels } from "../lib/types";
+import {
+  date,
+  dateTime,
+  registrationDecisionLabel,
+  statusLabels,
+} from "../lib/types";
 import { invitationStatusLabels } from "../lib/registration-invitations";
 import { registrationPendingInformation } from "../lib/registration-pending";
 import {
@@ -182,8 +191,27 @@ export function ReviewRegistrations() {
   const edition = findEventByReference(events.data, requestedEvent);
   const eventId = edition?.id ?? "";
   const shortEvent = edition ? eventReference(edition) : "";
+  const canReadHistory = Boolean(
+    eventId &&
+    canOrganizationAction(
+      organizationContext,
+      "registration.correctionHistory.read",
+      eventId,
+    ),
+  );
+  const requestedTab = search.get("aba");
   const tab =
-    search.get("aba") === "departamentos" ? "departamentos" : "inscricoes";
+    requestedTab === "historico" && canReadHistory
+      ? "historico"
+      : requestedTab === "departamentos"
+        ? "departamentos"
+        : "inscricoes";
+  const historyFilters: CorrectionHistoryFilters = {
+    q: search.get("historicoBusca") ?? "",
+    from: search.get("historicoDe") ?? "",
+    to: search.get("historicoAte") ?? "",
+    registrationId: search.get("historicoInscricao") ?? "",
+  };
   const campaignId = selectedQuery
     ? (directRegistration?.campaign.id ?? openedContext?.campaignId ?? "")
     : explicitCampaign;
@@ -215,7 +243,6 @@ export function ReviewRegistrations() {
   const view = search.get("exibicao") === "cards" ? "cards" : "lista";
   const desktopCards = canChooseView && view === "cards";
   const cardLayout = isMobile || desktopCards;
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const filterCount = [
     teamId,
     status,
@@ -223,11 +250,7 @@ export function ReviewRegistrations() {
     completeness,
     presence,
     spirituality,
-    includeClosed,
   ].filter(Boolean).length;
-  useEffect(() => {
-    setMobileFiltersOpen(false);
-  }, [isMobile, eventId, campaignId, tab, selectedQuery]);
   const [rows, setRows] = useState<Record<string, RowFeedback>>({});
   const inFlight = useRef(new Set<string>());
   const [invite, setInvite] = useState<
@@ -255,6 +278,21 @@ export function ReviewRegistrations() {
   const camper = campaign?.kind === "CAMPER";
   const teamLabel = camper ? "Equipe" : "Departamento";
   const teamsLabel = camper ? "Equipes" : "Departamentos";
+  const tabs = [
+    { value: "inscricoes", id: "review-registrations", label: "Inscrições" },
+    {
+      value: "departamentos",
+      id: "review-departments",
+      label: `${teamsLabel} e vagas`,
+    },
+  ];
+  if (canReadHistory) {
+    tabs.push({
+      value: "historico",
+      id: "review-history",
+      label: "Histórico de edições",
+    });
+  }
   const workspace = Boolean(edition && campaign);
   const cardEvents = requestedEvent ? (edition ? [edition] : []) : events.data;
   const teams = useRemote<Team[]>(
@@ -393,7 +431,10 @@ export function ReviewRegistrations() {
   useEffect(() => {
     if (!workspace || tab !== "inscricoes") return;
     const refreshVisible = () => {
-      if (document.visibilityState === "visible") list.refreshInBackground();
+      if (document.visibilityState !== "visible") return;
+      list.refreshInBackground();
+      teams.refreshInBackground();
+      if (selectedQuery) direct.refreshInBackground();
     };
     const timer = window.setInterval(refreshVisible, 30000);
     window.addEventListener("focus", refreshVisible);
@@ -403,7 +444,15 @@ export function ReviewRegistrations() {
       window.removeEventListener("focus", refreshVisible);
       document.removeEventListener("visibilitychange", refreshVisible);
     };
-  }, [workspace, context, tab, list.refreshInBackground]);
+  }, [
+    workspace,
+    context,
+    tab,
+    selectedQuery,
+    list.refreshInBackground,
+    teams.refreshInBackground,
+    direct.refreshInBackground,
+  ]);
   useEffect(() => {
     if (
       list.data &&
@@ -426,7 +475,6 @@ export function ReviewRegistrations() {
     creatingTeam.current = null;
     setInvite(null);
     setAccountInvite(null);
-    setMobileFiltersOpen(false);
   }, [context]);
 
   async function mutateRow(
@@ -593,23 +641,50 @@ export function ReviewRegistrations() {
   function openCampaign(event: EventEdition, selectedCampaign: string) {
     setInvite(null);
     setPendingRegistration(null);
+    const startInHistory =
+      requestedTab === "historico" &&
+      canOrganizationAction(
+        organizationContext,
+        "registration.correctionHistory.read",
+        event.id,
+      );
     setSearch({
       evento: eventReference(event),
       campaign: selectedCampaign,
-      aba: "inscricoes",
+      aba: startInHistory ? "historico" : "inscricoes",
+      ...(startInHistory && historyFilters.q
+        ? { historicoBusca: historyFilters.q }
+        : {}),
+      ...(startInHistory && historyFilters.from
+        ? { historicoDe: historyFilters.from }
+        : {}),
+      ...(startInHistory && historyFilters.to
+        ? { historicoAte: historyFilters.to }
+        : {}),
       ...(search.has("exibicao") ? { exibicao: view } : {}),
     });
   }
-  function openDetail(registration: Registration) {
+  function openRegistration(
+    registrationId: string,
+    registrationEventId: string,
+    registrationCampaignId: string,
+  ) {
     openedRegistrationContext.current = {
       organizationId,
-      registrationId: registration.id,
-      eventId: registration.campaign.event.id,
-      campaignId: registration.campaign.id,
+      registrationId,
+      eventId: registrationEventId,
+      campaignId: registrationCampaignId,
     };
     setPendingRegistration(null);
     setDirty(false);
-    changeSearch({ inscricao: registration.id });
+    changeSearch({ inscricao: registrationId });
+  }
+  function openDetail(registration: Registration) {
+    openRegistration(
+      registration.id,
+      registration.campaign.event.id,
+      registration.campaign.id,
+    );
   }
   function filter(key: string, value: string) {
     changeSearch({
@@ -619,14 +694,6 @@ export function ReviewRegistrations() {
         ? { includeClosed: "true" }
         : {}),
     });
-  }
-  function decisionLabel(
-    value: RegistrationStatus,
-    registration: Registration,
-  ) {
-    if (value === "APPROVED")
-      return registration.campaign.kind === "VOLUNTEER" ? "Aceita" : "Aprovada";
-    return statusLabels[value];
   }
   function invitation(registration: Registration) {
     if (!allocatedStates.includes(registration.status))
@@ -900,7 +967,10 @@ export function ReviewRegistrations() {
               }
             >
               <option value={registration.status}>
-                {decisionLabel(registration.status, registration)}
+                {registrationDecisionLabel(
+                  registration.status,
+                  registration.campaign.kind,
+                )}
               </option>
               {choices.map((choice) => (
                 <option
@@ -908,12 +978,20 @@ export function ReviewRegistrations() {
                   value={choice}
                   disabled={eventClosed && choice !== "CANCELLED"}
                 >
-                  {decisionLabel(choice, registration)}
+                  {registrationDecisionLabel(
+                    choice,
+                    registration.campaign.kind,
+                  )}
                 </option>
               ))}
             </select>
             <span className="review-decision-value" aria-hidden="true">
-              <span>{decisionLabel(registration.status, registration)}</span>
+              <span>
+                {registrationDecisionLabel(
+                  registration.status,
+                  registration.campaign.kind,
+                )}
+              </span>
               <ChevronDown size={12} />
             </span>
           </div>
@@ -1067,11 +1145,7 @@ export function ReviewRegistrations() {
         ) : (
           <EyeOff size={18} aria-hidden="true" />
         )}
-        <span>
-          {includeClosed
-            ? "Ocultar recusadas/canceladas"
-            : "Mostrar recusadas/canceladas"}
-        </span>
+        <span>Recusadas e canceladas</span>
       </button>
       <button
         type="button"
@@ -1081,7 +1155,7 @@ export function ReviewRegistrations() {
         onClick={refresh}
       >
         <RefreshCw size={18} />
-        <span className="review-action-label">Atualizar lista</span>
+        <span className="review-action-label">Atualizar</span>
       </button>
     </>
   );
@@ -1089,12 +1163,20 @@ export function ReviewRegistrations() {
     <button
       type="button"
       className="button outline review-more-filters-toggle"
+      aria-label={
+        isMobile && filterCount ? `Filtros, ${filterCount} ativos` : undefined
+      }
       aria-expanded={showFilters}
       aria-controls="review-more-filters"
       onClick={() => setShowFilters((value) => !value)}
     >
       <SlidersHorizontal size={17} />
       Filtros
+      {isMobile && filterCount > 0 && (
+        <span className="review-filter-count" aria-hidden="true">
+          {filterCount}
+        </span>
+      )}
     </button>
   );
   const advancedOptions = (
@@ -1335,7 +1417,10 @@ export function ReviewRegistrations() {
               className="text-button review-back"
               onClick={() =>
                 void teamEdits.run(() => {
-                  setSearch(search.has("exibicao") ? { exibicao: view } : {});
+                  setSearch({
+                    ...(search.has("exibicao") ? { exibicao: view } : {}),
+                    ...(tab === "historico" ? { aba: "historico" } : {}),
+                  });
                   setInvite(null);
                 })
               }
@@ -1385,7 +1470,7 @@ export function ReviewRegistrations() {
           )}
           <div className="review-section-navigation">
             <div
-              className="review-tabs"
+              className={`review-tabs${canReadHistory ? " review-tabs-with-history" : ""}`}
               role="tablist"
               aria-label="Gestão do evento"
               onKeyDown={(event) => {
@@ -1396,56 +1481,40 @@ export function ReviewRegistrations() {
                 )
                   return;
                 event.preventDefault();
-                const next =
+                const current = tabs.findIndex((item) => item.value === tab);
+                const nextIndex =
                   event.key === "Home"
-                    ? "inscricoes"
+                    ? 0
                     : event.key === "End"
-                      ? "departamentos"
-                      : tab === "inscricoes"
-                        ? "departamentos"
-                        : "inscricoes";
+                      ? tabs.length - 1
+                      : (current +
+                          (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                        tabs.length;
+                const next = tabs[nextIndex];
                 void teamEdits.run(() => {
-                  changeSearch({ aba: next, inscricao: null });
-                  document
-                    .getElementById(
-                      next === "inscricoes"
-                        ? "review-registrations-tab"
-                        : "review-departments-tab",
-                    )
-                    ?.focus();
+                  changeSearch({ aba: next.value, inscricao: null });
+                  document.getElementById(`${next.id}-tab`)?.focus();
                 });
               }}
             >
-              <button
-                id="review-registrations-tab"
-                type="button"
-                role="tab"
-                aria-controls="review-registrations-panel"
-                aria-selected={tab === "inscricoes"}
-                tabIndex={tab === "inscricoes" ? 0 : -1}
-                onClick={() =>
-                  void teamEdits.run(() =>
-                    changeSearch({ aba: "inscricoes", inscricao: null }),
-                  )
-                }
-              >
-                Inscrições
-              </button>
-              <button
-                id="review-departments-tab"
-                type="button"
-                role="tab"
-                aria-controls="review-departments-panel"
-                aria-selected={tab === "departamentos"}
-                tabIndex={tab === "departamentos" ? 0 : -1}
-                onClick={() =>
-                  void teamEdits.run(() =>
-                    changeSearch({ aba: "departamentos", inscricao: null }),
-                  )
-                }
-              >
-                {teamsLabel} e vagas
-              </button>
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
+                  id={`${item.id}-tab`}
+                  type="button"
+                  role="tab"
+                  aria-controls={`${item.id}-panel`}
+                  aria-selected={tab === item.value}
+                  tabIndex={tab === item.value ? 0 : -1}
+                  onClick={() =>
+                    void teamEdits.run(() =>
+                      changeSearch({ aba: item.value, inscricao: null }),
+                    )
+                  }
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
             {canChooseView && tab === "inscricoes" && (
               <div
@@ -1470,7 +1539,32 @@ export function ReviewRegistrations() {
               </div>
             )}
           </div>
-          {tab === "departamentos" ? (
+          {tab === "historico" ? (
+            <section
+              id="review-history-panel"
+              role="tabpanel"
+              aria-labelledby="review-history-tab"
+            >
+              <RegistrationCorrectionsHistory
+                key={JSON.stringify([context, historyFilters])}
+                organizationId={organizationId}
+                eventId={eventId}
+                campaignId={campaignId}
+                filters={historyFilters}
+                onFilter={(filters) =>
+                  changeSearch({
+                    historicoBusca: filters.q,
+                    historicoDe: filters.from,
+                    historicoAte: filters.to,
+                    historicoInscricao: filters.registrationId,
+                  })
+                }
+                onOpenRegistration={(id) =>
+                  openRegistration(id, eventId, campaignId)
+                }
+              />
+            </section>
+          ) : tab === "departamentos" ? (
             <section
               id="review-departments-panel"
               role="tabpanel"
@@ -1597,40 +1691,32 @@ export function ReviewRegistrations() {
                       />
                     </div>
                   </Field>
-                  {!isMobile && filterOptions}
-                  {!isMobile && moreFiltersToggle}
-                  {isMobile && (
+                  {filterOptions}
+                  {moreFiltersToggle}
+                </div>
+                {showFilters && advancedOptions}
+                {isMobile &&
+                  (filterCount > 0 || includeClosed || sort !== "NAME_ASC") && (
                     <button
                       type="button"
-                      className="button outline review-mobile-filter-trigger"
-                      aria-label={`Filtros e ordenação${filterCount ? `, ${filterCount} filtros ativos` : ""}`}
-                      aria-haspopup="dialog"
-                      aria-expanded={mobileFiltersOpen}
-                      onClick={() => setMobileFiltersOpen(true)}
+                      className="text-button review-clear-filters"
+                      onClick={() =>
+                        changeSearch({
+                          team: null,
+                          status: null,
+                          origin: null,
+                          completeness: null,
+                          presence: null,
+                          spirituality: null,
+                          includeClosed: null,
+                          sort: null,
+                          page: null,
+                        })
+                      }
                     >
-                      <SlidersHorizontal size={19} />
-                      <span>Filtros</span>
-                      {filterCount > 0 && (
-                        <span
-                          className="review-filter-count"
-                          aria-hidden="true"
-                        >
-                          {filterCount}
-                        </span>
-                      )}
+                      Limpar filtros
                     </button>
-                  )}
-                </div>
-                {isMobile && (
-                  <p className="review-mobile-filter-summary">
-                    {sorts[sort]} ·{" "}
-                    {includeClosed
-                      ? "Inclui recusadas e canceladas"
-                      : "Recusadas e canceladas ocultas"}
-                    {filterCount > 0 ? ` · ${filterCount} filtros ativos` : ""}
-                  </p>
                 )}
-                {!isMobile && showFilters && advancedOptions}
               </div>
               {list.error && <Notice>{list.error}</Notice>}
               {teams.error && <Notice>{teams.error}</Notice>}
@@ -1707,47 +1793,6 @@ export function ReviewRegistrations() {
           )}
         </>
       )}
-      {isMobile && mobileFiltersOpen && (
-        <Modal
-          title="Filtros e ordenação"
-          onClose={() => setMobileFiltersOpen(false)}
-        >
-          <div className="review-mobile-filter-panel">
-            {filterOptions}
-            {advancedOptions}
-          </div>
-          <div className="review-mobile-filter-footer">
-            <button
-              type="button"
-              className="button outline"
-              onClick={() =>
-                changeSearch({
-                  team: null,
-                  status: null,
-                  origin: null,
-                  completeness: null,
-                  presence: null,
-                  spirituality: null,
-                  includeClosed: null,
-                  sort: null,
-                  page: null,
-                })
-              }
-            >
-              Limpar filtros
-            </button>
-            <button
-              type="button"
-              className="button primary"
-              onClick={() => setMobileFiltersOpen(false)}
-            >
-              {list.loading
-                ? "Ver inscrições"
-                : `Ver ${list.data?.total ?? 0} ${list.data?.total === 1 ? "inscrição" : "inscrições"}`}
-            </button>
-          </div>
-        </Modal>
-      )}
       {selected && (
         <Modal
           title="Ficha do participante"
@@ -1770,10 +1815,25 @@ export function ReviewRegistrations() {
         >
           <RegistrationDetail
             key={selected}
+            mobileActions={isMobile}
             organizationId={organizationId}
             registrationId={selected}
             onChanged={refresh}
             onDirtyChange={setDirty}
+            onOpenCorrectionHistory={
+              canReadHistory && selected === selectedQuery
+                ? () =>
+                    changeSearch({
+                      aba: "historico",
+                      historicoBusca: null,
+                      historicoDe: null,
+                      historicoAte: null,
+                      historicoInscricao: selected,
+                      inscricao: null,
+                    })
+                : undefined
+            }
+            detailContext={selected === selectedQuery ? direct : undefined}
             teamContext={{
               campaignId,
               teams: teams.data,

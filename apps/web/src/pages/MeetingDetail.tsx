@@ -196,6 +196,7 @@ function MeetingWorkspace({
   const [success, setSuccess] = useState("");
   const [search, setSearch] = useState("");
   const [presence, setPresence] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
   const [printing, setPrinting] = useState(false);
   const [roster, setRoster] = useState<MeetingRosterPreview | null>(null);
   const [lifecycle, setLifecycle] = useState<
@@ -251,6 +252,10 @@ function MeetingWorkspace({
     meeting.groupKind === "DEPARTMENT" && meeting.departments
       ? attendanceByDepartment(meeting.departments, active)
       : null;
+  const selectedDepartment =
+    departments && departments.length > 1
+      ? departments.find((group) => group.id === departmentFilter)
+      : undefined;
   const hasAttendanceFilter = Boolean(normalizedSearch || presence);
   function printAttendance() {
     // Commit the sheet before the browser opens its print preview.
@@ -727,6 +732,23 @@ function MeetingWorkspace({
               ))}
             </select>
           </Field>
+          {departments && departments.length > 1 && (
+            <div className="meeting-mobile-department">
+              <Field label="Departamento">
+                <select
+                  value={selectedDepartment?.id ?? ""}
+                  onChange={(event) => setDepartmentFilter(event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {departments.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+          )}
         </div>
         <div className="meeting-attendees">
           {departments
@@ -742,7 +764,16 @@ function MeetingWorkspace({
                 ).length;
                 const headingId = `meeting-department-${department.id}`;
                 return (
-                  <section key={department.id} aria-labelledby={headingId}>
+                  <section
+                    key={department.id}
+                    aria-labelledby={headingId}
+                    className={
+                      selectedDepartment &&
+                      department.id !== selectedDepartment.id
+                        ? "meeting-mobile-department-filtered"
+                        : undefined
+                    }
+                  >
                     <header className="meeting-department-heading">
                       <h3 id={headingId}>{department.name}</h3>
                       <AttendanceCounts
@@ -766,6 +797,17 @@ function MeetingWorkspace({
                 : "A lista ainda está vazia."}
             </Empty>
           )}
+          {selectedDepartment &&
+            (visible.length > 0 || !hasAttendanceFilter) &&
+            !selectedDepartment.attendees.some(matchesAttendance) && (
+              <div className="meeting-mobile-department">
+                <Empty title="Nenhum participante neste departamento">
+                  {hasAttendanceFilter
+                    ? "Ajuste a pesquisa ou o filtro de presença."
+                    : "Este departamento ainda está sem participantes na reunião."}
+                </Empty>
+              </div>
+            )}
         </div>
         {data.attendees.some((person) => person.excludedAt) && (
           <details className="meeting-excluded">

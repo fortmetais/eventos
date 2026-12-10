@@ -33,17 +33,17 @@ function isDisplayValue(value: unknown): value is CorrectionHistoryValue {
   );
 }
 
-/** Private field-level history, without the complete evidence snapshots or credentials. */
-export async function readRegistrationCorrections(
-  db: PrismaClient,
-  organizationId: string,
-  registrationId: string,
-  config: FormConfig,
-): Promise<RegistrationCorrectionHistory[]> {
+export async function registrationCorrectionDetailsReady(db: PrismaClient) {
   const [schema] = await db.$queryRaw<{ ready: boolean }[]>`
     SELECT EXISTS(SELECT 1 FROM information_schema.columns
       WHERE table_schema='organizacoes' AND table_name='auditoria' AND column_name='detalhes') AS ready`;
-  if (!schema?.ready) return [];
+  return schema?.ready === true;
+}
+
+export function displayCorrectionChanges(
+  config: FormConfig,
+  input: unknown,
+): RegistrationCorrectionHistory["changes"] {
   const labels = new Map(Object.entries(correctionBaseLabels));
   const reserved = new Set([
     "aceite_formacao",
@@ -58,6 +58,29 @@ export async function readRegistrationCorrections(
       fieldVisible(config, kind, `question:${question.id}`)
     )
       labels.set(`question:${question.id}`, question.label);
+  const changes: RegistrationCorrectionHistory["changes"] = [];
+  for (const [field, raw] of Object.entries(asCorrectionObject(input))) {
+    const label = labels.get(field);
+    const change = asCorrectionObject(raw);
+    if (label && isDisplayValue(change.before) && isDisplayValue(change.after))
+      changes.push({
+        field,
+        label,
+        before: change.before,
+        after: change.after,
+      });
+  }
+  return changes;
+}
+
+/** Private field-level history, without the complete evidence snapshots or credentials. */
+export async function readRegistrationCorrections(
+  db: PrismaClient,
+  organizationId: string,
+  registrationId: string,
+  config: FormConfig,
+): Promise<RegistrationCorrectionHistory[]> {
+  if (!(await registrationCorrectionDetailsReady(db))) return [];
   const rows = await db.$queryRaw<
     {
       id: string;
@@ -84,36 +107,16 @@ export async function readRegistrationCorrections(
         WHERE r.inscricao_id=${registrationId}::uuid AND e.organizacao_id=${organizationId}::uuid)
     ORDER BY a.criado_em DESC, a.auditoria_id DESC`;
   return rows
-    .map((row) => {
-      const changes: RegistrationCorrectionHistory["changes"] = [];
-      for (const [field, raw] of Object.entries(
-        asCorrectionObject(row.changes),
-      )) {
-        const label = labels.get(field),
-          change = asCorrectionObject(raw);
-        if (
-          label &&
-          isDisplayValue(change.before) &&
-          isDisplayValue(change.after)
-        )
-          changes.push({
-            field,
-            label,
-            before: change.before,
-            after: change.after,
-          });
-      }
-      return {
-        id: row.id,
-        createdAt: row.createdAt,
-        actor: {
-          id: row.actorId,
-          name: row.actorName?.trim().slice(0, 150) || row.actorEmail,
-          email: row.actorEmail,
-        },
-        reason: row.reason?.slice(0, 1000) ?? "",
-        changes,
-      };
-    })
+    .map((row) => ({
+      id: row.id,
+      createdAt: row.createdAt,
+      actor: {
+        id: row.actorId,
+        name: row.actorName?.trim().slice(0, 150) || row.actorEmail,
+        email: row.actorEmail,
+      },
+      reason: row.reason?.slice(0, 1000) ?? "",
+      changes: displayCorrectionChanges(config, row.changes),
+    }))
     .filter((row) => row.changes.length > 0);
 }

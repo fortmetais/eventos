@@ -439,6 +439,7 @@ try {
       "25_inscricoes_avulsas.sql",
       "26_reunioes_multiplos_departamentos.sql",
       "27_avulsas_na_chamada.sql",
+      "28_comprovantes_pagamento.sql",
     ])
       run(binary("psql"), [
         "-h",
@@ -501,6 +502,7 @@ try {
       "25_inscricoes_avulsas.sql",
       "26_reunioes_multiplos_departamentos.sql",
       "27_avulsas_na_chamada.sql",
+      "28_comprovantes_pagamento.sql",
     ])
       run(binary("psql"), [
         "-h",
