@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   role: "ORGANIZER",
   eventsEnabled: false,
   camperRegistrationsEnabled: false,
+  organizationSlug: undefined as string | undefined,
 }));
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
@@ -32,7 +33,7 @@ vi.mock("../lib/api", async (original) => ({
 vi.mock("./Organization", () => ({
   useOrganization: () => ({
     organizationId: "org-a",
-    organization: { city: "Toledo" },
+    organization: { id: "org-a", city: "Toledo", slug: mocks.organizationSlug },
     membership: { role: mocks.role },
   }),
 }));
@@ -42,6 +43,7 @@ beforeEach(() => {
   mocks.role = "ORGANIZER";
   mocks.eventsEnabled = false;
   mocks.camperRegistrationsEnabled = false;
+  mocks.organizationSlug = undefined;
   vi.stubGlobal("scrollTo", vi.fn());
   URL.createObjectURL = vi.fn(() => "blob:test-artwork");
   URL.revokeObjectURL = vi.fn();
@@ -105,6 +107,7 @@ async function begin() {
 }
 describe("Preparação de eventos", () => {
   it("reúne capa, campanha, departamentos recolhíveis e ações no mesmo card", async () => {
+    mocks.organizationSlug = "paroquia-toledo";
     mocks.camperRegistrationsEnabled = true;
     mocks.api.mockResolvedValue([
       {
@@ -134,13 +137,13 @@ describe("Preparação de eventos", () => {
     ).toHaveAttribute("href", "/eventos/fac-publicado");
     expect(card.getByRole("link", { name: "Ficha de servos" })).toHaveAttribute(
       "href",
-      "/organizacao/org-a/eventos/fac-publicado/ficha-servos",
+      "/organizacao/paroquia-toledo/eventos/fac-publicado/ficha-servos",
     );
     expect(
       card.getByRole("link", { name: "Ficha de campistas" }),
     ).toHaveAttribute(
       "href",
-      "/organizacao/org-a/eventos/fac-publicado/ficha-campistas",
+      "/organizacao/paroquia-toledo/eventos/fac-publicado/ficha-campistas",
     );
     expect(card.getByRole("button", { name: "Editar evento" })).toBeEnabled();
   });

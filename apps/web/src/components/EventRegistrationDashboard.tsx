@@ -12,6 +12,7 @@ import {
   findEventByReference,
 } from "../lib/event-presentation";
 import { useRemote } from "../lib/hooks";
+import { organizationPath } from "../lib/organization-address";
 import {
   date,
   dateTime,
@@ -21,6 +22,7 @@ import {
 } from "../lib/types";
 import { Empty, Field, Loading, Notice } from "./ui";
 import { EventDashboardCharts } from "./EventDashboardCharts";
+import { useOrganizationRoute } from "./OrganizationRoute";
 import "./EventRegistrationDashboard.css";
 
 const eventLabels: Record<EventEdition["status"], string> = {
@@ -90,6 +92,7 @@ export function EventRegistrationDashboard({
 }: {
   organizationId: string;
 }) {
+  const organization = useOrganizationRoute();
   const [search, setSearch] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -218,7 +221,10 @@ export function EventRegistrationDashboard({
       ...(campaignId ? { campaign: campaignId } : {}),
       ...values,
     });
-    return `/organizacao/${organizationId}/inscricoes?${parameters}`;
+    return organizationPath(
+      organization ?? organizationId,
+      `/inscricoes?${parameters}`,
+    );
   }
   const metrics: {
     label: string;

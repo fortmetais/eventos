@@ -49,6 +49,7 @@ import { RegistrationInvite } from "../components/RegistrationInvite";
 import { RegistrationPublicSignupShare } from "../components/RegistrationPublicSignupShare";
 import { RegistrationShareActions } from "../components/RegistrationShareActions";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 import { useRemotePages } from "../lib/useRemotePages";
@@ -1067,13 +1068,16 @@ export function ReviewRegistrations() {
   }
   const invitationRows = new Map(
     list.pages.flatMap(({ pendingInvitations }) =>
-      (pendingInvitations ?? []).map((invitation) => [invitation.id, invitation] as const),
+      (pendingInvitations ?? []).map(
+        (invitation) => [invitation.id, invitation] as const,
+      ),
     ),
   );
   const rowOrder = new Map(
     list.pages.flatMap(({ order, items }) =>
-      (order ?? items.map(({ id }) => ({ kind: "registration" as const, id })))
-        .map((entry) => [`${entry.kind}:${entry.id}`, entry] as const),
+      (
+        order ?? items.map(({ id }) => ({ kind: "registration" as const, id }))
+      ).map((entry) => [`${entry.kind}:${entry.id}`, entry] as const),
     ),
   );
   const reviewRows = Array.from(rowOrder.values(), ({ kind, id }) => {
@@ -1381,7 +1385,10 @@ export function ReviewRegistrations() {
                     <Link
                       key={`${event.id}:${kind}`}
                       className="review-event-card"
-                      to={`/organizacao/${organizationId}/eventos/${encodeURIComponent(eventReference(event))}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`}
+                      to={organizationPath(
+                        organizationContext.organization ?? organizationId,
+                        `/eventos/${encodeURIComponent(eventReference(event))}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`,
+                      )}
                       aria-label={`Preparar ${audience.toLowerCase()} — ${event.name}`}
                     >
                       {body}
@@ -1441,7 +1448,10 @@ export function ReviewRegistrations() {
                 ) && (
                   <Link
                     className="button outline"
-                    to={`/organizacao/${organizationId}/inscricoes-avulsas?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`}
+                    to={organizationPath(
+                      organizationContext.organization ?? organizationId,
+                      `/inscricoes-avulsas?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`,
+                    )}
                   >
                     <Plus size={16} aria-hidden="true" />
                     Inscrição avulsa
@@ -1702,7 +1712,7 @@ export function ReviewRegistrations() {
                     >
                       Limpar filtros
                     </button>
-                )}
+                  )}
               </div>
               {list.error && <Notice>{list.error}</Notice>}
               {teams.error && <Notice>{teams.error}</Notice>}

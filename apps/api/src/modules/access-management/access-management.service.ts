@@ -4,6 +4,7 @@ import {
   type EventAccessGrant,
 } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import { organizationSlugs } from "../../core/organization-addresses.js";
 import {
   effectiveGrantInclude,
   canAction,
@@ -783,6 +784,10 @@ export class AccessManagementService {
       select: { id: true, name: true, active: true },
       orderBy: { name: "asc" },
     });
+    const slugs = await organizationSlugs(
+      this.db,
+      organizations.map(({ id }) => id),
+    );
     if (query.organizationId)
       assert(
         organizations.some((value) => value.id === query.organizationId),
@@ -913,6 +918,7 @@ export class AccessManagementService {
       },
       organizations: organizations.map((value) => ({
         ...value,
+        slug: slugs.get(value.id) ?? null,
         canManageOrganization:
           manager.actor.platformAdmin ||
           manager.organizerIds.includes(value.id),

@@ -1,5 +1,6 @@
 import { Prisma, type Membership, type PrismaClient } from "@prisma/client";
 import { assert, AppError } from "./errors.js";
+import { organizationSlugs } from "./organization-addresses.js";
 import { effectiveGrant } from "../modules/access-management/access-grant-eligibility.js";
 
 export const scopedActions = [
@@ -513,6 +514,7 @@ export async function discoverOrganizationAuthorizations(
     ...memberships.map((m) => m.organizationId),
     ...grants.filter(isEffectiveGrant).map((g) => g.organizationId),
   ]);
+  const slugs = await organizationSlugs(db, ids);
   return Promise.all(
     ids.map(async (organizationId) => {
       const authorization = await resolveOrganizationAuthorization(
@@ -526,7 +528,10 @@ export async function discoverOrganizationAuthorizations(
       });
       return {
         organizationId,
-        organization,
+        organization: {
+          ...organization,
+          slug: slugs.get(organizationId) ?? null,
+        },
         membership: authorization.membership,
         authorization: authorizationSummary(authorization),
       };

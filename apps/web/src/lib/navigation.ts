@@ -1,4 +1,8 @@
 import type { Access } from "./types";
+import {
+  organizationAddresses,
+  organizationPath,
+} from "./organization-address";
 
 const pendingInvitationKey = "encontro.pendingInvitation";
 const invitationReturnLifetime = 24 * 60 * 60 * 1000;
@@ -17,13 +21,10 @@ export function localDestination(value: string | null): string | null {
 }
 
 export function organizationDestination(access: Access): string {
-  const ids = [
-    ...new Set([
-      ...access.organizations.map((value) => value.organizationId),
-      ...(access.scopeOrganizations ?? []).map((value) => value.organizationId),
-    ]),
-  ];
-  return ids.length === 1 ? `/organizacao/${ids[0]}` : "/organizacao";
+  const organizations = organizationAddresses(access);
+  return organizations.length === 1
+    ? organizationPath(organizations[0])
+    : "/organizacao";
 }
 
 export function loginDestination(

@@ -2,6 +2,7 @@ import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
@@ -521,7 +522,10 @@ export function EventSetups() {
                       {canEditForms && auth.volunteerRegistrationsEnabled && (
                         <Link
                           className="button outline"
-                          to={`/organizacao/${organizationId}/eventos/${reference}/ficha-servos`}
+                          to={organizationPath(
+                            organization ?? organizationId,
+                            `/eventos/${reference}/ficha-servos`,
+                          )}
                         >
                           Ficha de servos
                         </Link>
@@ -529,7 +533,10 @@ export function EventSetups() {
                       {canEditForms && auth.camperRegistrationsEnabled && (
                         <Link
                           className="button outline"
-                          to={`/organizacao/${organizationId}/eventos/${reference}/ficha-campistas`}
+                          to={organizationPath(
+                            organization ?? organizationId,
+                            `/eventos/${reference}/ficha-campistas`,
+                          )}
                         >
                           Ficha de campistas
                         </Link>

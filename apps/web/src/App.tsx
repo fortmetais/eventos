@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { Layout } from "./components/Layout";
+import { OrganizationRoute } from "./components/OrganizationRoute";
 import { UnsavedChangesProvider } from "./lib/unsaved-changes";
 import { Loading, Notice } from "./components/ui";
 import { Explore } from "./pages/Explore";
@@ -234,7 +235,9 @@ export function App() {
                 path="organizacao/:organizationId/acessos"
                 element={
                   <Protected>
-                    <AccessManagement />
+                    <OrganizationRoute>
+                      <AccessManagement />
+                    </OrganizationRoute>
                   </Protected>
                 }
               />
@@ -242,7 +245,9 @@ export function App() {
                 path="admin/organizacoes/:organizationId/membros"
                 element={
                   <Protected admin>
-                    <AdminMembers />
+                    <OrganizationRoute>
+                      <AdminMembers />
+                    </OrganizationRoute>
                   </Protected>
                 }
               />
@@ -258,9 +263,11 @@ export function App() {
                 path="admin/organizacoes/:organizationId/funcoes"
                 element={
                   <Protected admin>
-                    <div className="narrow-shell">
-                      <OrganizationFunctions />
-                    </div>
+                    <OrganizationRoute>
+                      <div className="narrow-shell">
+                        <OrganizationFunctions />
+                      </div>
+                    </OrganizationRoute>
                   </Protected>
                 }
               />
@@ -268,7 +275,9 @@ export function App() {
                 path="organizacao/:organizationId"
                 element={
                   <Protected>
-                    <OrganizationLayout />
+                    <OrganizationRoute>
+                      <OrganizationLayout />
+                    </OrganizationRoute>
                   </Protected>
                 }
               >

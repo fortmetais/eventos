@@ -29,7 +29,12 @@ vi.mock("../lib/api", async (original) => ({
 }));
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
-    access: { account: { platformAdmin: mocks.admin } },
+    access: {
+      account: { platformAdmin: mocks.admin },
+      organizations: [
+        { organizationId: "org-a", organization: { id: "org-a" } },
+      ],
+    },
     refresh: mocks.refresh,
   }),
 }));
@@ -277,6 +282,36 @@ function view(entry = "/acessos?organizacao=org-a&evento=event-a") {
 }
 
 describe("Gestão de acessos", () => {
+  it("resolve o alias do filtro antes de consultar os vínculos pelo UUID", async () => {
+    const previous = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path: string, options) =>
+      path.startsWith("/organizations/resolve/")
+        ? Promise.resolve({ id: "org-a", slug: "paroquia-fac" })
+        : previous(path, options),
+    );
+    view("/acessos?organizacao=nome-anterior&evento=event-a#detalhes");
+    expect(
+      await screen.findByRole("heading", { name: "Gestão de acessos" }),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Localização")).toHaveTextContent(
+        "?organizacao=paroquia-fac&evento=event-a#detalhes",
+      ),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/organizations/resolve/nome-anterior",
+      expect.anything(),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(
+      expect.stringContaining("organizationId=org-a"),
+      expect.anything(),
+    );
+    expect(
+      mocks.api.mock.calls.some(([path]) =>
+        path.includes("organizationId=nome-anterior"),
+      ),
+    ).toBe(false);
+  });
   it("mantém a pesquisa ao incluir ou ocultar os demais inscritos", async () => {
     view();
     const load = await screen.findByRole("button", {

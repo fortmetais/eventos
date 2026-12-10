@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
 import { eventReference } from "../lib/event-presentation";
+import { organizationPath } from "../lib/organization-address";
 import type { Registration } from "../lib/types";
 import type {
   EventImportBatch,
@@ -15,6 +16,7 @@ import type {
 import { Field, Loading, Notice } from "./ui";
 import { ImportValueControl as ValueControl } from "./ImportValueControl";
 import { ImportDuplicateReferences } from "./ImportDuplicateReferences";
+import { useOrganizationRoute } from "./OrganizationRoute";
 
 const steps = [
   "Destino e arquivo",
@@ -58,6 +60,7 @@ export function EventParticipantImportWizard({
   onRefresh: () => Promise<void>;
 }) {
   const base = `/organizations/${organizationId}/participant-imports`;
+  const organization = useOrganizationRoute();
   const [params, setParams] = useSearchParams();
   const [batch, setBatch] = useState<EventImportBatch | null>(null);
   const [loading, setLoading] = useState(!!initialBatchId);
@@ -1511,7 +1514,10 @@ export function EventParticipantImportWizard({
                     </button>
                     <Link
                       className="button primary"
-                      to={`/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventReference(batch.campaign.event))}&campaign=${batch.campaign.id}`}
+                      to={organizationPath(
+                        organization ?? organizationId,
+                        `/inscricoes?evento=${encodeURIComponent(eventReference(batch.campaign.event))}&campaign=${batch.campaign.id}`,
+                      )}
                     >
                       Abrir gestão de inscrições
                     </Link>

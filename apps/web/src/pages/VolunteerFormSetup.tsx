@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { useRemote } from "../lib/hooks";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import {
@@ -54,6 +55,9 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
   const navigate = useNavigate();
   const organizationContext = useOrganization();
   const { organizationId } = organizationContext;
+  const organizationUrl = organizationPath(
+    organizationContext.organization ?? organizationId,
+  );
   const canPrepareAny = hasOrganizationAction(
     organizationContext,
     "form.manage",
@@ -77,7 +81,7 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
     if (!canPrepare || !shortEvent || shortEvent === reference) return;
     void navigate(
       {
-        pathname: `/organizacao/${organizationId}/eventos/${encodeURIComponent(shortEvent)}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`,
+        pathname: `${organizationUrl}/eventos/${encodeURIComponent(shortEvent)}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`,
         search: location.search,
         hash: location.hash,
       },
@@ -87,7 +91,7 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
     canPrepare,
     shortEvent,
     reference,
-    organizationId,
+    organizationUrl,
     kind,
     navigate,
     location.search,
@@ -121,7 +125,7 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
           ? "Prepare as informações, os cuidados e as orientações para quem deseja participar do evento."
           : "Prepare as informações que ajudarão a organização a avaliar cada candidatura."}
       </PageHeading>
-      <Link className="back-link" to={`/organizacao/${organizationId}/eventos`}>
+      <Link className="back-link" to={`${organizationUrl}/eventos`}>
         ← Voltar aos eventos
       </Link>
       {!event ? (
@@ -145,6 +149,7 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
             data={state.data}
             path={path}
             organizationId={organizationId}
+            organizationUrl={organizationUrl}
             eventRoute={shortEvent}
             refresh={state.refresh}
           />
@@ -157,6 +162,7 @@ function Editor({
   data,
   path,
   organizationId,
+  organizationUrl,
   eventRoute,
   refresh,
   kind,
@@ -164,13 +170,14 @@ function Editor({
   data: Setup;
   path: string;
   organizationId: string;
+  organizationUrl: string;
   eventRoute: string;
   refresh: () => void;
   kind: "VOLUNTEER" | "CAMPER";
 }) {
   const camper = kind === "CAMPER";
   const audience = camper ? "campistas" : "servos";
-  const registrationsPath = `/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventRoute)}&campaign=${data.campaign.id}`;
+  const registrationsPath = `${organizationUrl}/inscricoes?evento=${encodeURIComponent(eventRoute)}&campaign=${data.campaign.id}`;
   const initial = (
     camper ? data.form?.config.camper : data.form?.config.volunteer
   )

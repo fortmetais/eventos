@@ -39,6 +39,8 @@ import {
   PageHeading,
 } from "../components/ui";
 import { useOrganization, type OrgContext } from "../lib/organization-context";
+import { organizationPath } from "../lib/organization-address";
+import { useOrganizationRoute } from "../components/OrganizationRoute";
 export { useOrganization };
 export type { OrgContext };
 export { OrganizationDashboard } from "./OrganizationDashboard";
@@ -52,22 +54,17 @@ export function OrganizationPicker() {
   const organizations = access.scopeOrganizations?.length
     ? access.scopeOrganizations.map((scope) => ({
         id: scope.organizationId,
-        organizationId: scope.organizationId,
         organization: scope.organization,
         label: scope.authorization.roleLabel,
       }))
     : access.organizations.map((member) => ({
         id: member.id,
-        organizationId: member.organizationId,
         organization: member.organization,
         label: member.function?.name ?? roleLabels[member.role],
       }));
   if (organizations.length === 1)
     return (
-      <Navigate
-        replace
-        to={`/organizacao/${organizations[0].organizationId}`}
-      />
+      <Navigate replace to={organizationPath(organizations[0].organization)} />
     );
   return (
     <div className="narrow-shell">
@@ -80,7 +77,7 @@ export function OrganizationPicker() {
             <Link
               className="org-selection panel"
               key={m.id}
-              to={`/organizacao/${m.organizationId}`}
+              to={organizationPath(m.organization)}
             >
               <OrganizationAvatar organization={m.organization} />
               <div>
@@ -103,7 +100,9 @@ export function OrganizationPicker() {
 }
 
 export function OrganizationLayout() {
-  const { organizationId } = useParams();
+  const { organizationId: reference } = useParams();
+  const routeOrganization = useOrganizationRoute();
+  const organizationId = routeOrganization?.id ?? reference;
   const location = useLocation();
   const eventPath = useMatch("/organizacao/:organizationId/eventos/:eventId/*");
   const auth = useAuth();
@@ -117,7 +116,7 @@ export function OrganizationLayout() {
     sidebar,
   );
   const navigationId = useId();
-  const base = `/organizacao/${organizationId}`;
+  const base = organizationPath(routeOrganization ?? organizationId ?? "");
   const selection = new URLSearchParams(location.search);
   const context = new URLSearchParams();
   for (const key of ["evento", "campaign"]) {

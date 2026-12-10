@@ -58,6 +58,11 @@ describe("Contexto temporário do convite", () => {
     access.organizations = [];
     access.scopeOrganizations = [scope("org-b")];
     expect(loginDestination(access, null)).toBe("/organizacao/org-b");
+    access.scopeOrganizations[0].organization.slug = "paroquia-fac";
+    expect(loginDestination(access, null)).toBe("/organizacao/paroquia-fac");
+    const savedDestination =
+      "/organizacao/org-b/inscricoes?evento=fac-2027#ficha";
+    expect(loginDestination(access, savedDestination)).toBe(savedDestination);
   });
   it("retoma a Gestão de acessos pela URL e usa a entrada de coordenação sem assumir Organizador", () => {
     const access = {

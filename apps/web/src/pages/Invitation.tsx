@@ -9,6 +9,10 @@ import {
 } from "../lib/navigation";
 
 import { api } from "../lib/api";
+import {
+  organizationAddresses,
+  organizationPath,
+} from "../lib/organization-address";
 
 import type { Membership } from "../lib/types";
 
@@ -44,7 +48,16 @@ export function Invitation() {
   if (auth.loading || (auth.session && !auth.access && !auth.error))
     return <Loading />;
   if (acceptedOrganizationId)
-    return <Navigate replace to={`/organizacao/${acceptedOrganizationId}`} />;
+    return (
+      <Navigate
+        replace
+        to={organizationPath(
+          organizationAddresses(auth.access).find(
+            ({ id }) => id === acceptedOrganizationId,
+          ) ?? acceptedOrganizationId,
+        )}
+      />
+    );
   if (auth.access?.passwordChangeRequired)
     return (
       <Navigate

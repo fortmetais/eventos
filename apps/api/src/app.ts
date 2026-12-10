@@ -84,6 +84,7 @@ import {
   type ScopedAccessOptions,
 } from "./core/access-policy.js";
 import { organizationThumbnail } from "./core/image-thumbnails.js";
+import { organizationSlugs } from "./core/organization-addresses.js";
 import { meetingsRoutes } from "./modules/meetings/meetings.routes.js";
 import { MeetingsService } from "./modules/meetings/meetings.service.js";
 import { RegistrationInvitationsService } from "./modules/registrations/registration-invitations.service.js";
@@ -373,9 +374,13 @@ export function createApp(
       const organization = await db.organization.findUniqueOrThrow({
         where: { id: authorization.organizationId },
       });
+      const slugs = await organizationSlugs(db, [organization.id]);
       res.json({
         organizationId: organization.id,
-        organization: organizationThumbnail(organization),
+        organization: {
+          ...organizationThumbnail(organization),
+          slug: slugs.get(organization.id) ?? null,
+        },
         membership: authorization.membership,
         authorization: authorizationSummary(authorization),
       });

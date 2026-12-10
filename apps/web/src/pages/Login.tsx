@@ -3,6 +3,7 @@ import { Navigate, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Mail, ArrowRight, ShieldCheck } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
+import { organizationPath } from "../lib/organization-address";
 import { Field, Notice, PageHeading } from "../components/ui";
 import {
   clearPendingInvitation,
@@ -186,7 +187,7 @@ export function Login() {
           clearPendingInvitation();
           setMode("password");
           navigate(
-            `/entrar?${new URLSearchParams({ next: `/organizacao/${created.organizationId}` })}`,
+            `/entrar?${new URLSearchParams({ next: organizationPath(created.organizationId) })}`,
             { replace: true },
           );
         }

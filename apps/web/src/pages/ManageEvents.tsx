@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Eye, ClipboardList } from "lucide-react";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { useRemote } from "../lib/hooks";
 import { api } from "../lib/api";
 import type { EventEdition } from "../lib/types";
@@ -54,7 +55,7 @@ export function ManageEvents() {
 
 function FullManageEvents() {
   const organizationContext = useOrganization();
-  const { organizationId } = organizationContext;
+  const { organizationId, organization } = organizationContext;
   const state = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
@@ -340,7 +341,10 @@ function FullManageEvents() {
                         event.campaigns.some((c) => c.kind === "CAMPER") && (
                           <Link
                             className="button outline"
-                            to={`/organizacao/${organizationId}/eventos/${reference}/ficha-campistas`}
+                            to={organizationPath(
+                              organization ?? organizationId,
+                              `/eventos/${reference}/ficha-campistas`,
+                            )}
                           >
                             Ficha de campistas
                           </Link>
@@ -353,7 +357,10 @@ function FullManageEvents() {
                       </button>
                       <Link
                         className="button outline"
-                        to={`/organizacao/${organizationId}/mensagens?evento=${reference}`}
+                        to={organizationPath(
+                          organization ?? organizationId,
+                          `/mensagens?evento=${reference}`,
+                        )}
                       >
                         Mensagem de aceite
                       </Link>

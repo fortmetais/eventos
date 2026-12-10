@@ -129,8 +129,21 @@ model Organization {
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
   meetings EventMeeting[]
+  addresses OrganizationAddress[]
 
   @@map("organizacoes")
+  @@schema("organizacoes")
+}
+
+model OrganizationAddress {
+  slug           String       @id(map: "enderecos_pk")
+  organizationId String       @map("organizacao_id") @db.Uuid
+  current        Boolean      @default(true) @map("atual")
+  createdAt      DateTime     @default(now()) @map("criado_em") @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "enderecos_organizacao_fk")
+
+  @@index([organizationId], map: "enderecos_organizacao_idx")
+  @@map("enderecos")
   @@schema("organizacoes")
 }
 

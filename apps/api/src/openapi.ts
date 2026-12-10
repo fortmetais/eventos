@@ -216,6 +216,27 @@ const operations: Operation[] = [
   },
   {
     method: "get",
+    path: "/organizations/resolve/{reference}",
+    security: "account",
+    summary:
+      "Resolver UUID, endereço atual ou endereço antigo de uma organização visível para a conta. Retorna 404 fora do alcance.",
+    response: "OrganizationAddress",
+  },
+  {
+    method: "put",
+    path: "/organizations/{organizationId}/url",
+    security: "account",
+    summary:
+      "Alterar o endereço da organização com conferência do valor esperado, preservando todos os endereços anteriores.",
+    body: "OrganizationAddressUpdate",
+    response: "OrganizationAddress",
+    errors: {
+      "409": "Endereço já reservado ou valor esperado desatualizado.",
+      "503": "Atualização 29 do banco pendente.",
+    },
+  },
+  {
+    method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/coordination-options",
     security: "account",
     summary:
@@ -887,6 +908,27 @@ const organization = {
   logoUrl: { type: "string", format: "uri", nullable: true },
 };
 const schemas = {
+  OrganizationAddress: object(
+    { id: uuid, slug: { ...string, nullable: true } },
+    ["id", "slug"],
+  ),
+  OrganizationAddressUpdate: object(
+    {
+      slug: {
+        ...string,
+        minLength: 3,
+        maxLength: 80,
+        pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      },
+      expectedSlug: {
+        ...string,
+        nullable: true,
+        description:
+          "Endereço exibido ao abrir a edição ou nulo se ainda não houver um.",
+      },
+    },
+    ["slug", "expectedSlug"],
+  ),
   MeetingAttendancePage: object(
     {
       items: {
@@ -1501,7 +1543,7 @@ for (const operation of operations) {
       name: match[1],
       in: "path",
       required: true,
-      schema: match[1] === "token" ? string : uuid,
+      schema: ["token", "reference"].includes(match[1]) ? string : uuid,
     })),
     ...(operation.query ?? []).map((name) => ({
       name,

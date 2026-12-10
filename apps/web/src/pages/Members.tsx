@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { useAuth } from "../lib/auth";
+import { useOrganizationRoute } from "../components/OrganizationRoute";
+import { organizationPath } from "../lib/organization-address";
 
 import { useRemote } from "../lib/hooks";
 import { api } from "../lib/api";
@@ -34,7 +36,8 @@ interface MembersResponse {
 export function Members() {
   const auth = useAuth();
   const params = useParams();
-  const organizationId = params.organizationId!;
+  const organization = useOrganizationRoute();
+  const organizationId = organization?.id ?? params.organizationId!;
   const state = useRemote<MembersResponse>(
     `/organizations/${organizationId}/members`,
   );
@@ -184,8 +187,12 @@ export function Members() {
         className="button outline"
         to={
           auth.access?.account.platformAdmin
-            ? `/admin/organizacoes/${organizationId}/funcoes`
-            : `/organizacao/${organizationId}/funcoes`
+            ? organizationPath(
+                organization ?? organizationId,
+                "/funcoes",
+                "/admin/organizacoes",
+              )
+            : organizationPath(organization ?? organizationId, "/funcoes")
         }
       >
         Gerenciar funções

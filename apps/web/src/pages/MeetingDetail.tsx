@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
 import { api, ApiError, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
@@ -105,7 +106,10 @@ export function MeetingDetail() {
   );
   const backParams = new URLSearchParams(params);
   if (event) backParams.set("evento", eventReference(event));
-  const backPath = `/organizacao/${context.organizationId}/reunioes${backParams.size ? `?${backParams}` : ""}${hash}`;
+  const backPath = organizationPath(
+    context.organization ?? context.organizationId,
+    `/reunioes${backParams.size ? `?${backParams}` : ""}${hash}`,
+  );
   if (!auth.meetingsEnabled)
     return (
       <Notice kind="info">O módulo de reuniões ainda não está ativado.</Notice>

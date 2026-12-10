@@ -524,5 +524,139 @@ const url = process.env.TEST_DATABASE_URL;
         }),
       ).toMatchObject({ legalName: payload.legalName, cnpj: "12345678000195" });
     });
+    it("preserva UUID e endereços antigos somente no alcance autorizado", async () => {
+      const [organization, otherOrganization] = await Promise.all([
+        db.organization.create({
+          data: {
+            name: "Paróquia endereço",
+            city: "Loanda",
+            state: "PR",
+            contact: "FAC",
+          },
+        }),
+        db.organization.create({
+          data: {
+            name: "Outra paróquia",
+            city: "Loanda",
+            state: "PR",
+            contact: "FAC",
+          },
+        }),
+      ]);
+      await db.membership.createMany({
+        data: [
+          {
+            organizationId: organization.id,
+            accountId: users.organizer.id,
+            role: "ORGANIZER",
+          },
+          {
+            organizationId: organization.id,
+            accountId: users.secretary.id,
+            role: "SECRETARY",
+          },
+        ],
+      });
+      const change = `/api/v1/organizations/${organization.id}/url`;
+      const resolve = "/api/v1/organizations/resolve/";
+      const suffix = randomUUID().slice(0, 8);
+      const first = `fac-${suffix}`;
+      const second = `santuario-${suffix}`;
+      const third = `paroquia-${suffix}`;
+
+      await request(app)
+        .get(resolve + organization.id)
+        .set(auth("organizer"))
+        .expect(200, { id: organization.id, slug: null });
+      await request(app)
+        .put(change)
+        .set(auth("organizer"))
+        .send({ slug: organization.id, expectedSlug: null })
+        .expect(422);
+      await request(app)
+        .put(change)
+        .set(auth("secretary"))
+        .send({ slug: first, expectedSlug: null })
+        .expect(403);
+      await request(app)
+        .put(change)
+        .set(auth("organizer"))
+        .send({ slug: first, expectedSlug: null })
+        .expect(200, { id: organization.id, slug: first });
+      await request(app)
+        .put(change)
+        .set(auth())
+        .send({ slug: second, expectedSlug: first })
+        .expect(200);
+      await request(app)
+        .put(change)
+        .set(auth("organizer"))
+        .send({ slug: third, expectedSlug: first })
+        .expect(409);
+      await request(app)
+        .put(change)
+        .set(auth("organizer"))
+        .send({ slug: third, expectedSlug: second })
+        .expect(200);
+      for (const reference of [organization.id, first, second, third]) {
+        await request(app)
+          .get(resolve + reference)
+          .set(auth("secretary"))
+          .expect(200, { id: organization.id, slug: third });
+        await request(app)
+          .get(resolve + reference)
+          .set(auth("other"))
+          .expect(404);
+      }
+      await request(app)
+        .get(resolve + first)
+        .expect(401);
+      await request(app)
+        .put(`/api/v1/organizations/${otherOrganization.id}/url`)
+        .set(auth())
+        .send({ slug: first, expectedSlug: null })
+        .expect(409);
+      const access = await request(app)
+        .get("/api/v1/me/access")
+        .set(auth("organizer"))
+        .expect(200);
+      expect(access.body.organizations).toContainEqual(
+        expect.objectContaining({
+          organizationId: organization.id,
+          organization: expect.objectContaining({ slug: third }),
+        }),
+      );
+      expect(
+        await db.auditLog.count({ where: { organizationId: organization.id } }),
+      ).toBe(3);
+    });
+    it("reserva o endereço uma única vez para duas organizações concorrentes", async () => {
+      const organizations = await Promise.all(
+        ["Alfa", "Beta"].map((name) =>
+          db.organization.create({
+            data: { name, city: "Loanda", state: "PR", contact: "FAC" },
+          }),
+        ),
+      );
+      const slug = `concorrente-${randomUUID().slice(0, 8)}`;
+      const attempts = await Promise.all(
+        organizations.map((organization) =>
+          request(app)
+            .put(`/api/v1/organizations/${organization.id}/url`)
+            .set(auth())
+            .send({ slug, expectedSlug: null }),
+        ),
+      );
+      expect(attempts.map((response) => response.status).sort()).toEqual([
+        200, 409,
+      ]);
+      const resolved = await request(app)
+        .get(`/api/v1/organizations/resolve/${slug}`)
+        .set(auth())
+        .expect(200);
+      expect(resolved.body).toEqual(
+        attempts.find((response) => response.status === 200)?.body,
+      );
+    });
   },
 );

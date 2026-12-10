@@ -41,6 +41,7 @@ export interface CoordinationOptionsResponse {
 }
 export interface ManagedOrganization {
   id: string;
+  slug?: string | null;
   name: string;
   active: boolean;
   canManageOrganization: boolean;

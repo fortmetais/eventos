@@ -2,6 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Copy, Plus, RefreshCw, RotateCw, X } from "lucide-react";
 import { useOrganization } from "./Organization";
+import {
+  organizationPath,
+  type OrganizationAddress,
+} from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
@@ -64,7 +68,10 @@ export function RegistrationInvitations() {
         </Notice>
         <Link
           className="button outline"
-          to={`/organizacao/${context.organizationId}/inscricoes`}
+          to={organizationPath(
+            context.organization ?? context.organizationId,
+            "/inscricoes",
+          )}
         >
           Voltar às inscrições
         </Link>
@@ -74,6 +81,7 @@ export function RegistrationInvitations() {
     <InvitationWorkspace
       key={`${context.organizationId}:${event.id}:${campaign.id}`}
       organizationId={context.organizationId}
+      organizationAddress={context.organization}
       event={event}
       campaign={campaign}
     />
@@ -92,15 +100,20 @@ function teamDescription(team: Team) {
 
 function InvitationWorkspace({
   organizationId,
+  organizationAddress,
   event,
   campaign,
 }: {
   organizationId: string;
+  organizationAddress?: OrganizationAddress;
   event: EventEdition;
   campaign: Campaign;
 }) {
   const [params, setParams] = useSearchParams();
-  const registrationPath = `/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventReference(event))}&campaign=${campaign.id}`;
+  const registrationPath = organizationPath(
+    organizationAddress ?? organizationId,
+    `/inscricoes?evento=${encodeURIComponent(eventReference(event))}&campaign=${campaign.id}`,
+  );
   const base = registrationInvitationBase(organizationId, campaign.id);
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const teams = useRemote<Team[]>(

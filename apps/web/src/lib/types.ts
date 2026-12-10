@@ -16,6 +16,7 @@ export type RegistrationStatus =
   | "CANCELLED";
 export interface Organization {
   id: string;
+  slug?: string | null;
   name: string;
   kind: string;
   city: string;

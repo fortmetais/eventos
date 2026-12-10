@@ -1,10 +1,13 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import {
+  account,
   organizationAccess,
   platformAdmin,
   requireVerifiedAccountEmail,
 } from "../../core/auth.js";
+import { param } from "../../core/security.js";
+import { OrganizationAddressService } from "./organization-address.service.js";
 import type { OrganizationsController } from "./organizations.controller.js";
 import multer from "multer";
 import { AppError } from "../../core/errors.js";
@@ -17,6 +20,7 @@ export function organizationsRoutes(
   accessOptions?: ScopedAccessOptions,
 ) {
   const router = Router();
+  const addresses = new OrganizationAddressService(db, accessOptions);
   router.get("/public/parishes", limit, controller.publicParishes);
   const uploadLogo = multer({
     storage: multer.memoryStorage(),
@@ -39,6 +43,13 @@ export function organizationsRoutes(
       next(error);
     });
   router.get("/me/access", auth, controller.mine);
+  router.get(
+    "/organizations/resolve/:reference",
+    auth,
+    limit,
+    async (req, res) =>
+      res.json(await addresses.resolve(account(req), req.params.reference)),
+  );
   router.get("/admin/organizations", auth, platformAdmin, controller.list);
   router.post(
     "/admin/organizations",
@@ -62,6 +73,19 @@ export function organizationsRoutes(
     true,
     "organization.manage",
     accessOptions,
+  );
+  router.put(
+    "/organizations/:organizationId/url",
+    auth,
+    limit,
+    async (req, res) =>
+      res.json(
+        await addresses.update(
+          account(req),
+          param(req, "organizationId"),
+          req.body,
+        ),
+      ),
   );
   router.put(
     "/organizations/:organizationId",

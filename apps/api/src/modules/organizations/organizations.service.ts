@@ -1,6 +1,7 @@
 import type { Account, Organization, Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { organizationThumbnail } from "../../core/image-thumbnails.js";
+import { organizationSlugs } from "../../core/organization-addresses.js";
 import type { ArtworkStorage } from "../../core/artwork-storage.js";
 import {
   organizationLogoFields,
@@ -49,7 +50,19 @@ export class OrganizationsService {
       (page - 1) * pageSize,
       pageSize,
     );
-    return { items: items.map(organizationThumbnail), total, page, pageSize };
+    const slugs = await organizationSlugs(
+      this.repo.db,
+      items.map(({ id }) => id),
+    );
+    return {
+      items: items.map((item) => ({
+        ...organizationThumbnail(item),
+        slug: slugs.get(item.id) ?? null,
+      })),
+      total,
+      page,
+      pageSize,
+    };
   }
   publicParishes() {
     return this.repo.publicParishes();
@@ -89,9 +102,17 @@ export class OrganizationsService {
     });
   }
   async mine(accountId: string) {
-    return (await this.repo.mine(accountId)).map((member) => ({
+    const members = await this.repo.mine(accountId);
+    const slugs = await organizationSlugs(
+      this.repo.db,
+      members.map(({ organizationId }) => organizationId),
+    );
+    return members.map((member) => ({
       ...member,
-      organization: organizationThumbnail(member.organization),
+      organization: {
+        ...organizationThumbnail(member.organization),
+        slug: slugs.get(member.organizationId) ?? null,
+      },
     }));
   }
   async members(organizationId: string) {
@@ -453,7 +474,11 @@ export class OrganizationsService {
     const old = previous as StoredOrganizationLogo | null;
     if (old?.logoBucket && old.logoKey)
       await this.removeLogo(old.logoBucket, old.logoKey, old.logoThumbnailKey);
-    return organizationThumbnail(result);
+    const slugs = await organizationSlugs(this.repo.db, [result.id]);
+    return {
+      ...organizationThumbnail(result),
+      slug: slugs.get(result.id) ?? null,
+    };
   }
   async updateMember(
     organizationId: string,

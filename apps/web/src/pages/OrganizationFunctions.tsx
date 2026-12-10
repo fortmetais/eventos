@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { Plus, RefreshCw } from "lucide-react";
 import { useRemote } from "../lib/hooks";
 import { useAuth } from "../lib/auth";
+import { useOrganizationRoute } from "../components/OrganizationRoute";
+import { organizationPath } from "../lib/organization-address";
 import { api } from "../lib/api";
 import { roleLabels, type OrganizationFunction, type Role } from "../lib/types";
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
@@ -23,7 +25,9 @@ const blank = {
   active: true,
 };
 export function OrganizationFunctions() {
-  const { organizationId } = useParams();
+  const { organizationId: reference } = useParams();
+  const organization = useOrganizationRoute();
+  const organizationId = organization?.id ?? reference!;
   const auth = useAuth();
   const state = useRemote<OrganizationFunction[]>(
     `/organizations/${organizationId}/functions`,
@@ -331,8 +335,12 @@ export function OrganizationFunctions() {
         className="button outline"
         to={
           auth.access?.account.platformAdmin
-            ? `/admin/organizacoes/${organizationId}/membros`
-            : `/organizacao/${organizationId}/membros`
+            ? organizationPath(
+                organization ?? organizationId,
+                "/membros",
+                "/admin/organizacoes",
+              )
+            : organizationPath(organization ?? organizationId, "/membros")
         }
       >
         Membros e convites

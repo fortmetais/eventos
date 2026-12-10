@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import {
   ArrowLeft,
   CalendarDays,
@@ -20,6 +26,11 @@ import { useAuth } from "../lib/auth";
 import { api, ApiError } from "../lib/api";
 import { useRemote } from "../lib/hooks";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import {
+  organizationPath,
+  organizationReference,
+  type OrganizationAddress,
+} from "../lib/organization-address";
 import {
   eventReference,
   findEventByReference,
@@ -42,6 +53,10 @@ import {
 import { dateTime } from "../lib/types";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import { Modal } from "../components/Modal";
+import {
+  useOrganizationReference,
+  useOrganizationRoute,
+} from "../components/OrganizationRoute";
 import "./AccessManagement.css";
 
 const nodeIcons = {
@@ -105,10 +120,57 @@ function useCompactAccess() {
 }
 
 export function AccessManagement() {
+  const route = useOrganizationRoute();
+  const { organizationId: routeReference } = useParams();
+  const { pathname, hash, state } = useLocation();
+  const [params] = useSearchParams();
+  const reference = routeReference ?? params.get("organizacao");
+  const resolved = useOrganizationReference(route ? null : reference);
+  const organization = route ?? resolved.address;
+  if (resolved.loading) return <Loading />;
+  if (reference && !organization)
+    return (
+      <div className="narrow-shell">
+        <Notice>
+          {resolved.error || "Organização indisponível para o seu acesso."}
+        </Notice>
+        <Link to={pathname}>Ver organizações autorizadas</Link>
+      </div>
+    );
+  if (
+    !routeReference &&
+    reference &&
+    organization &&
+    reference !== organizationReference(organization)
+  ) {
+    const canonical = new URLSearchParams(params);
+    canonical.set("organizacao", organizationReference(organization));
+    return (
+      <Navigate
+        replace
+        to={{ pathname, search: `?${canonical}`, hash }}
+        state={state}
+      />
+    );
+  }
+  return (
+    <AccessManagementWorkspace
+      organization={organization}
+      routeOrganization={Boolean(routeReference)}
+    />
+  );
+}
+
+function AccessManagementWorkspace({
+  organization,
+  routeOrganization,
+}: {
+  organization: OrganizationAddress | null;
+  routeOrganization: boolean;
+}) {
   const auth = useAuth();
-  const { organizationId: routeOrganization } = useParams();
   const [search, setSearch] = useSearchParams();
-  const organizationId = routeOrganization ?? search.get("organizacao") ?? "";
+  const organizationId = organization?.id ?? "";
   const requestedEvent = search.get("evento") ?? "";
   const searchQuery = search.get("q") ?? "";
   const selected = parseSubject(search.get("pessoa"));
@@ -756,22 +818,27 @@ export function AccessManagement() {
               member.canEdit &&
               member.accountId === detail.data?.subject.accountId,
           )
-          .map((member) => (
-            <Link
-              key={member.id}
-              className="button outline"
-              to={
-                auth.access?.account.platformAdmin
-                  ? `/admin/organizacoes/${member.organizationId}/membros`
-                  : `/organizacao/${member.organizationId}/membros`
-              }
-            >
-              Gerenciar vínculo organizacional ·{" "}
-              {data.organizations.find(
-                (org) => org.id === member.organizationId,
-              )?.name ?? "Organização"}
-            </Link>
-          ))}
+          .map((member) => {
+            const memberOrganization = data.organizations.find(
+              (org) => org.id === member.organizationId,
+            );
+            return (
+              <Link
+                key={member.id}
+                className="button outline"
+                to={organizationPath(
+                  memberOrganization ?? member.organizationId,
+                  "/membros",
+                  auth.access?.account.platformAdmin
+                    ? "/admin/organizacoes"
+                    : "/organizacao",
+                )}
+              >
+                Gerenciar vínculo organizacional ·{" "}
+                {memberOrganization?.name ?? "Organização"}
+              </Link>
+            );
+          })}
         {detail.data.platformAccess?.canEdit && (
           <div className="access-platform">
             <h3>Administração da plataforma</h3>
@@ -880,8 +947,8 @@ export function AccessManagement() {
         to={
           auth.access?.account.platformAdmin
             ? "/admin"
-            : organizationId
-              ? `/organizacao/${organizationId}`
+            : organization
+              ? organizationPath(organization)
               : "/meu-perfil"
         }
       >
@@ -938,16 +1005,22 @@ export function AccessManagement() {
                   <select
                     value={organizationId}
                     disabled={busy}
-                    onChange={(event) =>
+                    onChange={(event) => {
+                      const id = event.currentTarget.value;
+                      const selectedOrganization = data.organizations.find(
+                        (org) => org.id === id,
+                      );
                       void run(() =>
                         change({
-                          organizacao: event.target.value || null,
+                          organizacao:
+                            organizationReference(selectedOrganization ?? id) ||
+                            null,
                           evento: null,
                           pessoa: null,
                           q: null,
                         }),
-                      )
-                    }
+                      );
+                    }}
                   >
                     <option value="">Todas as organizações autorizadas</option>
                     {data.organizations.map((org) => (

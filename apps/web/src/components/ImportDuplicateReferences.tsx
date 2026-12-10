@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import { organizationPath } from "../lib/organization-address";
+import { useOrganizationRoute } from "./OrganizationRoute";
 import type { EventImportRow } from "../lib/participant-imports";
 import { date, statusLabels, type RegistrationStatus } from "../lib/types";
 
@@ -15,8 +17,12 @@ export function ImportDuplicateReferences({
   busy: boolean;
   onOpenRow: (rowId: string, batchId?: string) => void;
 }) {
+  const organization = useOrganizationRoute();
   const registrationLink = (id: string) =>
-    `/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventRoute)}&inscricao=${id}`;
+    organizationPath(
+      organization ?? organizationId,
+      `/inscricoes?evento=${encodeURIComponent(eventRoute)}&inscricao=${id}`,
+    );
   const identity = (data: EventImportRow["payload"]) => (
     <p>
       {data.name || "Sem nome"} · Nascimento:{" "}

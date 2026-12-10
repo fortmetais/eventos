@@ -7,6 +7,7 @@ import {
 } from "react-router-dom";
 import { CalendarDays, Plus, RefreshCw } from "lucide-react";
 import { useOrganization } from "./Organization";
+import { organizationPath } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
@@ -259,7 +260,10 @@ function MeetingList({ event }: { event: EventEdition }) {
                 <Link
                   className="meeting-list-item"
                   key={meeting.id}
-                  to={`/organizacao/${context.organizationId}/reunioes/${meeting.id}${returnContext}`}
+                  to={organizationPath(
+                    context.organization ?? context.organizationId,
+                    `/reunioes/${meeting.id}${returnContext}`,
+                  )}
                 >
                   <CalendarDays
                     className="meeting-list-icon"
@@ -343,7 +347,7 @@ function CreateMeeting({
   returnContext: string;
   onClose: () => void;
 }) {
-  const { organizationId } = useOrganization();
+  const { organizationId, organization } = useOrganization();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
@@ -440,7 +444,10 @@ function CreateMeeting({
       });
       markSaved();
       navigate(
-        `/organizacao/${organizationId}/reunioes/${detail.meeting.id}${returnContext}`,
+        organizationPath(
+          organization ?? organizationId,
+          `/reunioes/${detail.meeting.id}${returnContext}`,
+        ),
       );
     } catch (error) {
       setError(apiFieldErrorMessage(error) || (error as Error).message);
