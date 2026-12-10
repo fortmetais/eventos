@@ -37,6 +37,13 @@ const operations: Operation[] = [
   },
   {
     method: "post",
+    path: "/public/registration-account-signup/request",
+    summary: "Solicitar por e-mail o cadastro ou vínculo de uma inscrição",
+    body: "email",
+    response: "202 sem dados de inscrição ou indicação de correspondência",
+  },
+  {
+    method: "post",
     path: "/public/registration-account-invitations/{invitationId}/read",
     summary: "Consultar destinatário do convite de cadastro",
     body: "token pessoal do fragmento do link",

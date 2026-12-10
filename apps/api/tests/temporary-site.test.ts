@@ -8,7 +8,14 @@ describe("página temporária do FAC", () => {
   const app = createTemporaryApp();
   const registrationUrl =
     "https://docs.google.com/forms/d/e/1FAIpQLSe3R2cm8qVkqIzQhNlwC7PQH1s92pFVwJ8iMwcisBKeUAAgnA/viewform?pli=1";
-  it.each(["/", "/entrar", "/admin", "/inscricao/123", "/convite/abc"])(
+  it.each([
+    "/",
+    "/entrar",
+    "/cadastro",
+    "/admin",
+    "/inscricao/123",
+    "/convite/abc",
+  ])(
     "exibe a nova arte e o acesso à inscrição de campistas no caminho %s",
     async (path) => {
       const response = await request(app)

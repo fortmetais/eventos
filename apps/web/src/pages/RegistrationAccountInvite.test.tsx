@@ -110,6 +110,30 @@ describe("Convite para vincular a ficha à conta", () => {
     );
   });
 
+  it("preenche os dados para conferência quando o convite pessoal os autoriza", async () => {
+    mocks.api.mockResolvedValue({
+      ...candidate,
+      profile: { phone: "5511998765432", birthDate: "2001-09-08" },
+    });
+    render(<View />);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Confira os dados da sua inscrição",
+      }),
+    ).toBeVisible();
+    const name = screen.getByLabelText("Nome completo");
+    const phone = screen.getByLabelText("Telefone da inscrição");
+    const birth = screen.getByLabelText("Data de nascimento");
+    expect(name).toHaveValue(candidate.name);
+    expect(screen.getByLabelText("E-mail da inscrição")).toHaveValue(
+      candidate.email,
+    );
+    expect(phone).toHaveValue("(11) 99876-5432");
+    expect(birth).toHaveValue("08/09/2001");
+    for (const input of [name, phone, birth])
+      expect(input).toHaveAttribute("readonly");
+  });
+
   it("mostra indisponibilidade sem dados ou ações quando o link expira", async () => {
     mocks.api.mockRejectedValue({ status: 410, message: "PROVIDER RAW" });
     render(<View />);

@@ -133,6 +133,7 @@ describe("Fluxos públicos e painéis com o cartaz no início", () => {
 
   it.each([
     "/entrar?next=%2Fadmin",
+    "/cadastro",
     "/ENTRAR/",
     "/nova-senha",
     "/convite/test-token",

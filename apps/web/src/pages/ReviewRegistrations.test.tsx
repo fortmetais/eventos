@@ -297,6 +297,49 @@ describe("Convite para acessar a ficha existente", () => {
   });
 });
 
+describe("Cadastro por link público", () => {
+  const buttonName = "Enviar link de cadastro público";
+
+  it.each([false, true])(
+    "compartilha um só link genérico, móvel: %s",
+    async (mobile) => {
+      mobileViewport = mobile;
+      show();
+      const share = await screen.findByRole("button", { name: buttonName });
+      await userEvent.setup().click(share);
+      const dialog = screen.getByRole("dialog", {
+        name: "Link de cadastro público",
+      });
+      const whatsapp = new URL(
+        within(dialog)
+          .getByRole("link", {
+            name: "Compartilhar cadastro público no WhatsApp",
+          })
+          .getAttribute("href")!,
+      );
+      expect(whatsapp.origin + whatsapp.pathname).toBe("https://wa.me/");
+      expect(whatsapp.searchParams.get("text")).toContain(
+        `${window.location.origin}/cadastro`,
+      );
+      expect(whatsapp.searchParams.get("text")).not.toContain("Maria Teste");
+      expect(
+        mocks.api.mock.calls.some(([path]) =>
+          path.endsWith("/account-invitation"),
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it("respeita o acesso de quem gerencia a organização", async () => {
+    mocks.role = "SECRETARY";
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: buttonName }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 function show(
   url = "/organizacao/org/inscricoes?evento=event&campaign=campaign",
 ) {

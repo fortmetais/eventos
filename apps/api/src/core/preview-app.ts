@@ -75,9 +75,14 @@ export function createPreviewApp(
     }
     const withoutTrailingSlash = path.replace(/\/+$/, "");
     if (
-      ["/entrar", "/nova-senha", "/meu-perfil", "/r", "/acessos"].includes(
-        withoutTrailingSlash,
-      ) ||
+      [
+        "/entrar",
+        "/cadastro",
+        "/nova-senha",
+        "/meu-perfil",
+        "/r",
+        "/acessos",
+      ].includes(withoutTrailingSlash) ||
       [
         "/convite",
         "/admin",

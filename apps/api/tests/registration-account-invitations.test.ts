@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { PrismaClient } from "@prisma/client";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { RegistrationAccountInvitationsService } from "../src/modules/registrations/registration-account-invitations.service.js";
 
 vi.mock(
@@ -19,18 +19,22 @@ function fixture() {
     snapshot: {} as { email?: string; contactEmail?: string },
     person: {
       name: "Participante de Teste",
-      email: null,
+      email: null as string | null,
       phone: "44999991111",
+      birthDate: new Date("1995-08-04T00:00:00.000Z"),
     },
   };
   type Details = { state: string; [key: string]: unknown };
   type Audit = { id: string; details: Details; [key: string]: unknown };
   const audits = new Map<string, Audit>();
+  const matches = [{ registrationId: registration.id, organizationId }];
   const db = {
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn(async (query: TemplateStringsArray) =>
+      query.join("").includes("LIMIT 2") ? matches : [],
+    ),
     $transaction: async (execute: (tx: unknown) => Promise<unknown>) =>
       execute(db),
-    account: { upsert: vi.fn() },
+    account: { upsert: vi.fn(), createMany: vi.fn() },
     registration: {
       findFirst: async () => registration,
       updateMany: vi.fn(async ({ data }: { data: { accountId: string } }) => {
@@ -39,8 +43,12 @@ function fixture() {
       }),
     },
     auditLog: {
-      findFirst: async ({ where }: { where: { id: string } }) =>
-        audits.get(where.id) ?? null,
+      findFirst: async ({ where }: { where: { id?: string } }) =>
+        where.id
+          ? (audits.get(where.id) ?? null)
+          : ([...audits.values()]
+              .reverse()
+              .find((audit) => audit.details.delivery === "EMAIL") ?? null),
       findMany: async () =>
         [...audits.values()].filter(
           (audit) => audit.details.state === "ACTIVE",
@@ -76,6 +84,7 @@ function fixture() {
     createAccount,
     audits,
     db,
+    matches,
     issue: (input: { email?: string; renew?: boolean }) =>
       service.issue(organizationId, registration.id, actorId, input),
     revoke: () => service.revoke(organizationId, registration.id, actorId),
@@ -209,3 +218,254 @@ describe("convite pessoal da inscrição", () => {
     expect(createAccount).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("cadastro genérico por e-mail", () => {
+  afterEach(() => vi.useRealTimers());
+  const address = "participante@example.test";
+
+  it("responde sem dados e permite conferir os dados básicos somente com o link enviado", async () => {
+    const { service, registration, audits } = fixture();
+    const send = vi
+      .fn<(email: string, link: string) => Promise<boolean>>()
+      .mockResolvedValue(true);
+    registration.snapshot.contactEmail = address;
+    await expect(
+      service.requestPublicSignup(` ${address.toUpperCase()} `, send),
+    ).resolves.toBeUndefined();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toBe(address);
+    const { id, token } = credentials(send.mock.calls[0][1]);
+    expect(audits.get(id)?.details).toMatchObject({
+      state: "ACTIVE",
+      delivery: "EMAIL",
+    });
+    expect(JSON.stringify([...audits.values()])).not.toContain(token);
+    await expect(service.read(id, "A".repeat(43))).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(service.read(id, token)).resolves.toEqual({
+      email: address,
+      name: "Participante de Teste",
+      profile: { phone: "44999991111", birthDate: "1995-08-04" },
+    });
+    await expect(
+      service.signup(id, token, "senha longa para teste"),
+    ).resolves.toEqual({
+      email: address,
+      linked: true,
+    });
+    expect(registration.accountId).toBeTruthy();
+    expect(audits.get(id)?.details).toMatchObject({
+      state: "ACCEPTED",
+      acceptedAccountId: registration.accountId,
+    });
+    await expect(service.read(id, token)).rejects.toMatchObject({
+      status: 410,
+    });
+  });
+
+  it("ignora endereços sem ficha, compartilhados ou divergentes de um e-mail corrigido", async () => {
+    const { service, registration, matches, audits } = fixture();
+    const send = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    registration.snapshot = {
+      contactEmail: "outro@example.test",
+      email: address,
+    };
+    await service.requestPublicSignup(address, send);
+    registration.snapshot.contactEmail = address;
+
+    const original = matches[0];
+    matches.push({ ...original, registrationId: randomUUID() });
+    await service.requestPublicSignup(address, send);
+    matches.length = 0;
+    await service.requestPublicSignup(address, send);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(audits.size).toBe(0);
+  });
+
+  it("limita os reenvios e preserva a validade independente do convite pessoal", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T15:00:00Z"));
+    const { service, registration, issue, revoke } = fixture();
+    const send = vi
+      .fn<(email: string, link: string) => Promise<boolean>>()
+      .mockResolvedValue(true);
+    registration.person.email = address;
+    const personal = credentials((await issue({})).link);
+    await service.requestPublicSignup(address, send);
+    await service.requestPublicSignup(address, send);
+    expect(send).toHaveBeenCalledTimes(1);
+    const emailed = credentials(send.mock.calls[0][1]);
+
+    vi.advanceTimersByTime(2 * 60 * 1000);
+    await service.requestPublicSignup(address, send);
+    expect(send.mock.calls[1][1]).toBe(send.mock.calls[0][1]);
+    const renewed = credentials((await issue({ renew: true })).link);
+    await expect(
+      service.read(personal.id, personal.token),
+    ).rejects.toMatchObject({ status: 410 });
+    await expect(
+      service.read(emailed.id, emailed.token),
+    ).resolves.toMatchObject({ email: address });
+
+    vi.advanceTimersByTime(28 * 60 * 1000);
+    await expect(service.read(emailed.id, emailed.token)).rejects.toMatchObject(
+      { status: 410 },
+    );
+    await expect(service.read(renewed.id, renewed.token)).resolves.toEqual({
+      email: address,
+      name: "Participante de Teste",
+    });
+
+    await service.requestPublicSignup(address, send);
+    const fresh = credentials(send.mock.calls[2][1]);
+    await revoke();
+    await expect(service.read(fresh.id, fresh.token)).rejects.toMatchObject({
+      status: 410,
+    });
+  });
+
+  it("revalida a correspondência no uso do link", async () => {
+    const { service, registration, matches, createAccount } = fixture();
+    const send = vi
+      .fn<(email: string, link: string) => Promise<boolean>>()
+      .mockResolvedValue(true);
+    registration.person.email = address;
+    await service.requestPublicSignup(address, send);
+    const { id, token } = credentials(send.mock.calls[0][1]);
+    matches.push({ ...matches[0], registrationId: randomUUID() });
+    await expect(service.read(id, token)).rejects.toMatchObject({
+      status: 410,
+    });
+    await expect(
+      service.signup(id, token, "senha longa para teste"),
+    ).rejects.toMatchObject({ status: 410 });
+    expect(createAccount).not.toHaveBeenCalled();
+  });
+});
+
+const databaseUrl = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
+(databaseUrl ? describe : describe.skip)(
+  "correspondência de cadastro no banco descartável",
+  () => {
+    if (
+      databaseUrl &&
+      (!["localhost", "127.0.0.1"].includes(new URL(databaseUrl).hostname) ||
+        new URL(databaseUrl).pathname !== "/fac_registration_invitations_tests")
+    )
+      throw new Error(
+        "Use somente fac_registration_invitations_tests local e descartável.",
+      );
+    const db = new PrismaClient({
+      datasourceUrl:
+        databaseUrl ??
+        "postgresql://fac_test@127.0.0.1:1/fac_registration_invitations_tests",
+    });
+    afterAll(async () => db.$disconnect());
+
+    it("prioriza o e-mail de contato, reconhece importadas e ignora coincidências de endereços", async () => {
+      const organization = await db.organization.create({
+        data: {
+          name: "Cadastro público fictício",
+          city: "Loanda",
+          state: "PR",
+          contact: "Fictício",
+        },
+      });
+      const type = await db.eventType.create({
+        data: { organizationId: organization.id, name: "FAC" },
+      });
+      const event = await db.event.create({
+        data: {
+          organizationId: organization.id,
+          typeId: type.id,
+          name: "FAC fictício",
+          city: "Loanda",
+          location: "Fictício",
+          description: "Evento fictício",
+          status: "PUBLISHED",
+          startsAt: new Date("2030-03-01"),
+          endsAt: new Date("2030-03-03"),
+        },
+      });
+      const campaign = await db.campaign.create({
+        data: {
+          eventId: event.id,
+          kind: "VOLUNTEER",
+          opensAt: new Date("2030-01-01"),
+          closesAt: new Date("2030-01-31"),
+        },
+      });
+      const form = await db.formVersion.create({
+        data: {
+          campaignId: campaign.id,
+          version: 1,
+          publishedAt: new Date(),
+          config: {},
+        },
+      });
+      const mail = `atual-${randomUUID()}@example.test`;
+      const original = `anterior-${randomUUID()}@example.test`;
+      const birthDate = new Date("1999-08-04");
+      const phone = "44999995555";
+      const addRegistration = (contactEmail: string) =>
+        db.registration.create({
+          data: {
+            campaign: { connect: { id: campaign.id } },
+            form: { connect: { id: form.id } },
+            protocol: randomUUID(),
+            origin: "IMPORT",
+            importData: {},
+            snapshot: { email: original, contactEmail },
+            person: {
+              create: {
+                organizationId: organization.id,
+                email: original,
+                name: "Pessoa de teste",
+                birthDate,
+                phone,
+              },
+            },
+          },
+        });
+      const imported = await addRegistration(` ${mail.toUpperCase()} `);
+      const duplicate = await addRegistration(mail);
+      const newAccountId = randomUUID();
+      const service = new RegistrationAccountInvitationsService(
+        db,
+        "segredo exclusivo do teste local descartável",
+        "https://fac.example.test",
+        async () => newAccountId,
+      );
+      const send = vi
+        .fn<(email: string, link: string) => Promise<boolean>>()
+        .mockResolvedValue(true);
+      await service.requestPublicSignup(original, send);
+      await service.requestPublicSignup(mail, send);
+      expect(send).not.toHaveBeenCalled();
+
+      await db.registration.update({
+        where: { id: duplicate.id },
+        data: { status: "CANCELLED" },
+      });
+      await service.requestPublicSignup(mail, send);
+      expect(send).toHaveBeenCalledTimes(1);
+      const { id, token } = credentials(send.mock.calls[0][1]);
+      await expect(service.read(id, token)).resolves.toEqual({
+        email: mail,
+        name: "Pessoa de teste",
+        profile: { phone, birthDate: "1999-08-04" },
+      });
+      await expect(
+        service.signup(id, token, "senha longa para teste"),
+      ).resolves.toEqual({ email: mail, linked: true });
+      await expect(
+        db.registration.findUnique({ where: { id: imported.id } }),
+      ).resolves.toMatchObject({ accountId: newAccountId });
+      await expect(
+        db.registration.findUnique({ where: { id: duplicate.id } }),
+      ).resolves.toMatchObject({ accountId: null });
+    });
+  },
+);

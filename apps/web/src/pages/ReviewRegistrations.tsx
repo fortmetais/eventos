@@ -35,6 +35,7 @@ import { Modal } from "../components/Modal";
 import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
 import { RegistrationDetail } from "../components/RegistrationDetail";
 import { RegistrationInvite } from "../components/RegistrationInvite";
+import { RegistrationPublicSignupShare } from "../components/RegistrationPublicSignupShare";
 import { RegistrationShareActions } from "../components/RegistrationShareActions";
 import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
@@ -1489,6 +1490,7 @@ export function ReviewRegistrations() {
               role="tabpanel"
               aria-labelledby="review-registrations-tab"
             >
+              {canInviteAccount && <RegistrationPublicSignupShare />}
               <div className="panel review-controls">
                 <div
                   className={`review-toolbar${isMobile ? " review-mobile-controls" : ""}`}

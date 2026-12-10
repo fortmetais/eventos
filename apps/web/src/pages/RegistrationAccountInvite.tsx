@@ -9,10 +9,13 @@ import {
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { formatBrazilianPhone } from "../lib/phone";
+import { date } from "../lib/types";
 
 interface InvitePreview {
   email: string;
   name: string;
+  profile?: { phone?: string; birthDate?: string };
 }
 
 interface InviteSignup {
@@ -244,12 +247,41 @@ function RegistrationAccountInviteForm({
         <Notice>{current.error}</Notice>
       ) : candidate ? (
         <section className="panel">
-          <p>
-            Inscrição de <strong>{candidate.name}</strong>
-          </p>
-          <p>
-            E-mail do convite: <strong>{candidate.email}</strong>
-          </p>
+          {candidate.profile ? (
+            <>
+              <h2>Confira os dados da sua inscrição</h2>
+              <Field label="Nome completo">
+                <input value={candidate.name} readOnly />
+              </Field>
+              <Field label="E-mail da inscrição">
+                <input type="email" value={candidate.email} readOnly />
+              </Field>
+              {candidate.profile.phone && (
+                <Field label="Telefone da inscrição">
+                  <input
+                    type="tel"
+                    value={formatBrazilianPhone(candidate.profile.phone)}
+                    readOnly
+                  />
+                </Field>
+              )}
+              {candidate.profile.birthDate && (
+                <Field label="Data de nascimento">
+                  <input value={date(candidate.profile.birthDate)} readOnly />
+                </Field>
+              )}
+              <p>Se precisar corrigir algum dado, fale com a organização.</p>
+            </>
+          ) : (
+            <>
+              <p>
+                Inscrição de <strong>{candidate.name}</strong>
+              </p>
+              <p>
+                E-mail do convite: <strong>{candidate.email}</strong>
+              </p>
+            </>
+          )}
           {error && <Notice>{error}</Notice>}
           {auth.session && auth.access ? (
             sameAccount ? (

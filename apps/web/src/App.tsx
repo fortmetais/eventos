@@ -23,6 +23,11 @@ const NewPassword = lazy(() =>
 const Registration = lazy(() =>
   import("./pages/Registration").then((m) => ({ default: m.Registration })),
 );
+const PublicAccountSignup = lazy(() =>
+  import("./pages/PublicAccountSignup").then((m) => ({
+    default: m.PublicAccountSignup,
+  })),
+);
 const RegistrationAccountInvite = lazy(() =>
   import("./pages/RegistrationAccountInvite").then((m) => ({
     default: m.RegistrationAccountInvite,
@@ -175,6 +180,7 @@ export function App() {
               <Route path="eventos" element={<Explore />} />
               <Route path="eventos/:id" element={<EventDetail />} />
               <Route path="inscricao/:campaignId" element={<Registration />} />
+              <Route path="cadastro" element={<PublicAccountSignup />} />
               <Route
                 path="cadastro/inscricao/:invitationId"
                 element={<RegistrationAccountInvite />}

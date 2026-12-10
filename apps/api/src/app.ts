@@ -54,7 +54,10 @@ import { RegistrationStage } from "./core/registration-stage.js";
 import { DepartmentsRepository } from "./modules/events/departments.repository.js";
 import {
   decisionEmailSender,
+  registrationSignupMailer,
+  smtpMailConfigured,
   type DecisionEmailSender,
+  type RegistrationSignupMailer,
 } from "./core/decision-mail.js";
 import { DecisionNoticesService } from "./modules/registrations/decision-notices.service.js";
 import { decisionNoticesRoutes } from "./modules/registrations/decision-notices.routes.js";
@@ -101,6 +104,7 @@ export function createApp(
     camperRegistrationsEnabled?: boolean;
     registrationPrefillEnabled?: boolean;
     decisionEmail?: DecisionEmailSender;
+    registrationSignupMailer?: RegistrationSignupMailer;
     decisionLinkSecret?: string;
     invitationLinkSecret?: string;
     decisionNotificationsEnabled?: boolean;
@@ -273,12 +277,18 @@ export function createApp(
       });
     },
   );
+  const accountInvitationSecret =
+    dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET;
+  const sendPublicSignup = accountInvitationSecret
+    ? (dependencies.registrationSignupMailer ??
+      (smtpMailConfigured() ? registrationSignupMailer : undefined))
+    : undefined;
   app.use(
     "/api/v1",
     registrationAccountInvitationsRoutes(
       new RegistrationAccountInvitationsService(
         db,
-        dependencies.invitationLinkSecret ?? config.REGISTRATION_LINK_SECRET,
+        accountInvitationSecret,
         config.WEB_URL,
         dependencies.passwordAccountCreator,
       ),
@@ -287,6 +297,7 @@ export function createApp(
       limit,
       accountCreationLimit,
       accessOptions,
+      sendPublicSignup,
     ),
   );
   app.post("/api/v1/me/first-password", auth, limit, async (req, res) => {

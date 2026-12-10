@@ -3009,6 +3009,16 @@ td strong {
   padding: 20px;
   margin-bottom: 20px;
 }
+.review-public-signup-action {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.review-public-signup-action .button {
+  min-height: 44px;
+  max-width: 100%;
+  text-align: left;
+}
 .review-toolbar {
   display: flex;
   gap: 12px;
