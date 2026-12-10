@@ -2,6 +2,7 @@ import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../lib/api";
+import { eventReference } from "../lib/event-presentation";
 import type { Registration } from "../lib/types";
 import type {
   EventImportBatch,
@@ -1044,7 +1045,7 @@ export function EventParticipantImportWizard({
                         <ImportDuplicateReferences
                           row={editing}
                           organizationId={organizationId}
-                          eventId={batch.campaign.event.id}
+                          eventRoute={eventReference(batch.campaign.event)}
                           busy={busy}
                           onOpenRow={openRelatedRow}
                         />
@@ -1415,7 +1416,7 @@ export function EventParticipantImportWizard({
                       <ImportDuplicateReferences
                         row={row}
                         organizationId={organizationId}
-                        eventId={batch.campaign.event.id}
+                        eventRoute={eventReference(batch.campaign.event)}
                         busy={busy}
                         onOpenRow={openRelatedRow}
                       />
@@ -1510,7 +1511,7 @@ export function EventParticipantImportWizard({
                     </button>
                     <Link
                       className="button primary"
-                      to={`/organizacao/${organizationId}/inscricoes?evento=${batch.campaign.event.id}&campaign=${batch.campaign.id}`}
+                      to={`/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventReference(batch.campaign.event))}&campaign=${batch.campaign.id}`}
                     >
                       Abrir gestão de inscrições
                     </Link>

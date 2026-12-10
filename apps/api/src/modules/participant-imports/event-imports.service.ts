@@ -545,6 +545,7 @@ export class EventImportsService {
         id: batch.campaignId,
         event: {
           id: batch.campaign!.event.id,
+          slug: batch.campaign!.event.slug,
           name: batch.campaign!.event.name,
           startsAt: batch.campaign!.event.startsAt,
         },

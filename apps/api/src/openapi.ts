@@ -159,7 +159,14 @@ const operations: Operation[] = [
     path: "/access-management",
     security: "account",
     summary: "Consultar árvore de acessos dentro do alcance do gestor",
-    query: ["organizationId", "eventId", "q", "page", "pageSize"],
+    query: [
+      "organizationId",
+      "eventId",
+      "eventReference",
+      "q",
+      "page",
+      "pageSize",
+    ],
   },
   {
     method: "get",
@@ -167,7 +174,7 @@ const operations: Operation[] = [
     security: "account",
     summary:
       "Consultar vínculos, capacidades e histórico de ACCOUNT ou REGISTRATION",
-    query: ["organizationId", "eventId"],
+    query: ["organizationId", "eventId", "eventReference"],
   },
   {
     method: "get",

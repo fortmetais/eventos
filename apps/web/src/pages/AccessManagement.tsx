@@ -21,6 +21,11 @@ import { api, ApiError } from "../lib/api";
 import { useRemote } from "../lib/hooks";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
+import {
   accessBranches,
   accessTree,
   coordinationRoleLabels,
@@ -78,7 +83,7 @@ export function AccessManagement() {
   const { organizationId: routeOrganization } = useParams();
   const [search, setSearch] = useSearchParams();
   const organizationId = routeOrganization ?? search.get("organizacao") ?? "";
-  const eventId = search.get("evento") ?? "";
+  const requestedEvent = search.get("evento") ?? "";
   const searchQuery = search.get("q") ?? "";
   const selected = parseSubject(search.get("pessoa"));
   const selectedKey = selected ? subjectKey(selected) : "";
@@ -87,7 +92,7 @@ export function AccessManagement() {
   const [query, setQuery] = useState(searchQuery);
   const requestQuery = new URLSearchParams();
   if (organizationId) requestQuery.set("organizationId", organizationId);
-  if (eventId) requestQuery.set("eventId", eventId);
+  if (requestedEvent) requestQuery.set("eventReference", requestedEvent);
   if (searchQuery) requestQuery.set("q", searchQuery);
   requestQuery.set("pageSize", "50");
   const path = `/access-management?${requestQuery}`;
@@ -135,7 +140,7 @@ export function AccessManagement() {
   const compact = useCompactAccess();
   const detailQuery = new URLSearchParams();
   if (organizationId) detailQuery.set("organizationId", organizationId);
-  if (eventId) detailQuery.set("eventId", eventId);
+  if (requestedEvent) detailQuery.set("eventReference", requestedEvent);
   const detail = useRemote<AccessSubjectResponse>(
     selected
       ? `/access-management/subjects/${selected.kind}/${encodeURIComponent(selected.id)}?${detailQuery}`
@@ -222,7 +227,8 @@ export function AccessManagement() {
     data?.events.filter(
       (item) => !organizationId || item.organizationId === organizationId,
     ) ?? [];
-  const currentEvent = data?.events.find((item) => item.id === eventId);
+  const currentEvent = findEventByReference(visibleEvents, requestedEvent);
+  useCanonicalEventSearch(currentEvent);
   useEffect(() => {
     setAngelsDraft((previous) => {
       if (
@@ -941,7 +947,7 @@ export function AccessManagement() {
               )}
               <Field label="Evento">
                 <select
-                  value={eventId}
+                  value={currentEvent ? eventReference(currentEvent) : ""}
                   disabled={busy}
                   onChange={(event) =>
                     void run(() =>
@@ -955,7 +961,7 @@ export function AccessManagement() {
                 >
                   <option value="">Todos os eventos autorizados</option>
                   {visibleEvents.map((event) => (
-                    <option key={event.id} value={event.id}>
+                    <option key={event.id} value={eventReference(event)}>
                       {event.name}
                     </option>
                   ))}

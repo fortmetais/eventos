@@ -139,8 +139,8 @@ beforeEach(() => {
       ) => {
         if (url.endsWith("/events"))
           return [
-            { id: "event", name: "FAC Exemplo" },
-            { id: "other-event", name: "Outro evento privado" },
+            { id: "event", slug: "3-fac-2027", name: "FAC Exemplo" },
+            { id: "other-event", slug: "outro-fac", name: "Outro evento privado" },
           ];
         if (url.endsWith("/meeting-options")) return { groups };
         if (url.includes("/meeting-options/candidates"))
@@ -212,10 +212,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 function Location() {
+  const { pathname, search, hash } = useLocation();
   return (
     <output aria-label="URL atual">
-      {useLocation().pathname}
-      {useLocation().search}
+      {pathname}
+      {search}
+      {hash}
     </output>
   );
 }
@@ -248,12 +250,17 @@ function view(url = "/reunioes/meeting?evento=event") {
 
 describe("Gestão de reuniões", () => {
   it("exibe somente eventos autorizados e preserva filtros e contexto nos links", async () => {
-    view("/reunioes?evento=event&status=OPEN&q=Prepara%C3%A7%C3%A3o");
+    view("/reunioes?evento=event&status=OPEN&q=Prepara%C3%A7%C3%A3o#lista");
     expect(
       await screen.findByRole("link", { name: /Preparação da equipe/ }),
     ).toHaveAttribute(
       "href",
-      expect.stringContaining("evento=event&status=OPEN"),
+      "/organizacao/org/reunioes/meeting?evento=3-fac-2027&status=OPEN&q=Prepara%C3%A7%C3%A3o#lista",
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("URL atual")).toHaveTextContent(
+        "/reunioes?evento=3-fac-2027&status=OPEN&q=Prepara%C3%A7%C3%A3o#lista",
+      ),
     );
     expect(
       screen.queryByRole("option", { name: "Outro evento privado" }),
@@ -262,9 +269,29 @@ describe("Gestão de reuniões", () => {
       "OPEN",
     );
     expect(mocks.api).toHaveBeenCalledWith(
-      expect.stringContaining("status=OPEN"),
+      `${base}?pageSize=20&q=Prepara%C3%A7%C3%A3o&status=OPEN`,
       expect.anything(),
     );
+  });
+  it("abre o detalhe pelo nome curto e mantém o contexto ao voltar", async () => {
+    view("/reunioes/meeting?evento=3-fac-2027&status=OPEN&page=2#lista");
+    expect(
+      await screen.findByRole("heading", { name: "Preparação da equipe" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Voltar às reuniões" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org/reunioes?evento=3-fac-2027&status=OPEN&page=2#lista",
+    );
+    expect(mocks.api).toHaveBeenCalledWith(path, expect.anything());
+  });
+  it("recusa o nome curto de um evento sem permissão para o detalhe", async () => {
+    view("/reunioes/meeting?evento=outro-fac");
+    expect(await screen.findByText(/Evento indisponível/)).toBeVisible();
+    expect(mocks.api.mock.calls.map(([url]) => url)).toEqual([
+      "/organizations/org/events",
+    ]);
   });
   it("não consulta reuniões quando o módulo está desativado ou falta permissão", async () => {
     mocks.enabled = false;

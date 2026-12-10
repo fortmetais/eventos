@@ -1,14 +1,19 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { CalendarDays, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { Link } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import { EventPresentationEditor } from "../components/EventPresentationEditor";
-import { normalizeEventSlug, publicEventPath } from "../lib/event-presentation";
-import { date, dateTime, type EventEdition } from "../lib/types";
+import { AdminEventCard } from "../components/AdminEventCard";
+import {
+  eventReference,
+  normalizeEventSlug,
+  publicEventPath,
+} from "../lib/event-presentation";
+import type { EventEdition } from "../lib/types";
 import { canOrganizationAction } from "../lib/organization-permissions";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import {
@@ -479,100 +484,63 @@ export function EventSetups() {
           </button>
         </>
       ) : state.data?.length ? (
-        state.data.map((event) => (
-          <section className="panel event-preparation-card" key={event.id}>
-            {event.imageUrl && (
-              <img
-                className="event-artwork-thumbnail"
-                src={event.imageThumbnailUrl || event.imageUrl}
-                loading="lazy"
-                decoding="async"
-                alt={`Arte de ${event.name}`}
+        <div className="review-event-grid">
+          {state.data.map((event) => {
+            const reference = encodeURIComponent(eventReference(event));
+            const canViewPublicPage =
+              event.status === "PUBLISHED" || event.status === "COMPLETED";
+            const canEditForms =
+              editable &&
+              (event.status === "DRAFT" || event.status === "PUBLISHED");
+
+            return (
+              <AdminEventCard
+                key={event.id}
+                event={event}
+                draftLabel="Em preparação"
+                actions={
+                  (editable || canViewPublicPage) && (
+                    <>
+                      {editable && (
+                        <button
+                          className="button outline"
+                          disabled={busy}
+                          onClick={() => begin(event)}
+                        >
+                          Editar evento
+                        </button>
+                      )}
+                      {canViewPublicPage && (
+                        <Link
+                          className="button outline"
+                          to={publicEventPath(event)}
+                        >
+                          Ver página do evento
+                        </Link>
+                      )}
+                      {canEditForms && auth.volunteerRegistrationsEnabled && (
+                        <Link
+                          className="button outline"
+                          to={`/organizacao/${organizationId}/eventos/${reference}/ficha-servos`}
+                        >
+                          Ficha de servos
+                        </Link>
+                      )}
+                      {canEditForms && auth.camperRegistrationsEnabled && (
+                        <Link
+                          className="button outline"
+                          to={`/organizacao/${organizationId}/eventos/${reference}/ficha-campistas`}
+                        >
+                          Ficha de campistas
+                        </Link>
+                      )}
+                    </>
+                  )
+                }
               />
-            )}
-            <div className="event-preparation-info">
-              <span className="eyebrow">
-                {event.type.name} ·{" "}
-                {event.status === "DRAFT"
-                  ? "Em preparação"
-                  : {
-                      PUBLISHED: "Publicado",
-                      CANCELLED: "Cancelado",
-                      COMPLETED: "Realizado",
-                    }[event.status]}
-              </span>
-              <h2>{event.name}</h2>
-              <p>
-                <CalendarDays size={15} /> {date(event.startsAt)}
-                {event.startsAt !== event.endsAt
-                  ? ` até ${date(event.endsAt)}`
-                  : ""}{" "}
-                · {event.city}
-              </p>
-              <p>{event.location}</p>
-              {event.teams?.length > 0 && (
-                <p className="department-summary">
-                  {event.teams
-                    .map(
-                      (team) =>
-                        `${team.name}: ${team.capacity == null ? "vagas a definir" : `${team.capacity} vagas`}`,
-                    )
-                    .join(" · ")}
-                </p>
-              )}
-              {event.departmentsReady === false && (
-                <Notice kind="info">
-                  O cadastro de departamentos aguarda a atualização do banco
-                  pelo SQL 08.
-                </Notice>
-              )}
-              {event.campaigns.map((c) => (
-                <div className="period-summary" key={c.id}>
-                  <strong>
-                    {c.kind === "VOLUNTEER" ? "Servos" : "Campistas"}
-                  </strong>
-                  <span>
-                    {dateTime(c.opensAt)} até {dateTime(c.closesAt)}
-                  </span>
-                </div>
-              ))}
-              {editable && (
-                <button
-                  className="button outline"
-                  disabled={busy}
-                  onClick={() => begin(event)}
-                >
-                  Editar evento
-                </button>
-              )}
-              {["PUBLISHED", "COMPLETED"].includes(event.status) && (
-                <Link className="button outline" to={publicEventPath(event)}>
-                  Ver página do evento
-                </Link>
-              )}
-              {editable &&
-                auth.volunteerRegistrationsEnabled &&
-                ["DRAFT", "PUBLISHED"].includes(event.status) && (
-                  <Link
-                    className="button outline"
-                    to={`/organizacao/${organizationId}/eventos/${event.id}/ficha-servos`}
-                  >
-                    Ficha de servos
-                  </Link>
-                )}
-              {editable &&
-                auth.camperRegistrationsEnabled &&
-                ["DRAFT", "PUBLISHED"].includes(event.status) && (
-                  <Link
-                    className="button outline"
-                    to={`/organizacao/${organizationId}/eventos/${event.id}/ficha-campistas`}
-                  >
-                    Ficha de campistas
-                  </Link>
-                )}
-            </div>
-          </section>
-        ))
+            );
+          })}
+        </div>
       ) : (
         <Empty title="Prepare seu primeiro evento">
           Cadastre o encontro e defina quando servos e campistas poderão se

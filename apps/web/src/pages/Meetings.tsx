@@ -1,10 +1,20 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { CalendarDays, Plus, RefreshCw } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
 import {
   canOrganizationAction,
   hasOrganizationAction,
@@ -30,8 +40,10 @@ import "./Meetings.css";
 export function Meetings() {
   const context = useOrganization();
   const auth = useAuth();
-  const [params, setParams] = useSearchParams();
-  const eventId = params.get("evento") ?? "";
+  const [params] = useSearchParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const reference = params.get("evento");
   const enabled = auth.meetingsEnabled === true;
   const allowed = hasOrganizationAction(context, "meeting.read");
   const events = useRemote<EventEdition[]>(
@@ -43,13 +55,15 @@ export function Meetings() {
     events.data?.filter((event) =>
       canOrganizationAction(context, "meeting.read", event.id),
     ) ?? [];
+  const event = findEventByReference(available, reference);
+  const firstReference = available[0] ? eventReference(available[0]) : "";
+  useCanonicalEventSearch(event);
   useEffect(() => {
-    if (!eventId && available.length) {
-      const next = new URLSearchParams(params);
-      next.set("evento", available[0].id);
-      setParams(next, { replace: true });
-    }
-  }, [eventId, events.data, context.authorization]);
+    if (reference || !firstReference) return;
+    const next = new URLSearchParams(params);
+    next.set("evento", firstReference);
+    navigate({ search: `?${next}`, hash }, { replace: true });
+  }, [reference, firstReference, params, hash, navigate]);
   if (!enabled)
     return (
       <Notice kind="info">O módulo de reuniões ainda não está ativado.</Notice>
@@ -68,17 +82,17 @@ export function Meetings() {
       <section className="panel meetings-event">
         <Field label="Evento">
           <select
-            value={eventId}
+            value={event ? eventReference(event) : ""}
             disabled={events.loading}
             onChange={(event) => {
               const next = new URLSearchParams();
               if (event.target.value) next.set("evento", event.target.value);
-              setParams(next);
+              navigate({ search: next.size ? `?${next}` : "", hash });
             }}
           >
             <option value="">Selecione um evento</option>
             {available.map((event) => (
-              <option key={event.id} value={event.id}>
+              <option key={event.id} value={eventReference(event)}>
                 {event.name}
               </option>
             ))}
@@ -92,24 +106,28 @@ export function Meetings() {
           Seu vínculo atual não permite gerenciar reuniões de um evento.
         </Empty>
       )}
-      {eventId && available.some((event) => event.id === eventId) && (
+      {event && (
         <MeetingList
-          key={`${context.organizationId}:${eventId}`}
-          eventId={eventId}
+          key={`${context.organizationId}:${event.id}`}
+          event={event}
         />
       )}
-      {eventId &&
-        events.data &&
-        !available.some((event) => event.id === eventId) && (
-          <Notice>Evento indisponível para o seu acesso.</Notice>
-        )}
+      {reference && events.data && !event && (
+        <Notice>Evento indisponível para o seu acesso.</Notice>
+      )}
     </div>
   );
 }
 
-function MeetingList({ eventId }: { eventId: string }) {
+function MeetingList({ event }: { event: EventEdition }) {
   const context = useOrganization();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const eventId = event.id;
+  const linkParams = new URLSearchParams(params);
+  linkParams.set("evento", eventReference(event));
+  const returnContext = `?${linkParams}${hash}`;
   const [create, setCreate] = useState(false);
   const [search, setSearch] = useState(params.get("q") ?? "");
   const base = meetingBase(context.organizationId, eventId);
@@ -129,11 +147,11 @@ function MeetingList({ eventId }: { eventId: string }) {
     return () => window.clearTimeout(timer);
   }, [search]);
   function filter(key: string, value: string) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(linkParams);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "page") next.delete("page");
-    setParams(next, { replace: key === "q" });
+    navigate({ search: `?${next}`, hash }, { replace: key === "q" });
   }
   const page = list.data?.page ?? Math.max(1, Number(params.get("page")) || 1);
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 20));
@@ -238,7 +256,7 @@ function MeetingList({ eventId }: { eventId: string }) {
                 <Link
                   className="meeting-list-item"
                   key={meeting.id}
-                  to={`/organizacao/${context.organizationId}/reunioes/${meeting.id}?${params}`}
+                  to={`/organizacao/${context.organizationId}/reunioes/${meeting.id}${returnContext}`}
                 >
                   <CalendarDays
                     className="meeting-list-icon"
@@ -303,6 +321,7 @@ function MeetingList({ eventId }: { eventId: string }) {
         <CreateMeeting
           base={base}
           groups={options.data.groups}
+          returnContext={returnContext}
           onClose={() => setCreate(false)}
         />
       )}
@@ -313,14 +332,15 @@ function MeetingList({ eventId }: { eventId: string }) {
 function CreateMeeting({
   base,
   groups,
+  returnContext,
   onClose,
 }: {
   base: string;
   groups: MeetingGroup[];
+  returnContext: string;
   onClose: () => void;
 }) {
   const { organizationId } = useOrganization();
-  const [params] = useSearchParams();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
@@ -375,7 +395,7 @@ function CreateMeeting({
       });
       markSaved();
       navigate(
-        `/organizacao/${organizationId}/reunioes/${detail.meeting.id}?${params}`,
+        `/organizacao/${organizationId}/reunioes/${detail.meeting.id}${returnContext}`,
       );
     } catch (error) {
       setError(apiFieldErrorMessage(error) || (error as Error).message);

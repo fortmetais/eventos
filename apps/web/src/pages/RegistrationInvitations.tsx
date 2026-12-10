@@ -5,6 +5,11 @@ import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
 import { canOrganizationAction } from "../lib/organization-permissions";
 import { formatBrazilianPhone } from "../lib/phone";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
@@ -25,7 +30,7 @@ export function RegistrationInvitations() {
   const context = useOrganization();
   const auth = useAuth();
   const [params] = useSearchParams();
-  const eventId = params.get("evento") ?? "";
+  const eventRoute = params.get("evento");
   const campaignId = params.get("campaign") ?? params.get("campanha") ?? "";
   const allowed = canOrganizationAction(context, "organization.manage");
   const events = useRemote<EventEdition[]>(
@@ -33,7 +38,8 @@ export function RegistrationInvitations() {
       ? `/organizations/${context.organizationId}/events`
       : null,
   );
-  const event = events.data?.find((item) => item.id === eventId);
+  const event = findEventByReference(events.data, eventRoute);
+  useCanonicalEventSearch(event);
   const campaign = event?.campaigns.find((item) => item.id === campaignId);
   if (!allowed)
     return (
@@ -94,6 +100,7 @@ function InvitationWorkspace({
   campaign: Campaign;
 }) {
   const [params, setParams] = useSearchParams();
+  const registrationPath = `/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventReference(event))}&campaign=${campaign.id}`;
   const base = registrationInvitationBase(organizationId, campaign.id);
   const page = Math.max(1, Number.parseInt(params.get("page") ?? "1", 10) || 1);
   const teams = useRemote<Team[]>(
@@ -183,7 +190,7 @@ function InvitationWorkspace({
     <div className="registration-invitations-page">
       <Link
         className="text-button registration-invitations-back"
-        to={`/organizacao/${organizationId}/inscricoes?evento=${event.id}&campaign=${campaign.id}`}
+        to={registrationPath}
       >
         <ArrowLeft size={16} aria-hidden="true" /> Voltar às inscrições
       </Link>
@@ -299,7 +306,7 @@ function InvitationWorkspace({
               teamLabel={teamLabel}
               base={base}
               closed={closed}
-              registrationPath={`/organizacao/${organizationId}/inscricoes?evento=${event.id}&campaign=${campaign.id}`}
+              registrationPath={registrationPath}
               onChanged={changed}
             />
           ))

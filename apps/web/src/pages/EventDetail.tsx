@@ -1,12 +1,16 @@
-import { useParams, Link } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { CalendarDays, Church, MapPin, Heart, Users } from "lucide-react";
 import { useRemote } from "../lib/hooks";
+import { eventReference, publicEventPath } from "../lib/event-presentation";
 import type { EventEdition } from "../lib/types";
 import { date, dateTime } from "../lib/types";
 import { BackLink, Loading, Notice, PageHeading } from "../components/ui";
 export function EventDetail() {
   const { id } = useParams();
-  const state = useRemote<EventEdition>(`/public/events/${id}`);
+  const { search, hash, state: locationState } = useLocation();
+  const state = useRemote<EventEdition>(
+    id ? `/public/events/${encodeURIComponent(id)}` : null,
+  );
   if (state.loading) return <Loading />;
   if (state.error)
     return (
@@ -14,7 +18,16 @@ export function EventDetail() {
         <Notice>{state.error}</Notice>
       </div>
     );
-  const event = state.data!;
+  const event = state.data;
+  if (!event) return null;
+  if (id !== eventReference(event))
+    return (
+      <Navigate
+        replace
+        to={{ pathname: publicEventPath(event), search, hash }}
+        state={locationState}
+      />
+    );
   return (
     <div className="narrow-shell">
       <BackLink to="/eventos">Todos os eventos</BackLink>

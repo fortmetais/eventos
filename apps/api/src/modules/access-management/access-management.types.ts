@@ -49,6 +49,7 @@ export interface ManagedEvent {
   id: string;
   organizationId: string;
   name: string;
+  slug?: string | null;
   status: string;
   angelsDepartmentId: string | null;
   accessSettingsRevision: number;

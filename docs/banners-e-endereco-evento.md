@@ -18,6 +18,10 @@ O campo **Endereço personalizado do evento (opcional)** aceita de 3 a 80 letras
 
 A página pública aceita o endereço personalizado e o UUID original; os links gerados na aplicação preferem o endereço personalizado. O UUID continua funcionando após alterar ou remover o endereço. Ao alterar o endereço personalizado, o endereço personalizado anterior deixa de funcionar. A prévia do link aparece no editor; o evento só fica público no estado publicado ou realizado, com organização ativa.
 
+O mesmo nome curto é usado pela visão geral, inscrições, fichas, reuniões, mensagens, saúde e gestão de acessos. Por exemplo, a visão geral abre com `?evento=3-fac-2027`. Ao abrir um link antigo com UUID, a aplicação troca a referência após resolver o evento e mantém a página, os filtros e o fragmento. Eventos sem endereço personalizado continuam usando o UUID.
+
+As operações administrativas resolvem o nome curto no conjunto de eventos do próprio contexto autorizado. Os endpoints que executam alterações continuam recebendo o UUID do evento. A consulta de gestão de acessos também aceita `eventReference` para filtrar por nome curto.
+
 ## Banco e publicação
 
 Atualização do Supabase aplicada em **22/10/2026**, após autorização para sincronizar o banco, o GitHub e a Hostinger. As 45 colunas da conferência de atualizações, o índice e as restrições foram validados; o evento existente foi preservado. Em outras bases graduais/Supabase, aplicar inteiro `database/manual/14_banners_e_url_evento.sql`, depois da etapa 05, antes de implantar o código. É uma atualização aditiva e repetível da tabela existente `eventos.eventos`:

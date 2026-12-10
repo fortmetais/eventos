@@ -7,7 +7,13 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import {
+  Link,
+  MemoryRouter,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
 import { UnsavedChangesProvider } from "../lib/unsaved-changes";
 import { EventMessages } from "./EventMessages";
 const mocks = vi.hoisted(() => ({ api: vi.fn() }));
@@ -61,6 +67,15 @@ beforeEach(() => {
   );
 });
 afterEach(cleanup);
+function Location() {
+  const { search, hash } = useLocation();
+  return (
+    <output aria-label="Localização">
+      {search}
+      {hash}
+    </output>
+  );
+}
 const view = (url = "/mensagens?evento=event") =>
   render(
     <MemoryRouter initialEntries={[url]}>
@@ -71,6 +86,7 @@ const view = (url = "/mensagens?evento=event") =>
             element={
               <>
                 <EventMessages />
+                <Location />
                 <Link to="/fora">Sair da página</Link>
               </>
             }
@@ -81,6 +97,29 @@ const view = (url = "/mensagens?evento=event") =>
     </MemoryRouter>,
   );
 describe("Editor de mensagem de aceite", () => {
+  it.each(["event", "3-fac-2027"])(
+    "abre o editor pelo identificador %s e padroniza o endereço preservando o contexto",
+    async (reference) => {
+      mocks.api.mockImplementation(async (url: string) =>
+        url.endsWith("/events")
+          ? [{ id: "event", slug: "3-fac-2027", name: "FAC Teste" }]
+          : initial,
+      );
+      view(`/mensagens?evento=${reference}&origem=atalho#mensagem`);
+      expect(
+        await screen.findByRole("textbox", { name: /Texto da mensagem/ }),
+      ).toBeVisible();
+      await waitFor(() => {
+        expect(screen.getByLabelText("Localização")).toHaveTextContent(
+          "?evento=3-fac-2027&origem=atalho#mensagem",
+        );
+      });
+      expect(mocks.api.mock.calls.map(([url]) => url)).toEqual([
+        "/organizations/org/events",
+        path,
+      ]);
+    },
+  );
   it("mostra a prévia local e salva a revisão explicitamente sem enviar mensagens", async () => {
     view();
     const editor = await screen.findByRole("textbox", {

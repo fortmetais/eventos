@@ -1,18 +1,22 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { CalendarDays, Plus, Eye, ClipboardList } from "lucide-react";
+import { Plus, Eye, ClipboardList } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { useRemote } from "../lib/hooks";
 import { api } from "../lib/api";
 import type { EventEdition } from "../lib/types";
-import { date } from "../lib/types";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 
 import { useAuth } from "../lib/auth";
 import { EventSetups } from "./EventSetups";
 import { EventPresentationEditor } from "../components/EventPresentationEditor";
-import { normalizeEventSlug, publicEventPath } from "../lib/event-presentation";
+import { AdminEventCard } from "../components/AdminEventCard";
+import {
+  eventReference,
+  normalizeEventSlug,
+  publicEventPath,
+} from "../lib/event-presentation";
 import {
   DepartmentsEditor,
   departmentRows,
@@ -284,115 +288,110 @@ function FullManageEvents() {
       ) : state.error ? (
         <Notice>{state.error}</Notice>
       ) : state.data?.length ? (
-        state.data.map((event) => (
-          <section className="panel event-management" key={event.id}>
-            <div className="list-row">
-              <div>
-                <span className="eyebrow">
-                  {event.type.name} ·{" "}
-                  {
-                    {
-                      DRAFT: "Rascunho",
-                      PUBLISHED: "Publicado",
-                      CANCELLED: "Cancelado",
-                      COMPLETED: "Realizado",
-                    }[event.status]
-                  }
-                </span>
-                <h2>{event.name}</h2>
-                <p>
-                  <CalendarDays size={15} /> {date(event.startsAt)} até{" "}
-                  {date(event.endsAt)} · {event.city}
-                </p>
-              </div>
-              {editable && (
-                <button
-                  className="button outline"
-                  onClick={() =>
-                    setExpanded((v) => (v === event.id ? null : event.id))
-                  }
-                >
-                  Configurar <ClipboardList size={16} />
-                </button>
-              )}
-            </div>
-            <div className="campaign-chips">
-              {event.campaigns.map((c) => (
-                <span className="badge neutral" key={c.id}>
-                  {c.kind === "CAMPER" ? "Campistas" : "Servos"} ·{" "}
-                  {c._count?.registrations ?? 0} inscritos ·{" "}
-                  {c.paused
-                    ? "Pausada"
-                    : c.forms?.some((f) => f.publishedAt)
-                      ? "Ficha publicada"
-                      : "Sem ficha publicada"}
-                </span>
-              ))}
-            </div>
-            {editable && (
-              <div className="button-row">
-                {["DRAFT", "PUBLISHED"].includes(event.status) &&
-                  event.campaigns.some((c) => c.kind === "CAMPER") && (
-                    <Link
-                      className="button outline"
-                      to={`/organizacao/${organizationId}/eventos/${event.id}/ficha-campistas`}
-                    >
-                      Ficha de campistas
-                    </Link>
-                  )}
-                <button className="text-button" onClick={() => edit(event)}>
-                  Editar informações
-                </button>
-                <Link
-                  className="button outline"
-                  to={`/organizacao/${organizationId}/mensagens?evento=${event.id}`}
-                >
-                  Mensagem de aceite
-                </Link>
-                {event.status === "DRAFT" && (
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => void status(event.id, "PUBLISHED")}
-                  >
-                    Publicar evento
-                  </button>
-                )}
-                {event.status === "PUBLISHED" && (
-                  <>
-                    <Link className="text-button" to={publicEventPath(event)}>
-                      <Eye size={15} />
-                      Ver página pública
-                    </Link>
-                    <button
-                      className="text-button"
-                      disabled={busy}
-                      onClick={() => void status(event.id, "COMPLETED")}
-                    >
-                      Marcar como realizado
-                    </button>
-                  </>
-                )}
-                {["DRAFT", "PUBLISHED"].includes(event.status) && (
-                  <button
-                    className="text-button danger"
-                    disabled={busy}
-                    onClick={() => void status(event.id, "CANCELLED")}
-                  >
-                    Cancelar evento
-                  </button>
-                )}
-              </div>
-            )}
-            {expanded === event.id && (
-              <CampaignEditor
+        <div className="review-event-grid">
+          {state.data.map((event) => {
+            const isExpanded = expanded === event.id;
+            const configurationId = `event-configuration-${event.id}`;
+            const reference = encodeURIComponent(eventReference(event));
+            const canCancel =
+              event.status === "DRAFT" || event.status === "PUBLISHED";
+
+            return (
+              <AdminEventCard
+                key={event.id}
                 event={event}
-                organizationId={organizationId}
-                onSaved={state.refresh}
+                showCampaignDetails
+                configuration={
+                  isExpanded && (
+                    <div id={configurationId}>
+                      <CampaignEditor
+                        event={event}
+                        organizationId={organizationId}
+                        onSaved={state.refresh}
+                      />
+                    </div>
+                  )
+                }
+                actions={
+                  editable && (
+                    <>
+                      <button
+                        className="button outline"
+                        aria-expanded={isExpanded}
+                        aria-controls={isExpanded ? configurationId : undefined}
+                        onClick={() =>
+                          setExpanded((current) =>
+                            current === event.id ? null : event.id,
+                          )
+                        }
+                      >
+                        Configurar{" "}
+                        <ClipboardList size={16} aria-hidden="true" />
+                      </button>
+                      {canCancel &&
+                        event.campaigns.some((c) => c.kind === "CAMPER") && (
+                          <Link
+                            className="button outline"
+                            to={`/organizacao/${organizationId}/eventos/${reference}/ficha-campistas`}
+                          >
+                            Ficha de campistas
+                          </Link>
+                        )}
+                      <button
+                        className="button outline"
+                        onClick={() => edit(event)}
+                      >
+                        Editar informações
+                      </button>
+                      <Link
+                        className="button outline"
+                        to={`/organizacao/${organizationId}/mensagens?evento=${reference}`}
+                      >
+                        Mensagem de aceite
+                      </Link>
+                      {event.status === "DRAFT" && (
+                        <button
+                          className="button outline"
+                          disabled={busy}
+                          onClick={() => void status(event.id, "PUBLISHED")}
+                        >
+                          Publicar evento
+                        </button>
+                      )}
+                      {event.status === "PUBLISHED" && (
+                        <>
+                          <Link
+                            className="button outline"
+                            to={publicEventPath(event)}
+                          >
+                            <Eye size={15} aria-hidden="true" />
+                            Ver página pública
+                          </Link>
+                          <button
+                            className="button outline"
+                            disabled={busy}
+                            onClick={() => void status(event.id, "COMPLETED")}
+                          >
+                            Marcar como realizado
+                          </button>
+                        </>
+                      )}
+                      {canCancel && (
+                        <button
+                          className="text-button danger"
+                          disabled={busy}
+                          onClick={() => void status(event.id, "CANCELLED")}
+                        >
+                          Cancelar evento
+                        </button>
+                      )}
+                    </>
+                  )
+                }
               />
-            )}
-          </section>
-        ))
+            );
+          })}
+        </div>
       ) : (
         <Empty title="Sua primeira edição">
           Cadastre um evento para configurar as campanhas e fichas.

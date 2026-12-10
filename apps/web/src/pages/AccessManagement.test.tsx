@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { AccessManagement } from "./AccessManagement";
 import { UnsavedChangesProvider } from "../lib/unsaved-changes";
 import { ApiError } from "../lib/api";
@@ -223,10 +223,20 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+function Location() {
+  const { search, hash } = useLocation();
+  return (
+    <output aria-label="Localização">
+      {search}
+      {hash}
+    </output>
+  );
+}
 function view(entry = "/acessos?organizacao=org-a&evento=event-a") {
   render(
     <MemoryRouter initialEntries={[entry]}>
       <UnsavedChangesProvider>
+        <Location />
         <Routes>
           <Route path="/acessos" element={<AccessManagement />} />
           <Route
@@ -240,6 +250,30 @@ function view(entry = "/acessos?organizacao=org-a&evento=event-a") {
 }
 
 describe("Gestão de acessos", () => {
+  it("abre o evento e a pessoa selecionada pelo nome curto preservando os filtros", async () => {
+    const data = fixture();
+    data.events[0].slug = "3-fac-2027";
+    mocks.api.mockImplementation(async (path: string) =>
+      path.startsWith("/access-management/subjects/") ? subject() : data,
+    );
+    view(
+      "/acessos?organizacao=org-a&evento=event-a&pessoa=ACCOUNT%3Abruno#detalhes",
+    );
+    await screen.findByRole("heading", { name: "Bruno Costa" });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Localização")).toHaveTextContent(
+        "?organizacao=org-a&evento=3-fac-2027&pessoa=ACCOUNT%3Abruno#detalhes",
+      ),
+    );
+    expect(await screen.findByLabelText(/^Evento$/)).toHaveValue("3-fac-2027");
+    expect(mocks.api.mock.calls.map(([path]) => path)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          "/access-management/subjects/ACCOUNT/bruno?organizationId=org-a&eventReference=3-fac-2027",
+        ),
+      ]),
+    );
+  });
   it("mostra ramos recolhíveis e os dois vínculos da mesma conta sem inventar permissões", async () => {
     view();
     await userEvent.click(
@@ -414,7 +448,7 @@ describe("Gestão de acessos", () => {
     let resolveNext: (value: AccessManagementResponse) => void = () => {};
     mocks.api.mockImplementation(async (path: string) => {
       if (path.startsWith("/access-management/subjects/")) return subject();
-      if (path.includes("eventId=event-b"))
+      if (path.includes("eventReference=event-b"))
         return new Promise<AccessManagementResponse>((resolve) => {
           resolveNext = resolve;
         });

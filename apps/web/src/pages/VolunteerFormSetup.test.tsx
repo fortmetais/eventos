@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { VolunteerFormSetup } from "./VolunteerFormSetup";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), role: "ORGANIZER" }));
@@ -39,7 +45,9 @@ const template = {
 beforeEach(() => {
   mocks.api.mockReset();
   mocks.role = "ORGANIZER";
-  mocks.api.mockImplementation(async (_path, options) => {
+  mocks.api.mockImplementation(async (path, options) => {
+    if (path === "/organizations/org-a/events")
+      return [{ id: "event-a", slug: "fac-2027" }];
     if (options?.method === "POST")
       throw new Error("Falha ao publicar. Tente novamente.");
     return {
@@ -63,16 +71,61 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
-function view() {
+function CurrentLocation() {
+  const { pathname, search, hash } = useLocation();
+  return (
+    <output aria-label="URL em uso">
+      {pathname}
+      {search}
+      {hash}
+    </output>
+  );
+}
+function view(path = "/organizacao/org-a/eventos/event-a/ficha-servos") {
   render(
-    <MemoryRouter initialEntries={["/org/event-a"]}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
-        <Route path="/org/:eventId" element={<VolunteerFormSetup />} />
+        <Route
+          path="/organizacao/:organizationId/eventos/:eventId/ficha-servos"
+          element={<VolunteerFormSetup />}
+        />
       </Routes>
+      <CurrentLocation />
     </MemoryRouter>,
   );
 }
 describe("Publicação da ficha de servos", () => {
+  it("abre o endereço antigo e mantém o UUID apenas nas requisições da ficha", async () => {
+    view("/organizacao/org-a/eventos/event-a/ficha-servos?origem=eventos#edit");
+    await screen.findByLabelText(/^Preparação e formações/);
+    await waitFor(() =>
+      expect(screen.getByLabelText("URL em uso")).toHaveTextContent(
+        "/organizacao/org-a/eventos/fac-2027/ficha-servos?origem=eventos#edit",
+      ),
+    );
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/organizations/org-a/events/event-a/volunteer-form",
+      expect.anything(),
+    );
+  });
+
+  it("abre diretamente a ficha pelo nome curto autorizado", async () => {
+    view("/organizacao/org-a/eventos/fac-2027/ficha-servos");
+    await screen.findByLabelText(/^Preparação e formações/);
+    expect(mocks.api).toHaveBeenCalledWith(
+      "/organizations/org-a/events/event-a/volunteer-form",
+      expect.anything(),
+    );
+  });
+
+  it("mostra evento não encontrado para nome curto fora da organização", async () => {
+    view("/organizacao/org-a/eventos/evento-de-outra-organizacao/ficha-servos");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Evento não encontrado.",
+    );
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+  });
+
   it("falha de publicação preserva regras e preparação informadas", async () => {
     view();
     const field = await screen.findByLabelText(/^Preparação e formações/);
@@ -134,6 +187,8 @@ describe("Publicação da ficha de servos", () => {
     mocks.api.mockImplementation(async (path, options) => {
       if (options?.method === "POST")
         return { form: { id: "form-b", version: 2 } };
+      if (path === "/organizations/org-a/events")
+        return original(path, options);
       const setup = await original(path, options);
       return {
         ...setup,

@@ -45,6 +45,10 @@ function view(path = "/organizacao/org/inscricoes", role: Role = "ORGANIZER") {
         >
           <Route path="inscricoes" element={<h1>Inscrições do evento</h1>} />
           <Route path="eventos" element={<h1>Eventos da organização</h1>} />
+          <Route
+            path="eventos/:eventId/ficha-servos"
+            element={<h1>Ficha de servos</h1>}
+          />
           <Route path="mensagens" element={<h1>Mensagens do evento</h1>} />
           <Route index element={<h1>Visão geral</h1>} />
         </Route>
@@ -68,6 +72,17 @@ describe("Navegação compacta da organização em Inscrições", () => {
     expect(screen.getByRole("link", { name: "Inscrições" })).toHaveAttribute(
       "href",
       "/organizacao/org/inscricoes?evento=fac&campaign=campistas",
+    );
+  });
+  it("leva a referência curta da ficha para a visão geral e inscrições", () => {
+    view("/organizacao/org/eventos/3-fac-2027/ficha-servos");
+    expect(screen.getByRole("link", { name: "Visão geral" })).toHaveAttribute(
+      "href",
+      "/organizacao/org?evento=3-fac-2027",
+    );
+    expect(screen.getByRole("link", { name: "Inscrições" })).toHaveAttribute(
+      "href",
+      "/organizacao/org/inscricoes?evento=3-fac-2027",
     );
   });
   it("usa o menu único da organização e permite fechar por Escape com retorno de foco", async () => {

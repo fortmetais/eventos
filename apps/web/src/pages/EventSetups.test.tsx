@@ -5,14 +5,25 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { EventSetups } from "./EventSetups";
+import { ManageEvents } from "./ManageEvents";
 
-const mocks = vi.hoisted(() => ({ api: vi.fn(), role: "ORGANIZER" }));
+const mocks = vi.hoisted(() => ({
+  api: vi.fn(),
+  role: "ORGANIZER",
+  eventsEnabled: false,
+  camperRegistrationsEnabled: false,
+}));
 vi.mock("../lib/auth", () => ({
-  useAuth: () => ({ volunteerRegistrationsEnabled: true }),
+  useAuth: () => ({
+    eventsEnabled: mocks.eventsEnabled,
+    volunteerRegistrationsEnabled: true,
+    camperRegistrationsEnabled: mocks.camperRegistrationsEnabled,
+  }),
 }));
 vi.mock("../lib/api", async (original) => ({
   ...(await original<typeof import("../lib/api")>()),
@@ -29,6 +40,8 @@ beforeEach(() => {
   mocks.api.mockReset();
   mocks.api.mockResolvedValue([]);
   mocks.role = "ORGANIZER";
+  mocks.eventsEnabled = false;
+  mocks.camperRegistrationsEnabled = false;
   vi.stubGlobal("scrollTo", vi.fn());
   URL.createObjectURL = vi.fn(() => "blob:test-artwork");
   URL.revokeObjectURL = vi.fn();
@@ -91,6 +104,94 @@ async function begin() {
     });
 }
 describe("Preparação de eventos", () => {
+  it("reúne capa, campanha, departamentos recolhíveis e ações no mesmo card", async () => {
+    mocks.camperRegistrationsEnabled = true;
+    mocks.api.mockResolvedValue([
+      {
+        ...publishedEvent,
+        slug: "fac-publicado",
+        imageThumbnailUrl: "https://storage.test/miniatura.webp",
+      },
+    ]);
+    view();
+
+    const article = await screen.findByRole("article", {
+      name: "FAC publicado",
+    });
+    const card = within(article);
+    expect(article.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://storage.test/miniatura.webp",
+    );
+    expect(card.getByText("Publicado")).toBeVisible();
+    expect(card.getByText("Chácara FAC · Toledo")).toBeVisible();
+    expect(card.getByText("Servos")).toBeVisible();
+    expect(card.getByText("ANJO: 10 vagas")).not.toBeVisible();
+    await userEvent.click(card.getByText("1 departamento"));
+    expect(card.getByText("ANJO: 10 vagas")).toBeVisible();
+    expect(
+      card.getByRole("link", { name: "Ver página do evento" }),
+    ).toHaveAttribute("href", "/eventos/fac-publicado");
+    expect(card.getByRole("link", { name: "Ficha de servos" })).toHaveAttribute(
+      "href",
+      "/organizacao/org-a/eventos/fac-publicado/ficha-servos",
+    );
+    expect(
+      card.getByRole("link", { name: "Ficha de campistas" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org-a/eventos/fac-publicado/ficha-campistas",
+    );
+    expect(card.getByRole("button", { name: "Editar evento" })).toBeEnabled();
+  });
+
+  it("mantém a configuração da campanha acessível no modo completo de eventos", async () => {
+    mocks.eventsEnabled = true;
+    mocks.api.mockResolvedValue([
+      {
+        ...publishedEvent,
+        slug: "fac-publicado",
+        campaigns: [
+          ...publishedEvent.campaigns,
+          { ...publishedEvent.campaigns[0], id: "campaign-b", kind: "CAMPER" },
+        ],
+      },
+    ]);
+    render(
+      <MemoryRouter>
+        <ManageEvents />
+      </MemoryRouter>,
+    );
+
+    const card = within(
+      await screen.findByRole("article", { name: "FAC publicado" }),
+    );
+    expect(
+      card.getByRole("link", { name: "Ficha de campistas" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org-a/eventos/fac-publicado/ficha-campistas",
+    );
+    expect(
+      card.getByRole("link", { name: "Mensagem de aceite" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org-a/mensagens?evento=fac-publicado",
+    );
+    const configure = card.getByRole("button", { name: "Configurar" });
+    expect(configure).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(configure);
+    expect(configure).toHaveAttribute("aria-expanded", "true");
+    expect(
+      card.getByRole("button", { name: "Editar período e vagas" }),
+    ).toBeVisible();
+    await userEvent.click(configure);
+    expect(configure).toHaveAttribute("aria-expanded", "false");
+    expect(
+      card.queryByRole("button", { name: "Editar período e vagas" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("envia banners separados e normaliza o endereço na edição do evento", async () => {
     mocks.api.mockResolvedValue([
       {
@@ -281,8 +382,12 @@ describe("Preparação de eventos", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Salvar evento" }),
     );
-    expect(screen.queryByRole("button", { name: "Novo evento" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Salvando evento…" })).toBeDisabled();
+    expect(
+      screen.queryByRole("button", { name: "Novo evento" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Salvando evento…" }),
+    ).toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Editar evento" }),
     ).not.toBeInTheDocument();

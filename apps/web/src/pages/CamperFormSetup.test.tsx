@@ -94,25 +94,28 @@ beforeEach(() => {
     departments: [],
     template,
   };
-  mocks.api.mockImplementation(async (_path: string, options?: ApiRequestOptions) => {
-    if (options?.method === "PUT") {
-      setup.campaign = {
-        ...setup.campaign,
-        ...(options.body as Partial<Campaign>),
-      };
-      return setup.campaign;
-    }
-    if (options?.method === "POST") {
-      setup.form = {
-        id: "form",
-        version: 1,
-        publishedAt: "2026-10-14T12:00:00Z",
-        config: options.body as FormConfig,
-      };
-      return { form: setup.form };
-    }
-    return setup;
-  });
+  mocks.api.mockImplementation(
+    async (path: string, options?: ApiRequestOptions) => {
+      if (path === "/organizations/org/events") return [setup.event];
+      if (options?.method === "PUT") {
+        setup.campaign = {
+          ...setup.campaign,
+          ...(options.body as Partial<Campaign>),
+        };
+        return setup.campaign;
+      }
+      if (options?.method === "POST") {
+        setup.form = {
+          id: "form",
+          version: 1,
+          publishedAt: "2026-10-14T12:00:00Z",
+          config: options.body as FormConfig,
+        };
+        return { form: setup.form };
+      }
+      return setup;
+    },
+  );
 });
 afterEach(cleanup);
 const view = () =>

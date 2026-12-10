@@ -105,6 +105,7 @@ const definitions = [
 const events = definitions.map(
   ([key, name, startsAt, endsAt, status, seed], index) => ({
     id: uuid(610 + index),
+    slug: key === "ongoingNear" ? "3-fac-2027" : null,
     key,
     seed,
     organizationId: orgId,
@@ -291,6 +292,7 @@ const features = {
 };
 const dashboardUrl = (event, campaign) =>
   `${target}/organizacao/${orgId}${event ? `?evento=${event.id}${campaign ? `&campaign=${campaign.id}` : ""}` : ""}`;
+const browserEvent = (event) => event.slug ?? event.id;
 
 async function fixtureContext(browser, viewport, options = {}) {
   const role = options.role ?? "ORGANIZER";
@@ -524,7 +526,7 @@ async function verifyCharts(page, event, value, campaign) {
     await expect(link).toBeVisible();
     const url = new URL(await link.getAttribute("href"), target);
     assert.equal(url.pathname, `/organizacao/${orgId}/inscricoes`);
-    assert.equal(url.searchParams.get("evento"), event.id);
+    assert.equal(url.searchParams.get("evento"), browserEvent(event));
     assert.equal(url.searchParams.get("campaign"), campaign?.id ?? null);
     assert.equal(url.searchParams.get("status"), status);
     assert.equal(url.searchParams.get("presence"), null);
@@ -575,7 +577,7 @@ async function verifyCharts(page, event, value, campaign) {
     await expect(link).toBeVisible();
     const url = new URL(await link.getAttribute("href"), target);
     assert.equal(url.pathname, `/organizacao/${orgId}/inscricoes`);
-    assert.equal(url.searchParams.get("evento"), event.id);
+    assert.equal(url.searchParams.get("evento"), browserEvent(event));
     assert.equal(url.searchParams.get("campaign"), department.campaignId);
     assert.deepEqual(Object.keys(department.occupiedByCampaign), [
       department.campaignId,
@@ -673,7 +675,7 @@ async function verifyCards(page, event, counts, campaign) {
     await expect(link).toBeVisible();
     const url = new URL(await link.getAttribute("href"), target);
     assert.equal(url.pathname, `/organizacao/${orgId}/inscricoes`);
-    assert.equal(url.searchParams.get("evento"), event.id);
+    assert.equal(url.searchParams.get("evento"), browserEvent(event));
     assert.equal(url.searchParams.get("campaign"), campaign?.id ?? null);
     assert.equal(url.searchParams.get("status"), definition.status ?? null);
     assert.equal(url.searchParams.get("presence"), definition.presence ?? null);
@@ -738,11 +740,11 @@ try {
         name: "Campanha",
         exact: true,
       });
-      await expect(eventSelector).toHaveValue(active.id);
+      await expect(eventSelector).toHaveValue(browserEvent(active));
       await verifyCards(page, active, current.totals);
       await verifyCharts(page, active, current);
       await verifyChartLayout(page, mobile);
-      assert.equal(new URL(page.url()).searchParams.get("evento"), active.id);
+      assert.equal(new URL(page.url()).searchParams.get("evento"), active.slug);
       assert.equal(
         state.summaries[0].eventId,
         active.id,
@@ -816,7 +818,7 @@ try {
         .toBeGreaterThan(0);
       assert.equal(state.registrationQueries.at(-1).presence, "VOU");
       await page.goBack();
-      await expect(eventSelector).toHaveValue(active.id);
+      await expect(eventSelector).toHaveValue(browserEvent(active));
       await expect(campaignSelector).toHaveValue(campaign.id);
       await verifyCards(page, active, campaign, campaign);
       await verifyCharts(page, active, current, campaign);
@@ -895,25 +897,28 @@ try {
       await verifyCharts(page, active, current);
 
       const historic = byKey.pastRecent;
-      await eventSelector.selectOption(historic.id);
+      await eventSelector.selectOption(browserEvent(historic));
       await verifyCards(page, historic, summary(historic).totals);
       await verifyCharts(page, historic, summary(historic));
-      assert.equal(new URL(page.url()).searchParams.get("evento"), historic.id);
+      assert.equal(
+        new URL(page.url()).searchParams.get("evento"),
+        browserEvent(historic),
+      );
       assert.equal(new URL(page.url()).searchParams.get("campaign"), null);
       await page.reload();
-      await expect(eventSelector).toHaveValue(historic.id);
+      await expect(eventSelector).toHaveValue(browserEvent(historic));
       await verifyCards(page, historic, summary(historic).totals);
       await verifyCharts(page, historic, summary(historic));
       await capture(page, `${screen}-historic`);
 
       // A resposta demorada de outro evento não pode substituir o evento atual.
       state.nextDelayedEvent = byKey.futureNear.id;
-      await eventSelector.selectOption(byKey.futureNear.id);
+      await eventSelector.selectOption(browserEvent(byKey.futureNear));
       await expect.poll(() => Boolean(state.delayed)).toBe(true);
       await expect(
         card(page, "Inscritos", summary(historic).totals.total),
       ).toHaveCount(0);
-      await eventSelector.selectOption(active.id);
+      await eventSelector.selectOption(browserEvent(active));
       await verifyCards(page, active, current.totals);
       await verifyCharts(page, active, current);
       state.delayed.release();
@@ -921,7 +926,7 @@ try {
       await page.waitForTimeout(100);
       await verifyCards(page, active, current.totals);
       await verifyCharts(page, active, current);
-      await expect(eventSelector).toHaveValue(active.id);
+      await expect(eventSelector).toHaveValue(browserEvent(active));
 
       const updated = structuredClone(current);
       updated.totals.total++;
@@ -995,7 +1000,11 @@ try {
         occupiedByCampaign: { [department.campaignId]: 0 },
       }));
       state.overrides.set(active.id, zero);
-      await page.goto(dashboardUrl(active));
+      await page.goto(`${dashboardUrl(active)}#indicadores`);
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("evento"))
+        .toBe(active.slug);
+      assert.equal(new URL(page.url()).hash, "#indicadores");
       await verifyCards(page, active, zero.totals);
       await verifyCharts(page, active, zero);
       await verifyChartLayout(page, true);
@@ -1061,7 +1070,7 @@ try {
       await page.goto(dashboardUrl());
       await expect(
         page.getByRole("combobox", { name: "Evento", exact: true }),
-      ).toHaveValue(expected.id);
+      ).toHaveValue(browserEvent(expected));
       await verifyCards(page, expected, summary(expected).totals);
       assert.equal(state.summaries[0].eventId, expected.id);
       assert.deepEqual(state.errors, []);

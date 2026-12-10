@@ -1,15 +1,22 @@
 import { z } from "zod";
 import { id } from "../../core/security.js";
+import { eventReference } from "../events/event-slug.js";
 import { coordinationRoles } from "./access-management.types.js";
 
 const role = z.enum(coordinationRoles);
-export const accessQuerySchema = z.object({
-  organizationId: id.optional(),
-  eventId: id.optional(),
-  q: z.string().trim().max(120).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(50),
-});
+export const accessQuerySchema = z
+  .object({
+    organizationId: id.optional(),
+    eventId: id.optional(),
+    eventReference: eventReference.optional(),
+    q: z.string().trim().max(120).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  })
+  .refine(
+    (value) => !value.eventId || !value.eventReference,
+    "Informe apenas uma referência de evento.",
+  );
 export const coordinationOptionsSchema = z
   .object({
     role: z.enum(["GENERAL_COORDINATOR", "TEAM_COORDINATOR"]),

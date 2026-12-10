@@ -91,7 +91,12 @@ beforeEach(() => {
     sheet: "CSV",
     campaign: {
       id: "campaign",
-      event: { id: "event", name: "3º FAC", startsAt: "2027-02-05" },
+      event: {
+        id: "event",
+        slug: "3-fac-2027",
+        name: "3º FAC",
+        startsAt: "2027-02-05",
+      },
     },
     formVersionId: "form",
     headers: ["Nome", "Nascimento", "Celular", "Sexo", "Instagram"],
@@ -325,7 +330,7 @@ describe("Assistente de candidaturas importadas", () => {
       }),
     ).toHaveAttribute(
       "href",
-      "/organizacao/org/inscricoes?evento=event&inscricao=existing",
+      "/organizacao/org/inscricoes?evento=3-fac-2027&inscricao=existing",
     );
     expect(
       screen.getByLabelText(/Justificativa para manter pessoa distinta/),
@@ -514,7 +519,10 @@ describe("Assistente de candidaturas importadas", () => {
     );
     expect(
       screen.getByRole("link", { name: "Abrir gestão de inscrições" }),
-    ).toHaveAttribute("href", "/organizacao/org/inscricoes?evento=event&campaign=campaign");
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org/inscricoes?evento=3-fac-2027&campaign=campaign",
+    );
     expect(
       screen.getByRole("button", { name: "Revisar linhas restantes" }),
     ).toBeVisible();

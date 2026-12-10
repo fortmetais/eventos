@@ -110,7 +110,12 @@ function auth(role: Role = "ORGANIZER", flags: Record<string, boolean> = {}) {
 }
 function Location() {
   const location = useLocation();
-  return <output aria-label="Localização">{location.search}</output>;
+  return (
+    <output aria-label="Localização">
+      {location.search}
+      {location.hash}
+    </output>
+  );
 }
 function view(path = "/organizacao/org?evento=a") {
   return render(
@@ -157,6 +162,32 @@ afterEach(() => {
 });
 
 describe("Visão geral de inscrições por evento", () => {
+  it("mantém filtros em links antigos e usa o nome curto nos atalhos e na URL", async () => {
+    const eventId = "ef78b764-71a5-4c24-a086-809df11a6b84";
+    mocks.api.mockImplementation(async (path: string) =>
+      path.endsWith("/events")
+        ? [edition(eventId, { slug: "3-fac-2027" })]
+        : summary(eventId),
+    );
+    view(`/organizacao/org?evento=${eventId}&campaign=volunteer&q=Ana#resumo`);
+    const link = await screen.findByRole("link", {
+      name: "Inscritos: 15. Ver inscrições",
+    });
+    await waitFor(() =>
+      expect(screen.getByLabelText("Localização")).toHaveTextContent(
+        "?evento=3-fac-2027&campaign=volunteer&q=Ana#resumo",
+      ),
+    );
+    expect(link).toHaveAttribute(
+      "href",
+      "/organizacao/org/inscricoes?evento=3-fac-2027&aba=inscricoes&campaign=volunteer&includeClosed=true",
+    );
+    expect(mocks.api).toHaveBeenCalledTimes(2);
+    expect(mocks.api).toHaveBeenCalledWith(
+      `/organizations/org/events/${eventId}/registration-summary`,
+      expect.any(Object),
+    );
+  });
   it("usa o resumo completo do servidor e abre filtros novos sem herdar pesquisa ou paginação", async () => {
     view(
       "/organizacao/org?evento=a&campaign=volunteer&q=antiga&team=antigo&status=CANCELLED&page=9&exibicao=cards",

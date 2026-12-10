@@ -7,6 +7,11 @@ import { useUnsavedChanges } from "../lib/unsaved-changes";
 import type { EventEdition } from "../lib/types";
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
 import { canOrganizationAction } from "../lib/organization-permissions";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
 
 type MessageSettings = {
   ready: boolean;
@@ -28,7 +33,7 @@ export function EventMessages() {
   const organizationContext = useOrganization();
   const { organizationId } = organizationContext;
   const [params, setParams] = useSearchParams();
-  const eventId = params.get("evento") ?? "";
+  const requestedEvent = params.get("evento") ?? "";
   const requestedCampaign = params.get("campaign") ?? "";
   const [editorDirty, setEditorDirty] = useState(false);
   const [editorBusy, setEditorBusy] = useState(false);
@@ -36,14 +41,14 @@ export function EventMessages() {
   const events = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
-  const edition = events.data?.find((event) => event.id === eventId);
+  const edition = findEventByReference(events.data, requestedEvent);
+  const eventId = edition?.id ?? "";
+  useCanonicalEventSearch(edition);
   const campaigns = edition?.campaigns ?? [];
   const campaign = requestedCampaign
     ? campaigns.find((item) => item.id === requestedCampaign)
     : campaigns.find((item) => item.kind === "VOLUNTEER");
-  const invalidCampaign = Boolean(
-    requestedCampaign && !events.loading && !campaign,
-  );
+  const invalidCampaign = Boolean(edition && requestedCampaign && !campaign);
   if (!canOrganizationAction(organizationContext, "message.manage", eventId))
     return (
       <Notice>A personalização de mensagens é restrita ao organizador.</Notice>
@@ -57,7 +62,7 @@ export function EventMessages() {
       <section className="panel">
         <Field label="Evento">
           <select
-            value={eventId}
+            value={edition ? eventReference(edition) : ""}
             disabled={editorBusy || events.loading}
             onChange={(e) => {
               const nextEvent = e.target.value;
@@ -65,8 +70,9 @@ export function EventMessages() {
                 const next = new URLSearchParams(params);
                 if (nextEvent) next.set("evento", nextEvent);
                 else next.delete("evento");
-                const available = events.data?.find(
-                  (item) => item.id === nextEvent,
+                const available = findEventByReference(
+                  events.data,
+                  nextEvent,
                 )?.campaigns;
                 const nextCampaign =
                   available?.find((item) => item.kind === "VOLUNTEER") ??
@@ -79,7 +85,7 @@ export function EventMessages() {
           >
             <option value="">Selecione um evento</option>
             {events.data?.map((event) => (
-              <option key={event.id} value={event.id}>
+              <option key={event.id} value={eventReference(event)}>
                 {event.name}
               </option>
             ))}
@@ -111,6 +117,9 @@ export function EventMessages() {
         {events.loading && <Loading />}
         {events.error && <Notice>{events.error}</Notice>}
       </section>
+      {requestedEvent && events.data && !edition && (
+        <Notice>Evento indisponível para esta organização.</Notice>
+      )}
       {invalidCampaign && (
         <Notice>Campanha indisponível para este evento.</Notice>
       )}

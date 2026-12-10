@@ -5,7 +5,12 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -42,6 +47,10 @@ import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { api } from "../lib/api";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
 import type {
   EventEdition,
   Page,
@@ -121,6 +130,8 @@ export function ReviewRegistrations() {
   const auth = useAuth();
   const organizationContext = useOrganization();
   const { organizationId } = organizationContext;
+  const location = useLocation();
+  const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const selectedQuery = search.get("inscricao");
   const [selected, setSelected] = useState(selectedQuery);
@@ -146,10 +157,16 @@ export function ReviewRegistrations() {
   );
   const directRegistration =
     direct.data?.id === selectedQuery ? direct.data : null;
-  const eventId =
+  const events = useRemote<EventEdition[]>(
+    `/organizations/${organizationId}/events`,
+  );
+  const requestedEvent =
     directRegistration?.campaign.event.id ||
     openedContext?.eventId ||
     explicitEvent;
+  const edition = findEventByReference(events.data, requestedEvent);
+  const eventId = edition?.id ?? "";
+  const shortEvent = edition ? eventReference(edition) : "";
   const tab =
     search.get("aba") === "departamentos" ? "departamentos" : "inscricoes";
   const campaignId = selectedQuery
@@ -219,18 +236,12 @@ export function ReviewRegistrations() {
   const teamEdits = useUnsavedChanges(Boolean(teamName || teamCapacity), {
     busy: teamBusy,
   });
-  const events = useRemote<EventEdition[]>(
-    `/organizations/${organizationId}/events`,
-  );
-  const edition = events.data?.find((event) => event.id === eventId);
   const campaign = edition?.campaigns.find((item) => item.id === campaignId);
   const camper = campaign?.kind === "CAMPER";
   const teamLabel = camper ? "Equipe" : "Departamento";
   const teamsLabel = camper ? "Equipes" : "Departamentos";
   const workspace = Boolean(edition && campaign);
-  const cardEvents = eventId
-    ? events.data?.filter((event) => event.id === eventId)
-    : events.data;
+  const cardEvents = requestedEvent ? (edition ? [edition] : []) : events.data;
   const teams = useRemote<Team[]>(
     workspace
       ? `/organizations/${organizationId}/campaigns/${campaignId}/teams`
@@ -267,19 +278,21 @@ export function ReviewRegistrations() {
   );
   const changeSearch = useCallback(
     (values: Record<string, string | null>, replace = false) => {
-      setSearch(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          for (const [key, value] of Object.entries(values)) {
-            if (value === null || value === "") next.delete(key);
-            else next.set(key, value);
-          }
-          return next;
+      const next = new URLSearchParams(search);
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null || value === "") next.delete(key);
+        else next.set(key, value);
+      }
+      void navigate(
+        {
+          pathname: location.pathname,
+          search: next.toString(),
+          hash: location.hash,
         },
-        { replace },
+        { replace, state: location.state },
       );
     },
-    [setSearch],
+    [search, navigate, location.pathname, location.hash, location.state],
   );
   useEffect(() => {
     if (selectedQuery === selected) {
@@ -304,34 +317,28 @@ export function ReviewRegistrations() {
     return () => window.clearTimeout(timer);
   }, [query, searchQ, changeSearch]);
   useEffect(() => {
-    if (
-      selectedQuery &&
-      directRegistration &&
-      (explicitEvent !== directRegistration.campaign.event.id ||
-        explicitCampaign !== directRegistration.campaign.id)
-    )
-      changeSearch(
-        {
-          evento: directRegistration.campaign.event.id,
-          campaign: directRegistration.campaign.id,
-          ...(explicitCampaign &&
-          explicitCampaign !== directRegistration.campaign.id
-            ? { team: null, spirituality: null, page: null }
-            : {}),
-        },
-        true,
-      );
+    const nextCampaign = directRegistration?.campaign.id;
+    const campaignChanged = Boolean(
+      nextCampaign && explicitCampaign !== nextCampaign,
+    );
+    const updates: Record<string, string | null> = {};
+    if (shortEvent && explicitEvent !== shortEvent) updates.evento = shortEvent;
+    if (campaignChanged && nextCampaign) updates.campaign = nextCampaign;
+    if (campaignChanged && explicitCampaign) updates.team = null;
+    if ((campaignChanged && explicitCampaign) || (camper && spirituality)) {
+      updates.spirituality = null;
+      updates.page = null;
+    }
+    if (Object.keys(updates).length) changeSearch(updates, true);
   }, [
+    shortEvent,
     explicitEvent,
     explicitCampaign,
-    selectedQuery,
     directRegistration,
+    camper,
+    spirituality,
     changeSearch,
   ]);
-  useEffect(() => {
-    if (camper && spirituality)
-      changeSearch({ spirituality: null, page: null }, true);
-  }, [camper, spirituality, changeSearch]);
   const params = new URLSearchParams({
     page: String(page),
     pageSize: "20",
@@ -567,11 +574,11 @@ export function ReviewRegistrations() {
       if (currentContext.current === operationContext) setTeamBusy(false);
     }
   }
-  function openCampaign(id: string, selectedCampaign: string) {
+  function openCampaign(event: EventEdition, selectedCampaign: string) {
     setInvite(null);
     setPendingRegistration(null);
     setSearch({
-      evento: id,
+      evento: eventReference(event),
       campaign: selectedCampaign,
       aba: "inscricoes",
       ...(search.has("exibicao") ? { exibicao: view } : {}),
@@ -1093,7 +1100,7 @@ export function ReviewRegistrations() {
     >
       {!workspace ? (
         <>
-          {eventId && !selectedQuery && (
+          {requestedEvent && !selectedQuery && (
             <button
               className="text-button review-back"
               type="button"
@@ -1215,7 +1222,7 @@ export function ReviewRegistrations() {
                       key={`${event.id}:${kind}`}
                       disabled={!item || !enabled}
                       aria-label={`${audience} — ${event.name} — ${item?._count?.registrations ?? 0} inscrições`}
-                      onClick={() => item && openCampaign(event.id, item.id)}
+                      onClick={() => item && openCampaign(event, item.id)}
                     >
                       {body}
                     </button>
@@ -1223,7 +1230,7 @@ export function ReviewRegistrations() {
                     <Link
                       key={`${event.id}:${kind}`}
                       className="review-event-card"
-                      to={`/organizacao/${organizationId}/eventos/${event.id}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`}
+                      to={`/organizacao/${organizationId}/eventos/${encodeURIComponent(eventReference(event))}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`}
                       aria-label={`Preparar ${audience.toLowerCase()} — ${event.name}`}
                     >
                       {body}
@@ -1280,7 +1287,7 @@ export function ReviewRegistrations() {
                 ) && (
                   <Link
                     className="button outline"
-                    to={`/organizacao/${organizationId}/inscricoes-avulsas?evento=${eventId}&campaign=${campaignId}`}
+                    to={`/organizacao/${organizationId}/inscricoes-avulsas?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`}
                   >
                     <Plus size={16} aria-hidden="true" />
                     Inscrição avulsa

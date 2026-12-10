@@ -1,12 +1,13 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useOrganization } from "./Organization";
 import { useRemote } from "../lib/hooks";
 import { api, apiFieldErrorMessage } from "../lib/api";
 import {
   dateTime,
   type Campaign,
+  type EventEdition,
   type FormConfig,
   type FormVersion,
   type Team,
@@ -16,7 +17,14 @@ import { FormLayoutEditor } from "../components/FormLayoutEditor";
 import { FormLayoutPreview } from "../components/RegistrationFields";
 import { editableLayout } from "@fac/form-layout";
 import { RegistrationBanner } from "../components/RegistrationBanner";
-import { canOrganizationAction } from "../lib/organization-permissions";
+import {
+  canOrganizationAction,
+  hasOrganizationAction,
+} from "../lib/organization-permissions";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
 import {
   FormBannerEditor,
   formBannerBody,
@@ -41,19 +49,64 @@ export function CamperFormSetup() {
   return <EventRegistrationSetup kind="CAMPER" />;
 }
 function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
-  const { eventId } = useParams();
+  const { eventId: reference } = useParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const organizationContext = useOrganization();
   const { organizationId } = organizationContext;
-  const path = `/organizations/${organizationId}/events/${eventId}/${kind === "CAMPER" ? "camper" : "volunteer"}-form`;
+  const canPrepareAny = hasOrganizationAction(
+    organizationContext,
+    "form.manage",
+  );
+  const events = useRemote<Pick<EventEdition, "id" | "slug">[]>(
+    canPrepareAny ? `/organizations/${organizationId}/events` : null,
+  );
+  const event = findEventByReference(events.data, reference);
   const canPrepare = canOrganizationAction(
     organizationContext,
     "form.manage",
-    eventId,
+    event?.id,
   );
-  const state = useRemote<Setup>(canPrepare ? path : null);
-  if (!canPrepare)
+  const path =
+    event && canPrepare
+      ? `/organizations/${organizationId}/events/${event.id}/${kind === "CAMPER" ? "camper" : "volunteer"}-form`
+      : null;
+  const state = useRemote<Setup>(path);
+  const shortEvent = event ? eventReference(event) : null;
+  useEffect(() => {
+    if (!canPrepare || !shortEvent || shortEvent === reference) return;
+    void navigate(
+      {
+        pathname: `/organizacao/${organizationId}/eventos/${encodeURIComponent(shortEvent)}/ficha-${kind === "CAMPER" ? "campistas" : "servos"}`,
+        search: location.search,
+        hash: location.hash,
+      },
+      { replace: true, state: location.state },
+    );
+  }, [
+    canPrepare,
+    shortEvent,
+    reference,
+    organizationId,
+    kind,
+    navigate,
+    location.search,
+    location.hash,
+    location.state,
+  ]);
+  if (!canPrepareAny || (event && !canPrepare))
     return (
       <Notice>Somente organizadores podem preparar e publicar a ficha.</Notice>
+    );
+  if (events.loading) return <Loading />;
+  if (events.error)
+    return (
+      <>
+        <Notice>{events.error}</Notice>
+        <button className="button outline" onClick={events.refresh}>
+          Atualizar ficha
+        </button>
+      </>
     );
   return (
     <>
@@ -71,7 +124,9 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
       <Link className="back-link" to={`/organizacao/${organizationId}/eventos`}>
         ← Voltar aos eventos
       </Link>
-      {state.loading ? (
+      {!event ? (
+        <Notice>Evento não encontrado.</Notice>
+      ) : state.loading ? (
         <Loading />
       ) : state.error ? (
         <>
@@ -81,13 +136,16 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
           </button>
         </>
       ) : (
-        state.data && (
+        state.data &&
+        path &&
+        shortEvent && (
           <Editor
-            key={`${kind}:${state.data.form?.id ?? eventId}`}
+            key={`${kind}:${state.data.form?.id ?? event.id}`}
             kind={kind}
             data={state.data}
             path={path}
             organizationId={organizationId}
+            eventRoute={shortEvent}
             refresh={state.refresh}
           />
         )
@@ -99,17 +157,20 @@ function Editor({
   data,
   path,
   organizationId,
+  eventRoute,
   refresh,
   kind,
 }: {
   data: Setup;
   path: string;
   organizationId: string;
+  eventRoute: string;
   refresh: () => void;
   kind: "VOLUNTEER" | "CAMPER";
 }) {
   const camper = kind === "CAMPER";
   const audience = camper ? "campistas" : "servos";
+  const registrationsPath = `/organizacao/${organizationId}/inscricoes?evento=${encodeURIComponent(eventRoute)}&campaign=${data.campaign.id}`;
   const initial = (
     camper ? data.form?.config.camper : data.form?.config.volunteer
   )
@@ -286,10 +347,7 @@ function Editor({
               >
                 Abrir ficha pública
               </Link>
-              <Link
-                className="button outline"
-                to={`/organizacao/${organizationId}/inscricoes?evento=${data.event.id}&campaign=${data.campaign.id}`}
-              >
+              <Link className="button outline" to={registrationsPath}>
                 {camper ? "Avaliar inscrições" : "Avaliar candidaturas"}
               </Link>
               <button
@@ -415,7 +473,7 @@ function Editor({
             )}
             <Link
               className="text-button"
-              to={`/organizacao/${organizationId}/inscricoes?evento=${data.event.id}&campaign=${data.campaign.id}&aba=departamentos`}
+              to={`${registrationsPath}&aba=departamentos`}
             >
               Gerenciar departamentos e vagas
             </Link>
@@ -443,7 +501,7 @@ function Editor({
             </label>
             <Link
               className="text-button"
-              to={`/organizacao/${organizationId}/inscricoes?evento=${data.event.id}&campaign=${data.campaign.id}&aba=departamentos`}
+              to={`${registrationsPath}&aba=departamentos`}
             >
               Gerenciar equipes e vagas
             </Link>

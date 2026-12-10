@@ -153,7 +153,7 @@ export type EventImportBatch = {
   sheet: string;
   campaign: {
     id: string;
-    event: { id: string; name: string; startsAt: string };
+    event: { id: string; slug?: string | null; name: string; startsAt: string };
   };
   formVersionId: string;
   headers: string[];

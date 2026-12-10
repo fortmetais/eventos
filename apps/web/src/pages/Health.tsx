@@ -1,24 +1,39 @@
 import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useOrganization } from "./Organization";
 import { useRemote } from "../lib/hooks";
 import type { EventEdition, Health as HealthData } from "../lib/types";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import { canOrganizationAction } from "../lib/organization-permissions";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
 export function Health() {
   const organizationContext = useOrganization();
   const { organizationId } = organizationContext;
   const events = useRemote<EventEdition[]>(
     `/organizations/${organizationId}/events`,
   );
-  const [eventId, setEventId] = useState("");
-  const [selected, setSelected] = useState("");
+  const [params, setParams] = useSearchParams();
+  const authorizedEvents = events.data?.filter((event) =>
+    canOrganizationAction(organizationContext, "health.read", event.id),
+  );
+  const event = findEventByReference(authorizedEvents, params.get("evento"));
+  const eventId = event?.id ?? "";
+  useCanonicalEventSearch(event);
+  const [selection, setSelection] = useState({
+    eventId: "",
+    participantId: "",
+  });
+  const selected = selection.eventId === eventId ? selection.participantId : "";
   const [query, setQuery] = useState("");
   useEffect(() => {
-    setEventId("");
-    setSelected("");
+    setSelection({ eventId: "", participantId: "" });
     setQuery("");
-  }, [organizationId]);
+  }, [organizationId, eventId]);
   const people = useRemote<
     {
       id: string;
@@ -58,23 +73,24 @@ export function Health() {
       </Notice>
       <Field label="Evento autorizado">
         <select
-          value={eventId}
+          value={event ? eventReference(event) : ""}
           onChange={(e) => {
-            setEventId(e.target.value);
-            setSelected("");
-            setQuery("");
+            const reference = e.target.value;
+            setParams((previous) => {
+              const next = new URLSearchParams(previous);
+              if (reference) next.set("evento", reference);
+              else next.delete("evento");
+              next.delete("campaign");
+              return next;
+            });
           }}
         >
           <option value="">Selecione</option>
-          {events.data
-            ?.filter((e) =>
-              canOrganizationAction(organizationContext, "health.read", e.id),
-            )
-            .map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
-              </option>
-            ))}
+          {authorizedEvents?.map((e) => (
+            <option key={e.id} value={eventReference(e)}>
+              {e.name}
+            </option>
+          ))}
         </select>
       </Field>
       {people.loading ? (
@@ -103,7 +119,7 @@ export function Health() {
                   className={`person-button ${selected === p.id ? "selected" : ""}`}
                   key={p.id}
                   aria-pressed={selected === p.id}
-                  onClick={() => setSelected(p.id)}
+                  onClick={() => setSelection({ eventId, participantId: p.id })}
                 >
                   <strong>{p.person.name}</strong>
                   <small>

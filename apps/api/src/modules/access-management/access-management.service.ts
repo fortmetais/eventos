@@ -58,6 +58,20 @@ export interface DepartmentCoordinationRegistration {
   };
 }
 const unique = (values: string[]) => [...new Set(values)];
+function requestedAccessEventId(
+  events: readonly { id: string; slug?: string | null }[],
+  query: { eventId?: string; eventReference?: string },
+) {
+  const reference = query.eventId ?? query.eventReference;
+  if (!reference) return undefined;
+  const event = events.find(
+    (value) =>
+      value.id === reference ||
+      (query.eventReference !== undefined && value.slug === reference),
+  );
+  assert(event, 404, "Evento não encontrado.");
+  return event.id;
+}
 function accountName(
   value: { email: string; profile: Prisma.JsonValue },
   fallback = value.email,
@@ -793,6 +807,7 @@ export class AccessManagementService {
             id: true,
             organizationId: true,
             name: true,
+            slug: true,
             status: true,
             accessSettings: {
               select: { angelsDepartmentId: true, revision: true },
@@ -801,14 +816,9 @@ export class AccessManagementService {
           orderBy: [{ startsAt: "desc" }, { id: "asc" }],
         })
       : [];
-    if (query.eventId)
-      assert(
-        events.some((value) => value.id === query.eventId),
-        404,
-        "Evento não encontrado.",
-      );
     const eventId =
-      query.eventId ?? (events.length === 1 ? events[0].id : undefined);
+      requestedAccessEventId(events, query) ??
+      (events.length === 1 ? events[0].id : undefined);
     const visibleEvents = eventId ? [eventId] : events.map((value) => value.id);
     const whereParticipants: Prisma.RegistrationWhereInput = {
       campaign: { eventId: { in: visibleEvents } },
@@ -1425,8 +1435,9 @@ export class AccessManagementService {
       (context.organizations.length === 1
         ? context.organizations[0].id
         : undefined);
+    const eventId = requestedAccessEventId(context.events, query);
     const eventIds = context.events
-      .filter((value) => !query.eventId || value.id === query.eventId)
+      .filter((value) => !eventId || value.id === eventId)
       .map((value) => value.id);
     let accountId: string | null = kind === "ACCOUNT" ? subjectId : null;
     let name = "",
@@ -1742,8 +1753,8 @@ export class AccessManagementService {
               },
             ]
           : []),
-        ...(query.eventId && (canOrg || manager.actor.platformAdmin)
-          ? [{ OR: [{ eventId: query.eventId }, { eventId: null }] }]
+        ...(eventId && (canOrg || manager.actor.platformAdmin)
+          ? [{ OR: [{ eventId }, { eventId: null }] }]
           : []),
       ],
     };

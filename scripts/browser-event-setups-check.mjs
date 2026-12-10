@@ -97,6 +97,8 @@ await context.route("**/*", async (route) => {
       supabaseAnonKey: "sb_publishable_test",
       eventsEnabled: false,
       eventManagementEnabled: true,
+      volunteerRegistrationsEnabled: true,
+      camperRegistrationsEnabled: true,
     });
   if (url.pathname === "/api/v1/me/access")
     return json(route, {
@@ -315,6 +317,33 @@ try {
     imageUrl: events[0].imageUrl,
   });
   await page.reload();
+  const eventCard = page.locator(".admin-event-card");
+  await eventCard.getByText("Publicado", { exact: true }).waitFor();
+  await eventCard.getByRole("link", { name: "Ficha de servos" }).waitFor();
+  await eventCard.getByRole("link", { name: "Ficha de campistas" }).waitFor();
+  const cardArt = eventCard.locator(".review-event-art img");
+  await cardArt.evaluate((image) => image.decode());
+  const departments = eventCard.getByText("3 departamentos", { exact: true });
+  await departments.click();
+  await eventCard.getByText("MANUTENÇÃO: 5 vagas", { exact: true }).waitFor();
+  await departments.click();
+  for (const [name, viewport] of [
+    ["desktop", { width: 1366, height: 1000 }],
+    ["celular", { width: 390, height: 844 }],
+  ]) {
+    await page.setViewportSize(viewport);
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await page.screenshot({
+      path: `.local/screenshots/eventos-card-${name}.png`,
+      fullPage: true,
+    });
+  }
+  await page.setViewportSize({ width: 1366, height: 1000 });
   await page
     .getByRole("button", { name: "Editar evento", exact: true })
     .click();

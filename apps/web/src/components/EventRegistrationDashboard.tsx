@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { api } from "../lib/api";
+import {
+  eventReference,
+  findEventByReference,
+} from "../lib/event-presentation";
 import { useRemote } from "../lib/hooks";
 import {
   date,
@@ -82,6 +91,8 @@ export function EventRegistrationDashboard({
   organizationId: string;
 }) {
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const requestedEvent = search.get("evento") ?? "";
   const campaignId = search.get("campaign") ?? "";
   const events = useRemote<EventEdition[]>(
@@ -89,9 +100,11 @@ export function EventRegistrationDashboard({
   );
   const eventOptions =
     events.data?.filter((item) => item.organizationId === organizationId) ?? [];
-  const defaultEvent = defaultRegistrationDashboardEvent(eventOptions);
-  const eventId = requestedEvent || defaultEvent?.id || "";
-  const event = eventOptions.find((item) => item.id === eventId);
+  const event = requestedEvent
+    ? findEventByReference(eventOptions, requestedEvent)
+    : defaultRegistrationDashboardEvent(eventOptions);
+  const eventId = event?.id ?? "";
+  const canonicalEvent = event ? eventReference(event) : "";
   const context = `${organizationId}:${event?.id ?? ""}`;
   const [snapshot, setSnapshot] = useState<{
     context: string;
@@ -111,16 +124,21 @@ export function EventRegistrationDashboard({
   const busy = requestState.context === context && requestState.busy;
   const error = requestState.context === context ? requestState.error : "";
   useEffect(() => {
-    if (requestedEvent || !defaultEvent) return;
-    setSearch(
-      (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("evento", defaultEvent.id);
-        return next;
-      },
+    if (!canonicalEvent || requestedEvent === canonicalEvent) return;
+    const next = new URLSearchParams(location.search);
+    next.set("evento", canonicalEvent);
+    navigate(
+      { pathname: location.pathname, search: `?${next}`, hash: location.hash },
       { replace: true },
     );
-  }, [requestedEvent, defaultEvent?.id, setSearch]);
+  }, [
+    canonicalEvent,
+    requestedEvent,
+    location.search,
+    location.pathname,
+    location.hash,
+    navigate,
+  ]);
   useEffect(() => {
     if (!event) return;
     const controller = new AbortController();
@@ -178,10 +196,10 @@ export function EventRegistrationDashboard({
       document.removeEventListener("visibilitychange", visibleRefresh);
     };
   }, [event?.id, refresh]);
-  function selectEvent(id: string) {
+  function selectEvent(reference: string) {
     setSearch((previous) => {
       const next = new URLSearchParams(previous);
-      next.set("evento", id);
+      next.set("evento", reference);
       next.delete("campaign");
       return next;
     });
@@ -195,7 +213,7 @@ export function EventRegistrationDashboard({
     summary && !invalidCampaign ? (selectedCampaign ?? summary.totals) : null;
   function registrationsLink(values: Record<string, string> = {}) {
     const parameters = new URLSearchParams({
-      evento: eventId,
+      evento: canonicalEvent,
       aba: "inscricoes",
       ...(campaignId ? { campaign: campaignId } : {}),
       ...values,
@@ -272,12 +290,12 @@ export function EventRegistrationDashboard({
           <div className="event-dashboard-selectors">
             <Field label="Evento">
               <select
-                value={event?.id ?? ""}
+                value={canonicalEvent}
                 onChange={(change) => selectEvent(change.target.value)}
               >
                 {!event && <option value="">Selecione um evento</option>}
                 {eventOptions.map((item) => (
-                  <option value={item.id} key={item.id}>
+                  <option value={eventReference(item)} key={item.id}>
                     {item.name} · {eventLabels[item.status]}
                   </option>
                 ))}

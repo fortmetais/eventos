@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import { CheckCheck, RefreshCw, RotateCcw, Users, X } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { useAuth } from "../lib/auth";
 import { api, ApiError, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
+import { eventReference, findEventByReference } from "../lib/event-presentation";
+import { useCanonicalEventSearch } from "../lib/useCanonicalEventSearch";
+import { canOrganizationAction, hasOrganizationAction } from "../lib/organization-permissions";
+import type { EventEdition } from "../lib/types";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import {
   BackLink,
@@ -33,42 +37,58 @@ export function MeetingDetail() {
   const context = useOrganization();
   const auth = useAuth();
   const { meetingId } = useParams();
+  const { hash } = useLocation();
   const [params] = useSearchParams();
-  const eventId = params.get("evento");
+  const reference = params.get("evento");
+  const events = useRemote<EventEdition[]>(
+    reference &&
+      auth.meetingsEnabled &&
+      hasOrganizationAction(context, "meeting.read")
+      ? `/organizations/${context.organizationId}/events`
+      : null,
+  );
+  const resolved = findEventByReference(events.data, reference);
+  const event =
+    resolved && canOrganizationAction(context, "meeting.read", resolved.id)
+      ? resolved
+      : undefined;
+  useCanonicalEventSearch(event);
   const path =
-    eventId && meetingId && auth.meetingsEnabled
-      ? `${meetingBase(context.organizationId, eventId)}/${meetingId}`
+    event && meetingId && auth.meetingsEnabled
+      ? `${meetingBase(context.organizationId, event.id)}/${meetingId}`
       : null;
   const remote = useRemote<MeetingData>(path);
+  const backParams = new URLSearchParams(params);
+  if (event) backParams.set("evento", eventReference(event));
+  const backPath = `/organizacao/${context.organizationId}/reunioes${backParams.size ? `?${backParams}` : ""}${hash}`;
   if (!auth.meetingsEnabled)
     return (
       <Notice kind="info">O módulo de reuniões ainda não está ativado.</Notice>
     );
-  if (!eventId)
+  if (!reference)
     return (
       <>
-        <BackLink to={`/organizacao/${context.organizationId}/reunioes`}>
-          Voltar às reuniões
-        </BackLink>
+        <BackLink to={backPath}>Voltar às reuniões</BackLink>
         <Notice>Selecione o evento para consultar esta reunião.</Notice>
       </>
     );
-  if (remote.loading) return <Loading />;
-  if (remote.error)
+  if (events.loading || remote.loading) return <Loading />;
+  if (!event || events.error || remote.error)
     return (
       <>
-        <BackLink
-          to={`/organizacao/${context.organizationId}/reunioes?${params}`}
-        >
-          Voltar às reuniões
-        </BackLink>
-        <Notice>{remote.error}</Notice>
+        <BackLink to={backPath}>Voltar às reuniões</BackLink>
+        <Notice>
+          {events.error ||
+            remote.error ||
+            "Evento indisponível para o seu acesso."}
+        </Notice>
       </>
     );
   return remote.data && path ? (
     <MeetingWorkspace
       key={path}
       path={path}
+      backPath={backPath}
       data={remote.data}
       setData={remote.setData}
     />
@@ -85,15 +105,15 @@ function metadata(data: MeetingData) {
 
 function MeetingWorkspace({
   path,
+  backPath,
   data,
   setData,
 }: {
   path: string;
+  backPath: string;
   data: MeetingData;
   setData: (data: MeetingData) => void;
 }) {
-  const { organizationId } = useOrganization();
-  const [params] = useSearchParams();
   const [draft, setDraft] = useState(() => metadata(data));
   const [metadataBase, setMetadataBase] = useState(() => ({
     values: metadata(data),
@@ -330,9 +350,7 @@ function MeetingWorkspace({
   if (denied)
     return (
       <>
-        <BackLink to={`/organizacao/${organizationId}/reunioes?${params}`}>
-          Voltar às reuniões
-        </BackLink>
+        <BackLink to={backPath}>Voltar às reuniões</BackLink>
         <Notice>
           {error || "Esta reunião não está disponível para o seu acesso atual."}
         </Notice>
@@ -340,9 +358,7 @@ function MeetingWorkspace({
     );
   return (
     <div className="meetings-page">
-      <BackLink to={`/organizacao/${organizationId}/reunioes?${params}`}>
-        Voltar às reuniões
-      </BackLink>
+      <BackLink to={backPath}>Voltar às reuniões</BackLink>
       <PageHeading
         title={meeting.title}
         action={

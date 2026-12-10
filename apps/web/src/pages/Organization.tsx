@@ -6,6 +6,7 @@ import {
   NavLink,
   Outlet,
   useLocation,
+  useMatch,
   useParams,
 } from "react-router-dom";
 import {
@@ -104,6 +105,7 @@ export function OrganizationPicker() {
 export function OrganizationLayout() {
   const { organizationId } = useParams();
   const location = useLocation();
+  const eventPath = useMatch("/organizacao/:organizationId/eventos/:eventId/*");
   const auth = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuButton = useRef<HTMLButtonElement>(null);
@@ -119,7 +121,10 @@ export function OrganizationLayout() {
   const selection = new URLSearchParams(location.search);
   const context = new URLSearchParams();
   for (const key of ["evento", "campaign"]) {
-    const value = selection.get(key);
+    const value =
+      key === "evento"
+        ? (eventPath?.params.eventId ?? selection.get(key))
+        : selection.get(key);
     if (value) context.set(key, value);
   }
   const campaignQuery = context.size ? `?${context}` : "";
@@ -213,7 +218,7 @@ export function OrganizationLayout() {
               setMobileMenuOpen(false);
           }}
         >
-          <NavLink end to={base}>
+          <NavLink end to={`${base}${campaignQuery}`}>
             <LayoutDashboard size={18} />
             Visão geral
           </NavLink>
@@ -277,7 +282,7 @@ export function OrganizationLayout() {
             auth.volunteerRegistrationsReady ||
             auth.camperRegistrationsReady) &&
             canAny("health.read") && (
-              <NavLink to={`${base}/saude`}>
+              <NavLink to={`${base}/saude${campaignQuery}`}>
                 <ShieldCheck size={18} />
                 Cuidados de saúde
               </NavLink>

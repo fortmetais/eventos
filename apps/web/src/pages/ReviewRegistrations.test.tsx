@@ -161,7 +161,9 @@ function Location() {
   const navigate = useNavigate();
   return (
     <>
-      <output data-testid="location">{location.search}</output>
+      <output data-testid="location" data-hash={location.hash}>
+        {location.search}
+      </output>
       <button onClick={() => navigate(-1)}>Voltar no histórico</button>
     </>
   );
@@ -358,6 +360,39 @@ function queries() {
     String(path).includes("/registrations?"),
   );
 }
+
+describe("Nome curto do evento nas inscrições", () => {
+  it("resolve o nome curto com o UUID interno e preserva os filtros", async () => {
+    events[0].slug = "3-fac-2027";
+    total = 40;
+    show(
+      "/organizacao/org/inscricoes?evento=3-fac-2027&campaign=campaign&origin=IMPORT&page=2",
+    );
+    await ready();
+    const query = new URLSearchParams(
+      String(queries().at(-1)?.[0]).split("?")[1],
+    );
+    expect(query.get("eventId")).toBe(edition.id);
+    expect(query.get("origin")).toBe("IMPORT");
+    expect(query.get("page")).toBe("2");
+  });
+
+  it("converte o link antigo e conserva a aba e o destino da ficha", async () => {
+    events[0].slug = "3-fac-2027";
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&inscricao=elsewhere&aba=inscricoes#ficha",
+    );
+    await screen.findByText("Ficha original elsewhere");
+    const location = screen.getByTestId("location");
+    await waitFor(() =>
+      expect(location).toHaveTextContent("evento=3-fac-2027"),
+    );
+    expect(location).toHaveTextContent("campaign=campaign");
+    expect(location).toHaveTextContent("inscricao=elsewhere");
+    expect(location).toHaveTextContent("aba=inscricoes");
+    expect(location).toHaveAttribute("data-hash", "#ficha");
+  });
+});
 
 beforeEach(() => {
   mobileViewport = false;

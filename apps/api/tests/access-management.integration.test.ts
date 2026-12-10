@@ -296,6 +296,52 @@ const url = process.env.TEST_ACCESS_MANAGEMENT_DATABASE_URL;
         .set(as("other"))
         .expect(404);
     });
+    it("resolve o nome curto somente entre os eventos autorizados e aplica o mesmo escopo nas fichas de acesso", async () => {
+      const slug = `fac-${randomUUID()}`;
+      const otherSlug = `fac-${randomUUID()}`;
+      await db.event.update({ where: { id: event }, data: { slug } });
+      await db.event.update({
+        where: { id: otherEvent },
+        data: { slug: otherSlug },
+      });
+      await createGeneral();
+      const legacy = query();
+      const short = `?organizationId=${org}&eventReference=${slug}`;
+      const base = "/api/v1/access-management";
+      const previous = await request(app)
+        .get(`${base}${legacy}&pageSize=2`)
+        .set(as("general"))
+        .expect(200);
+      const current = await request(app)
+        .get(`${base}${short}&pageSize=2`)
+        .set(as("general"))
+        .expect(200);
+      expect(current.body).toEqual(previous.body);
+      expect(current.body.events[0]).toMatchObject({ id: event, slug });
+      const subject = `${base}/subjects/REGISTRATION/${pendingRegistration}`;
+      const byId = await request(app)
+        .get(subject + legacy)
+        .set(as())
+        .expect(200);
+      const bySlug = await request(app)
+        .get(subject + short)
+        .set(as())
+        .expect(200);
+      expect(bySlug.body).toEqual(byId.body);
+      const forbidden = `?organizationId=${org}&eventReference=${otherSlug}`;
+      await request(app)
+        .get(base + forbidden)
+        .set(as("general"))
+        .expect(404);
+      await request(app)
+        .get(subject + forbidden)
+        .set(as("general"))
+        .expect(404);
+      await request(app)
+        .get(base + short)
+        .set(as("other"))
+        .expect(404);
+    });
     it("Coordenação Geral gerencia somente subordinados no próprio evento", async () => {
       await createGeneral();
       const result = await request(app)

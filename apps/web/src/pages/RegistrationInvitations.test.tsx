@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { RegistrationInvitations } from "./RegistrationInvitations";
 import { UnsavedChangesProvider } from "../lib/unsaved-changes";
 import type { RegistrationInvitation } from "../lib/registration-invitations";
@@ -40,6 +40,7 @@ const teams = [
 let items: RegistrationInvitation[];
 let camper: boolean;
 let failure: boolean;
+let eventSlug: string | null;
 let writeText: ReturnType<typeof vi.fn>;
 function fixture(): RegistrationInvitation {
   return {
@@ -59,6 +60,7 @@ beforeEach(() => {
   mocks.ready = true;
   camper = false;
   failure = false;
+  eventSlug = null;
   items = [fixture()];
   writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
@@ -76,6 +78,7 @@ beforeEach(() => {
           return [
             {
               id: "event",
+              slug: eventSlug,
               name: "FAC Exemplo",
               status: "PUBLISHED",
               campaigns: [
@@ -137,13 +140,21 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function show() {
+function CurrentLocation() {
+  const { search, hash } = useLocation();
+  return (
+    <output aria-label="URL em uso">
+      {search}
+      {hash}
+    </output>
+  );
+}
+
+function show(
+  path = "/organizacao/org/inscricoes-avulsas?evento=event&campaign=volunteer",
+) {
   return render(
-    <MemoryRouter
-      initialEntries={[
-        "/organizacao/org/inscricoes-avulsas?evento=event&campaign=volunteer",
-      ]}
-    >
+    <MemoryRouter initialEntries={[path]}>
       <UnsavedChangesProvider>
         <Routes>
           <Route
@@ -151,12 +162,31 @@ function show() {
             element={<RegistrationInvitations />}
           />
         </Routes>
+        <CurrentLocation />
       </UnsavedChangesProvider>
     </MemoryRouter>,
   );
 }
 
 describe("Inscrições avulsas administrativas", () => {
+  it("padroniza endereço antigo e mantém a campanha nas inscrições avulsas", async () => {
+    eventSlug = "3-fac-2027";
+    show(
+      "/organizacao/org/inscricoes-avulsas?evento=event&campaign=volunteer#avulsa",
+    );
+    expect(
+      await screen.findByRole("link", { name: "Voltar às inscrições" }),
+    ).toHaveAttribute(
+      "href",
+      "/organizacao/org/inscricoes?evento=3-fac-2027&campaign=volunteer",
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("URL em uso")).toHaveTextContent(
+        "?evento=3-fac-2027&campaign=volunteer#avulsa",
+      ),
+    );
+  });
+
   it("restringe a página à administração e organização, mesmo com decisão de candidatura", () => {
     mocks.allowed = false;
     show();
