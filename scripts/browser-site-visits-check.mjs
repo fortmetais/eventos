@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import express from "express";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect, webkit } from "@playwright/test";
 import { createPreviewApp } from "../apps/api/dist/core/preview-app.js";
 import { siteVisitsRoutes } from "../apps/api/dist/modules/site-visits/site-visits.routes.js";
 
@@ -35,6 +35,8 @@ await new Promise((resolve) => server.once("listening", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const registrationUrl =
   "https://docs.google.com/forms/d/e/1FAIpQLSe3R2cm8qVkqIzQhNlwC7PQH1s92pFVwJ8iMwcisBKeUAAgnA/viewform?pli=1";
+const useWebKit = process.env.BROWSER_ENGINE === "webkit";
+const screenshotSuffix = useWebKit ? "-webkit" : "";
 const viewports = [
   [1366, 900, "LARGE"],
   [390, 844, "SMALL"],
@@ -43,6 +45,8 @@ const viewports = [
   [1920, 1080, "LARGE"],
   [2560, 1080, "LARGE"],
   [1024, 768, "LARGE"],
+  [3440, 1440, "LARGE"],
+  [3840, 1080, "LARGE"],
 ];
 mkdirSync(".local/screenshots", { recursive: true });
 api.use("/api/v1", (req, _res, next) => {
@@ -75,9 +79,9 @@ async function count(total) {
   assert.equal(writes.length, total);
 }
 try {
-  browser = await chromium.launch({
+  browser = await (useWebKit ? webkit : chromium).launch({
     headless: true,
-    ...(process.platform === "win32"
+    ...(process.platform === "win32" && !useWebKit
       ? {
           executablePath:
             process.env.CHROME_PATH ??
@@ -129,38 +133,35 @@ try {
       musicControl.y >= 0 && musicControl.x + musicControl.width <= width,
       "O controle de música deve permanecer inteiro na tela.",
     );
-    const panorama = page.locator(".poster-panorama");
-    assert.equal(await panorama.getAttribute("aria-hidden"), "true");
-    assert.equal(
-      await panorama.evaluate(
-        (element) => getComputedStyle(element).pointerEvents,
-      ),
-      "none",
+    const desktopArtwork = width >= 1024 && width / height >= 4 / 3;
+    const posterImage = page.locator(".poster");
+    const renderedImage = await posterImage.evaluate((image) => ({
+      path: new URL(image.currentSrc).pathname,
+      width: image.naturalWidth,
+      height: image.naturalHeight,
+    }));
+    if (desktopArtwork) {
+      assert.deepEqual(renderedImage, {
+        path: "/fac-2027-desktop-v4.webp",
+        width: 2172,
+        height: 724,
+      });
+    } else {
+      assert.match(renderedImage.path, /^\/fac-2027-(720|1024)-v3\.webp$/);
+      assert(Math.abs(renderedImage.height - renderedImage.width * 1.5) <= 1);
+    }
+    assert.equal(await page.locator(".poster-panorama").count(), 0);
+    assert(
+      assetRequests.some((url) => new URL(url).pathname === renderedImage.path),
+      "A fonte selecionada deve ser baixada pelo navegador.",
     );
-    const showPanorama = width >= 1024 && width / height >= 4 / 3;
-    assert.equal(await panorama.isVisible(), showPanorama);
     assert.equal(
-      assetRequests.some((url) => url.endsWith("/fac-2027-panorama-v3.webp")),
-      showPanorama,
-      "O panorama deve ser baixado apenas nas telas grandes horizontais.",
-    );
-    const panoramaSides = await panorama.evaluate((element) =>
-      ["::before", "::after"].map((pseudo) => {
-        const style = getComputedStyle(element, pseudo);
-        return {
-          backgroundImage: style.backgroundImage,
-          backgroundSize: style.backgroundSize,
-        };
-      }),
+      assetRequests.some((url) => url.endsWith("/fac-2027-desktop-v4.webp")),
+      desktopArtwork,
     );
     assert(
-      panoramaSides.every((side) =>
-        showPanorama
-          ? side.backgroundImage.includes("/fac-2027-panorama-v3.webp") &&
-            side.backgroundSize === "300% 100%"
-          : side.backgroundImage === "none",
-      ),
-      "O fundo deve usar apenas os terços laterais seguros, sem repetir o centro da arte.",
+      !assetRequests.some((url) => url.endsWith("/fac-2027-panorama-v3.webp")),
+      "O panorama antigo não deve ser carregado pela página.",
     );
     const overlayMetrics = await notice.evaluate((button) => {
       const bounds = button.getBoundingClientRect(),
@@ -182,7 +183,7 @@ try {
       };
     });
     writeFileSync(
-      `.local/poster-viagem-button-metrics-${width}x${height}.json`,
+      `.local/poster-viagem-button-metrics-${width}x${height}${screenshotSuffix}.json`,
       JSON.stringify(overlayMetrics, null, 2),
     );
     assert.equal(overlayMetrics.backgroundColor, "rgba(0, 0, 0, 0)");
@@ -199,28 +200,49 @@ try {
       ),
     );
     const box = await notice.boundingBox();
-    const poster = await page.locator(".poster").boundingBox();
+    const poster = await posterImage.boundingBox();
     assert(box && poster);
     assert.equal(
-      await page.locator(".poster").getAttribute("src"),
+      await posterImage.getAttribute("src"),
       "/fac-2027.jpg?v=viagem-20261125-v3",
     );
-    if (showPanorama) {
-      assert(Math.abs(poster.height - height) < 1);
-      assert(Math.abs(poster.y) < 1);
-      assert(Math.abs(poster.width / poster.height - 2 / 3) < 0.001);
-      assert(Math.abs(poster.x + poster.width / 2 - width / 2) < 1);
-      const backdrop = await panorama.boundingBox();
-      assert(
-        backdrop &&
-          Math.abs(backdrop.width - width) < 1 &&
-          Math.abs(backdrop.height - height) < 1,
+    if (desktopArtwork) {
+      const documentWidth = await page.evaluate(
+        () => document.documentElement.clientWidth,
       );
+      assert(Math.abs(poster.width - Math.max(documentWidth, 3 * height)) < 1);
+      assert(Math.abs(poster.y) < 1);
+      assert(Math.abs(poster.width / poster.height - 3) < 0.001);
+      assert(Math.abs(poster.x + poster.width / 2 - documentWidth / 2) < 1);
+      assert.equal(
+        await page.locator(".music-player").evaluate(
+          (element) => getComputedStyle(element).position,
+        ),
+        "fixed",
+      );
+      assert(
+        musicControl.x + musicControl.width > documentWidth - 44,
+        "O controle de música deve ficar no canto superior direito do visor.",
+      );
+      if (width / height > 3) {
+        assert(poster.height > height);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        const scrolledMusic = await page.locator("#music-toggle").boundingBox();
+        assert(scrolledMusic && Math.abs(scrolledMusic.y - musicControl.y) < 1);
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+      } else {
+        assert(Math.abs(poster.height - height) < 1);
+      }
     }
-    assert(Math.abs((box.x - poster.x) / poster.width - 0.203) < 0.005);
-    assert(Math.abs((box.y - poster.y) / poster.height - 0.682) < 0.005);
-    assert(Math.abs(box.width / poster.width - 0.594) < 0.005);
-    assert(Math.abs(box.height / poster.height - 0.083) < 0.005);
+    const fractions = desktopArtwork
+      ? { left: 0.4261, top: 0.6761, width: 0.134, height: 0.0767 }
+      : { left: 0.203, top: 0.682, width: 0.594, height: 0.083 };
+    assert(Math.abs((box.x - poster.x) / poster.width - fractions.left) < 0.002);
+    assert(Math.abs((box.y - poster.y) / poster.height - fractions.top) < 0.002);
+    assert(Math.abs(box.width / poster.width - fractions.width) < 0.002);
+    assert(Math.abs(box.height / poster.height - fractions.height) < 0.002);
     assert(box.x + box.width <= poster.x + poster.width);
     assert(box.y + box.height < poster.y + poster.height * 0.77);
     assert(
@@ -231,7 +253,7 @@ try {
       "A área de toque deve ter pelo menos 44 px sem ampliar o desenho do botão.",
     );
     await page.screenshot({
-      path: `.local/screenshots/poster-viagem-${width}x${height}.png`,
+      path: `.local/screenshots/poster-viagem-${width}x${height}${screenshotSuffix}.png`,
       fullPage: true,
     });
     if (width === 1366) {
@@ -244,11 +266,13 @@ try {
         .not.toBe(idleShadow);
       await page.waitForTimeout(250);
       await page.screenshot({
-        path: ".local/screenshots/poster-viagem-hover-desktop.png",
+        path: `.local/screenshots/poster-viagem-hover-desktop${screenshotSuffix}.png`,
         fullPage: true,
       });
       await page.mouse.move(0, 0);
       await page.keyboard.press("Tab");
+      // WebKit can skip links in its default tab order.
+      if (useWebKit) await notice.focus();
       await expect(notice).toBeFocused();
       assert(await notice.evaluate((link) => link.matches(":focus-visible")));
       assert(
@@ -260,7 +284,7 @@ try {
         .poll(() => notice.evaluate((link) => getComputedStyle(link).boxShadow))
         .not.toBe(idleShadow);
       await page.screenshot({
-        path: ".local/screenshots/poster-viagem-focus-desktop.png",
+        path: `.local/screenshots/poster-viagem-focus-desktop${screenshotSuffix}.png`,
         fullPage: true,
       });
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -310,7 +334,7 @@ try {
       "none",
     );
     await page.screenshot({
-      path: `.local/screenshots/poster-viagem-audio-fallback-${width}x${height}.png`,
+      path: `.local/screenshots/poster-viagem-audio-fallback-${width}x${height}${screenshotSuffix}.png`,
       fullPage: true,
     });
     const popupOpened = page.waitForEvent("popup");
@@ -332,52 +356,54 @@ try {
     await popup.close();
     assert.equal(context.pages().length, 1);
     assert.equal(page.url(), `${origin}/`);
-    // Use a fresh context that has never enabled request interception to verify
-    // credentials omission on the browser's native network with an existing cookie.
-    const nativeContext = await browser.newContext({
-      viewport: { width, height },
-      hasTouch: width < 768,
-    });
-    await nativeContext.addCookies([
-      { name: "existing_cookie", value: "fixture", url: origin },
-    ]);
-    const nativePage = await nativeContext.newPage();
-    nativePage.on("pageerror", (error) => errors.push(error.message));
-    await nativePage.goto(origin, { waitUntil: "domcontentloaded" });
-    await count(start + 3);
-    assert.equal(writes[start + 2].create.pageViews, 1);
-    const nativeLink = nativePage.getByRole("link", {
-      name: "Quero me inscrever como campista",
-      exact: true,
-    });
-    await nativeLink.evaluate((link) =>
-      link.addEventListener("click", (event) => event.preventDefault(), {
-        once: true,
-      }),
-    );
-    await nativeLink.click();
-    await count(start + 4);
-    assert.equal(writes[start + 3].create.registrationClicks, 1);
-    assert.equal(writes[start + 3].create.pageViews, 0);
-    assert.equal(nativeContext.pages().length, 1);
-    assert.equal(nativePage.url(), `${origin}/`);
-    await nativeContext.close();
+    if (!useWebKit) {
+      // Keep the native-network cookie regression in the Chromium run.
+      const nativeContext = await browser.newContext({
+        viewport: { width, height },
+        hasTouch: width < 768,
+      });
+      await nativeContext.addCookies([
+        { name: "existing_cookie", value: "fixture", url: origin },
+      ]);
+      const nativePage = await nativeContext.newPage();
+      nativePage.on("pageerror", (error) => errors.push(error.message));
+      await nativePage.goto(origin, { waitUntil: "domcontentloaded" });
+      await count(start + 3);
+      assert.equal(writes[start + 2].create.pageViews, 1);
+      const nativeLink = nativePage.getByRole("link", {
+        name: "Quero me inscrever como campista",
+        exact: true,
+      });
+      await nativeLink.evaluate((link) =>
+        link.addEventListener("click", (event) => event.preventDefault(), {
+          once: true,
+        }),
+      );
+      await nativeLink.click();
+      await count(start + 4);
+      assert.equal(writes[start + 3].create.registrationClicks, 1);
+      assert.equal(writes[start + 3].create.pageViews, 0);
+      assert.equal(nativeContext.pages().length, 1);
+      assert.equal(nativePage.url(), `${origin}/`);
+      await nativeContext.close();
+    }
     assert.deepEqual(errors, []);
     await context.close();
   }
-  assert.equal(requests.length, viewports.length * 4);
+  const requestsPerEvent = viewports.length * (useWebKit ? 1 : 2);
+  assert.equal(requests.length, requestsPerEvent * 2);
   writeFileSync(
-    ".local/poster-visits-requests.json",
+    `.local/poster-visits-requests${screenshotSuffix}.json`,
     JSON.stringify(requests, null, 2),
   );
   assert.equal(
     requests.filter((request) => request.body.event === "view").length,
-    viewports.length * 2,
+    requestsPerEvent,
   );
   assert.equal(
     requests.filter((request) => request.body.event === "registration_click")
       .length,
-    viewports.length * 2,
+    requestsPerEvent,
   );
   assert(
     requests.every((request) => request.origin === origin),
@@ -394,7 +420,7 @@ try {
     ),
   );
   console.log(
-    "Novo cartaz validado em sete larguras de computador e celular: panorama decorativo apenas em telas grandes horizontais e retrato original preservado; área clicável alinhada à arte, sem texto duplicado; brilho em hover/foco e movimento reduzido; mouse/toque/teclado, falha de áudio sem bloquear inscrição, nova aba sem opener, URL correta e visitas/cliques sem cookies ou banco real. Google Forms foi simulado, sem acesso externo.",
+    `Cartaz validado em ${viewports.length} tamanhos no ${useWebKit ? "WebKit" : "Chromium"}. A arte horizontal foi selecionada em computadores, e o retrato permaneceu no celular. O botão acompanha a imagem e funciona por mouse, toque e teclado. A falha de áudio não bloqueia a inscrição. O Google Forms e os registros de visitas e cliques foram simulados localmente.`,
   );
 } finally {
   await browser?.close();

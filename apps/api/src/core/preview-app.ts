@@ -12,6 +12,7 @@ const posterAssets = new Set([
   "/fac-2027-720-v3.webp",
   "/fac-2027-1024-v3.webp",
   "/fac-2027-panorama-v3.webp",
+  "/fac-2027-desktop-v4.webp",
   "/pagina-temporaria.css",
   "/lazaro.mp3",
   "/musica.js",

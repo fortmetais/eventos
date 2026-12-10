@@ -3,6 +3,8 @@ import helmet from "helmet";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+const desktopPosterMedia = "(min-width: 1024px) and (min-aspect-ratio: 4 / 3)";
+
 const page = `<!doctype html>
 <html lang="pt-BR">
   <head>
@@ -13,15 +15,15 @@ const page = `<!doctype html>
     <title>3º FAC da Aparecida — Inscrições para campistas</title>
     <link rel="icon" href="/favicon.ico?v=encontro-1" sizes="16x16 32x32 48x48">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=encontro-1" sizes="any">
-    <link rel="stylesheet" href="/pagina-temporaria.css?v=viagem-20261125-v4">
+    <link rel="stylesheet" href="/pagina-temporaria.css?v=viagem-20261210-v5">
     <script src="/musica.js?v=2" defer></script>
   </head>
   <body>
     <main class="poster-page">
-      <div class="poster-panorama" aria-hidden="true"></div>
       <h1 class="screen-reader-only">3º FAC da Aparecida — a melhor viagem da sua vida está chegando!</h1>
       <div class="poster-frame">
         <picture>
+          <source media="${desktopPosterMedia}" type="image/webp" srcset="/fac-2027-desktop-v4.webp" width="2172" height="724">
           <source type="image/webp" srcset="/fac-2027-720-v3.webp 720w, /fac-2027-1024-v3.webp 1024w"
             sizes="(max-width: 720px) calc(100vw - 40px), min(1024px, max(280px, calc((100vh - 40px) * 1024 / 1536)))">
         <img class="poster" src="/fac-2027.jpg?v=viagem-20261125-v3" width="1024" height="1536"
@@ -64,16 +66,6 @@ body { min-height: 100vh; min-height: 100svh; background: radial-gradient(ellips
 .poster-page { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 20px; }
 .poster-frame { position: relative; width: min(100%, 1024px, max(280px, calc((100vh - 40px) * 1024 / 1536))); width: min(100%, 1024px, max(280px, calc((100svh - 40px) * 1024 / 1536))); aspect-ratio: 1024 / 1536; }
 .poster { display: block; width: 100%; height: auto; object-fit: contain; }
-.poster-panorama { display: none; pointer-events: none; }
-@media (min-width: 1024px) and (min-aspect-ratio: 4 / 3) {
-  .poster-page { position: relative; isolation: isolate; min-height: 100vh; min-height: 100svh; padding: 0; overflow: hidden; }
-  .poster-panorama { display: block; position: absolute; inset: 0; z-index: -1; }
-  .poster-panorama::before, .poster-panorama::after { content: ""; position: absolute; top: 0; bottom: 0; width: calc((100% - 100vh * 1024 / 1536) / 2 + 24px); width: calc((100% - 100svh * 1024 / 1536) / 2 + 24px); background-image: url("/fac-2027-panorama-v3.webp"); background-repeat: no-repeat; background-size: 300% 100%; }
-  .poster-panorama::before { left: 0; background-position: left center; }
-  .poster-panorama::after { right: 0; background-position: right center; }
-  .poster-frame { width: calc(100vh * 1024 / 1536); width: calc(100svh * 1024 / 1536); flex-shrink: 0; }
-  .poster { mask-image: linear-gradient(to right, transparent, #000 3%, #000 97%, transparent); }
-}
 .registration-link { position: absolute; left: 20.3%; top: 68.2%; width: 59.4%; height: 8.3%; border: 2px solid transparent; border-radius: 8% / 38%; background: transparent; cursor: pointer; text-decoration: none; transition: border-color 180ms ease, box-shadow 180ms ease; }
 .registration-link::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(115deg, transparent 10%, #ffffff44 44%, transparent 75%); opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
 .registration-link::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 44px); transform: translateY(-50%); }
@@ -97,8 +89,12 @@ body { min-height: 100vh; min-height: 100svh; background: radial-gradient(ellips
 .music-controls svg { display: block; width: 24px; height: 24px; }
 .music-controls .music-icon--off, .music-controls [data-silent="true"] .music-icon--on { display: none; }
 .music-controls [data-silent="true"] .music-icon--off { display: block; }
-@media (min-width: 1024px) and (min-aspect-ratio: 4 / 3) {
-  .music-player { top: 8px; }
+@media ${desktopPosterMedia} {
+  .poster-page { padding: 0; overflow-x: clip; }
+  .poster-frame { width: max(100%, 300vh); width: max(100%, 300svh); aspect-ratio: 3 / 1; flex-shrink: 0; }
+  .poster { aspect-ratio: 3 / 1; }
+  .registration-link { left: 42.61%; top: 67.61%; width: 13.40%; height: 7.67%; border-radius: 8.5% / 44%; }
+  .music-player { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); }
 }
 #music-status { position: fixed; top: 16px; left: 16px; width: min(240px, calc(100vw - 40px)); margin: 0; padding: 8px; border-radius: 8px; background: #020d20; color: #dbe7f8; text-align: center; pointer-events: none; }
 .screen-reader-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -178,6 +174,7 @@ export function createTemporaryApp(
     "720-v3",
     "1024-v3",
     "panorama-v3",
+    "desktop-v4",
   ]) {
     app.get(`/fac-2027-${variant}.webp`, (_req, res) => {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");

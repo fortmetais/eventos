@@ -58,13 +58,21 @@ describe("página temporária do FAC", () => {
     expect(css.text).toContain("prefers-reduced-motion");
     expect(css.text).toContain("box-shadow");
   });
-  it("oferece o panorama decorativo de computador sem substituir a arte original", async () => {
+  it("seleciona a arte horizontal em computadores e entrega o WebP com cache", async () => {
     const page = await request(app).get("/").expect(200);
-    expect(page.text).toContain('class="poster-panorama" aria-hidden="true"');
-    expect(page.text).toContain("/pagina-temporaria.css?v=viagem-20261125-v4");
+    const desktopSource = page.text.match(
+      /<source\b[^>]*\/fac-2027-desktop-v4\.webp[^>]*>/,
+    )?.[0];
+    expect(desktopSource).toMatch(
+      /media="\(min-width:\s*1024px\)\s*and\s*\(min-aspect-ratio:\s*4\s*\/\s*3\)"/,
+    );
+    expect(desktopSource).toContain('width="2172"');
+    expect(desktopSource).toContain('height="724"');
+    expect(page.text).not.toContain("poster-panorama");
+    expect(page.text).toContain("/pagina-temporaria.css?v=viagem-20261210-v5");
     expect(page.text).toContain('src="/fac-2027.jpg?v=viagem-20261125-v3"');
     const response = await request(app)
-      .get("/fac-2027-panorama-v3.webp")
+      .get("/fac-2027-desktop-v4.webp")
       .expect("Content-Type", /image\/webp/)
       .expect(200);
     expect(response.headers["cache-control"]).toContain("31536000");
@@ -72,6 +80,11 @@ describe("página temporária do FAC", () => {
       width: 2172,
       height: 724,
     });
+    const legacy = await request(app)
+      .get("/fac-2027-panorama-v3.webp")
+      .expect("Content-Type", /image\/webp/)
+      .expect(200);
+    expect(legacy.headers["cache-control"]).toContain("31536000");
   });
   it("oferece cartazes WebP responsivos com cache e JPEG como alternativa", async () => {
     const page = await request(app).get("/").expect(200);

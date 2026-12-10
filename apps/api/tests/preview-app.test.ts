@@ -102,17 +102,23 @@ describe("Fluxos públicos e painéis com o cartaz no início", () => {
         .expect("Content-Type", /image\/webp/)
         .expect(200);
   });
-  it("entrega o panorama decorativo com cache no modo de testes", async () => {
-    const response = await request(preview())
-      .get("/fac-2027-panorama-v3.webp")
-      .expect("Content-Type", /image\/webp/)
-      .expect(200);
-    expect(response.headers["cache-control"]).toContain("31536000");
-  });
+  it.each(["/fac-2027-desktop-v4.webp", "/fac-2027-panorama-v3.webp"])(
+    "entrega o arquivo horizontal %s com cache no modo de testes",
+    async (path) => {
+      const response = await request(preview())
+        .get(path)
+        .expect("Content-Type", /image\/webp/)
+        .expect(200);
+      expect(response.headers["cache-control"]).toContain("31536000");
+    },
+  );
   it("mantém a nova arte, inscrição de campistas e música no início com a CSP do cartaz", async () => {
     const response = await request(preview()).get("/?source=test").expect(200);
     expect(response.type).toBe("text/html");
     expect(response.text).toContain('class="poster-page"');
+    expect(response.text).toContain("/fac-2027-desktop-v4.webp");
+    expect(response.text).toContain("/pagina-temporaria.css?v=viagem-20261210-v5");
+    expect(response.text).not.toContain("poster-panorama");
     expect(response.text).toContain(
       'aria-label="Quero me inscrever como campista"',
     );
