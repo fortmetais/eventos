@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { CalendarDays, Users, Church, UserCog } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
 import { useRemote } from "../lib/hooks";
 
 import { OrganizationForm } from "../components/OrganizationForm";
+import { OrganizationAddressForm } from "../components/OrganizationAddressForm";
+import { organizationPath } from "../lib/organization-address";
 
 import {
   EventRegistrationDashboard,
@@ -23,13 +25,14 @@ import {
 export function OrganizationDashboard() {
   const auth = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const organizationContext = useOrganization();
   const { organizationId, membership, organization } = organizationContext;
   const managesOrganization = canOrganizationAction(
     organizationContext,
     "organization.manage",
   );
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"profile" | "address" | null>(null);
   const [busy, setBusy] = useState(false);
   const branchReadOnly = Boolean(
     organizationContext.authorization &&
@@ -53,7 +56,7 @@ export function OrganizationDashboard() {
     return (
       <Navigate
         replace
-        to={`/organizacao/${organizationId}/inscricoes${location.search}`}
+        to={organizationPath(organization, `/inscricoes${location.search}`)}
       />
     );
   return (
@@ -70,15 +73,35 @@ export function OrganizationDashboard() {
       )}
       {managesOrganization && (
         <>
-          {editing ? (
+          {editing === "address" ? (
+            <OrganizationAddressForm
+              key={organizationId}
+              organization={organization}
+              onBusyChange={setBusy}
+              onClose={() => setEditing(null)}
+              onSaved={(address) => {
+                setEditing(null);
+                void auth.refresh().then(() => {
+                  void navigate(
+                    {
+                      pathname: organizationPath(address),
+                      search: location.search,
+                      hash: location.hash,
+                    },
+                    { replace: true, state: location.state },
+                  );
+                });
+              }}
+            />
+          ) : editing === "profile" ? (
             <OrganizationForm
               key={organizationId}
               organization={organization}
               scope="organization"
               onBusyChange={setBusy}
-              onClose={() => setEditing(false)}
+              onClose={() => setEditing(null)}
               onSaved={() => {
-                setEditing(false);
+                setEditing(null);
                 void auth.refresh();
               }}
             />
@@ -89,13 +112,22 @@ export function OrganizationDashboard() {
                 Atualize os dados de cadastro, o endereço e o logotipo da sua
                 comunidade.
               </p>
-              <button
-                className="button outline"
-                disabled={busy}
-                onClick={() => setEditing(true)}
-              >
-                Editar informações
-              </button>
+              <div className="button-row">
+                <button
+                  className="button outline"
+                  disabled={busy}
+                  onClick={() => setEditing("profile")}
+                >
+                  Editar informações
+                </button>
+                <button
+                  className="button outline"
+                  disabled={busy}
+                  onClick={() => setEditing("address")}
+                >
+                  Editar endereço personalizado
+                </button>
+              </div>
             </section>
           )}
         </>
@@ -109,7 +141,7 @@ export function OrganizationDashboard() {
           </p>
           <Link
             className="button outline"
-            to={`/organizacao/${organizationId}/funcoes`}
+            to={organizationPath(organization, "/funcoes")}
           >
             <UserCog size={17} /> Gerenciar funções
           </Link>
@@ -121,7 +153,7 @@ export function OrganizationDashboard() {
 
 function EventPreparationDashboard() {
   const organizationContext = useOrganization();
-  const { organizationId } = organizationContext;
+  const { organization } = organizationContext;
   const managesOrganization = canOrganizationAction(
     organizationContext,
     "organization.manage",
@@ -152,7 +184,7 @@ function EventPreparationDashboard() {
         {!healthOnly && (
           <Link
             className="button primary"
-            to={`/organizacao/${organizationId}/eventos`}
+            to={organizationPath(organization, "/eventos")}
           >
             <CalendarDays size={18} />{" "}
             {managesOrganization ? "Preparar eventos" : "Consultar eventos"}
@@ -167,7 +199,7 @@ function EventPreparationDashboard() {
           </p>
           <Link
             className="button outline"
-            to={`/organizacao/${organizationId}/membros`}
+            to={organizationPath(organization, "/membros")}
           >
             Membros e convites
           </Link>
@@ -179,7 +211,7 @@ function EventPreparationDashboard() {
 
 function FullOrganizationDashboard() {
   const organizationContext = useOrganization();
-  const { organizationId } = organizationContext;
+  const { organizationId, organization } = organizationContext;
   const managesOrganization = canOrganizationAction(
     organizationContext,
     "organization.manage",
@@ -209,7 +241,7 @@ function FullOrganizationDashboard() {
           {managesOrganization && (
             <Link
               className="button primary"
-              to={`/organizacao/${organizationId}/membros`}
+              to={organizationPath(organization, "/membros")}
             >
               Membros e convites
             </Link>
@@ -264,8 +296,11 @@ function FullOrganizationDashboard() {
               className="button primary"
               to={
                 healthOnly
-                  ? `/organizacao/${organizationId}/saude`
-                  : `/organizacao/${organizationId}/${managesOrganization ? "eventos" : "inscricoes"}`
+                  ? organizationPath(organization, "/saude")
+                  : organizationPath(
+                      organization,
+                      managesOrganization ? "/eventos" : "/inscricoes",
+                    )
               }
             >
               Abrir{" "}

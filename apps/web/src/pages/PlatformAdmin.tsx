@@ -6,6 +6,9 @@ import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 
 import { OrganizationForm } from "../components/OrganizationForm";
+import { OrganizationAddressForm } from "../components/OrganizationAddressForm";
+import { organizationPath } from "../lib/organization-address";
+import { useUnsavedChanges } from "../lib/unsaved-changes";
 
 import type { Organization, Page } from "../lib/types";
 
@@ -22,10 +25,23 @@ export function PlatformAdmin() {
   const state = useRemote<Page<Organization>>(
     "/admin/organizations?pageSize=100",
   );
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"profile" | "address" | null>(null);
   const [editingOrganization, setEditingOrganization] =
     useState<Organization | null>(null);
   const [busy, setBusy] = useState(false);
+  const [addressSaved, setAddressSaved] = useState(false);
+  const { run } = useUnsavedChanges(false);
+  function openEditor(
+    mode: "profile" | "address",
+    organization: Organization | null,
+  ) {
+    void run(() => {
+      setEditingOrganization(organization);
+      setEditing(mode);
+      setAddressSaved(false);
+      if (organization) window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
   return (
     <div className="wide-shell">
       <PageHeading
@@ -42,10 +58,7 @@ export function PlatformAdmin() {
             <button
               className="button primary"
               disabled={busy}
-              onClick={() => {
-                setEditingOrganization(null);
-                setEditing(true);
-              }}
+              onClick={() => openEditor("profile", null)}
             >
               <Plus size={17} />
               Nova organização
@@ -55,14 +68,30 @@ export function PlatformAdmin() {
       >
         Cadastre uma comunidade e convide seu primeiro organizador.
       </PageHeading>
-      {editing && (
+      {addressSaved && <Notice kind="success">Endereço salvo.</Notice>}
+      {editing === "address" && editingOrganization && (
+        <OrganizationAddressForm
+          key={editingOrganization.id}
+          organization={editingOrganization}
+          onBusyChange={setBusy}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            setEditingOrganization(null);
+            setAddressSaved(true);
+            state.refresh();
+            void auth.refresh();
+          }}
+        />
+      )}
+      {editing === "profile" && (
         <OrganizationForm
           key={editingOrganization?.id ?? "new"}
           organization={editingOrganization}
           onBusyChange={setBusy}
-          onClose={() => setEditing(false)}
+          onClose={() => setEditing(null)}
           onSaved={() => {
-            setEditing(false);
+            setEditing(null);
             setEditingOrganization(null);
             state.refresh();
           }}
@@ -116,24 +145,27 @@ export function PlatformAdmin() {
               <button
                 className="text-button"
                 disabled={busy}
-                onClick={() => {
-                  setEditingOrganization(o);
-                  setEditing(true);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
+                onClick={() => openEditor("profile", o)}
               >
                 Editar organização
               </button>
+              <button
+                className="text-button"
+                disabled={busy}
+                onClick={() => openEditor("address", o)}
+              >
+                Editar endereço personalizado
+              </button>
               <Link
                 className="button outline full"
-                to={"/admin/organizacoes/" + o.id + "/membros"}
+                to={organizationPath(o, "/membros", "/admin/organizacoes")}
               >
                 Gerir membros e enviar convite <Users size={17} />
               </Link>
               {o.active && (
                 <Link
                   className="button outline full"
-                  to={`/organizacao/${o.id}/inscricoes?aba=historico`}
+                  to={organizationPath(o, "/inscricoes?aba=historico")}
                 >
                   Ver histórico de fichas
                 </Link>
