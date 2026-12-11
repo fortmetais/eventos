@@ -1,0 +1,55 @@
+name: Validação do FAC
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Tipos, contratos, testes e compilação
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Instalar dependências
+        run: |
+          npm install --global npm@11.19.0
+          npm ci --include=dev
+          npm run db:generate
+
+      - name: Conferir formatação dos arquivos novos
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE_SHA" == "0000000000000000000000000000000000000000" ]]; then
+            BASE_SHA="$(git hash-object -w -t tree --stdin </dev/null)"
+          fi
+          git diff --check "$BASE_SHA" HEAD
+          git diff --name-only --diff-filter=A -z "$BASE_SHA" HEAD -- '*.ts' '*.tsx' '*.css' '*.mjs' '*.md' '*.yml' '*.yaml' |
+            xargs -0 -r npm exec --offline -- prettier --check --
+
+      - name: Conferir tipos
+        run: npm run typecheck
+
+      - name: Testar API e documentação OpenAPI
+        run: npm run test -w @fac/api -- --maxWorkers=3
+
+      - name: Testar interface
+        run: npm run test -w @fac/web -- --maxWorkers=3
+
+      - name: Compilar
+        run: npm run build

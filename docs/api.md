@@ -1,6 +1,8 @@
 # Contratos da API
 
-Prefixo `/api/v1`. Dados JSON. Fotos multipart. Erros: `{ "error": { "code": "...", "message": "...", "fields": {} } }`. Validação usa 422, autenticação 401, falta de permissão 403, recurso fora do escopo 404 e conflito 409.
+Prefixo `/api/v1`. As respostas usam JSON e os envios de fotos usam multipart. Erros retornam `error.code` e `error.message`. Quando disponível, `error.fields` inclui detalhes como `formErrors` e `fieldErrors`. Validação usa 422, autenticação 401, falta de permissão 403, recurso fora do escopo 404 e conflito 409.
+
+Ao editar a especificação em `apps/api/src/openapi.ts`, use um esquema cadastrado para descrever a estrutura dos dados e coloque o texto explicativo na descrição. Declare o status de sucesso conforme a rota e omita o conteúdo em respostas vazias, como o 202 da solicitação de cadastro por e-mail. Os testes da API conferem as referências da especificação completa e os contratos de cadastro, avulsas e criação de reuniões.
 
 Histórico do cartaz: `POST /public/site-visits` recebe exclusivamente `event` (`view` ou `registration_click`) e `screen` (`SMALL`, `MEDIUM`, `LARGE`), da origem configurada. Mantém totais diários no servidor, sem dados pessoais. Requer SQL 15 e `SITE_VISIT_TRACKING_ENABLED=true`. Ver [histórico de acessos](historico-acessos-site.md) para limites, comportamento em falhas e consulta restrita dos totais.
 
