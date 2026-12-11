@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -696,6 +697,34 @@ describe("Gestão de reuniões", () => {
     expect(
       await screen.findByRole("button", { name: "Imprimir lista de presença" }),
     ).toBeDisabled();
+  });
+  it("cancela a consulta de impressão ao sair e descarta uma resposta tardia", async () => {
+    const { unmount } = view();
+    await screen.findByRole("article", { name: "Álice Souza" });
+    let printSignal: AbortSignal | undefined;
+    let resolveRoster!: (roster: MeetingData) => void;
+    const pendingRoster = new Promise<MeetingData>((resolve) => {
+      resolveRoster = resolve;
+    });
+    mocks.api.mockImplementationOnce(
+      (_url: string, options: { signal: AbortSignal }) => {
+        printSignal = options.signal;
+        return pendingRoster;
+      },
+    );
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Imprimir lista de presença" }),
+      );
+      expect(printSignal?.aborted).toBe(false);
+      unmount();
+      expect(printSignal?.aborted).toBe(true);
+      await act(async () => resolveRoster(data));
+      expect(print).not.toHaveBeenCalled();
+    } finally {
+      print.mockRestore();
+    }
   });
   it("busca a chamada em lotes de 50 e pesquisa registros fora do lote atual", async () => {
     const template = data.attendees[0];

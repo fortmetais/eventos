@@ -87,6 +87,35 @@ export interface MeetingPage {
   page: number;
   pageSize: number;
 }
+export const unassignedMeetingDepartment = {
+  id: "unassigned",
+  name: "Sem departamento identificado",
+};
+
+export function attendanceByDepartment(
+  departments: NonNullable<MeetingSummary["departments"]>,
+  attendees: MeetingAttendee[],
+) {
+  const groups = departments.map((department) => ({
+    ...department,
+    attendees: [] as MeetingAttendee[],
+  }));
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const unassigned = byId.get(unassignedMeetingDepartment.id) ?? {
+    ...unassignedMeetingDepartment,
+    attendees: [] as MeetingAttendee[],
+  };
+  for (const person of attendees) {
+    const group = person.departmentId
+      ? byId.get(person.departmentId)
+      : undefined;
+    (group ?? unassigned).attendees.push(person);
+  }
+  if (!byId.has(unassigned.id) && unassigned.attendees.length)
+    groups.push(unassigned);
+  return groups;
+}
+
 export const meetingStatusLabels: Record<MeetingStatus, string> = {
   OPEN: "Aberta",
   COMPLETED: "Concluída",
