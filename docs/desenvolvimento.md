@@ -33,6 +33,8 @@ O envio bloqueia o rascunho durante a transação e utiliza `draftId` único, to
 
 ## Testes que novas mudanças precisam preservar
 
+O [workflow de validação](../.github/workflows/validacao.yml) roda em pull requests e atualizações de `main`. Ele usa Node.js 24 e npm 11.19, gera o cliente Prisma e confere formatação dos arquivos novos, tipos, testes da API e da interface e compilação. A suíte de banco descartável e os percursos de navegador são executados durante a revisão local da funcionalidade. [Guia de Reuniões](reunioes.md)
+
 - Conta sem vínculo e membro suspenso não acessam a organização.
 - Identificadores de outra paróquia falham nas consultas e mutações.
 - Cadastro de participante não eleva seu papel.

@@ -1,15 +1,23 @@
+type SchemaName = keyof typeof schemas;
+type SuccessResponse = {
+  description: string;
+  schema?: SchemaName;
+};
+
 type Operation = {
   method: string;
   path: string;
   summary: string;
   security?: "account" | "draft" | "both";
-  body?: string;
+  body?: SchemaName;
+  bodyOptional?: boolean;
   query?: string[];
   requiredQuery?: string[];
   multipart?: boolean;
   multipartSchema?: Record<string, unknown>;
-  response?: string;
-  createdResponse?: string;
+  response?: SchemaName;
+  createdResponse?: SchemaName;
+  success?: Partial<Record<"200" | "201" | "202" | "204", SuccessResponse>>;
   download?: string[];
   errors?: Record<string, string>;
 };
@@ -30,9 +38,14 @@ const operations: Operation[] = [
     method: "post",
     path: "/public/accounts",
     summary: "Criar conta com o convite individual da organização",
-    body: "invitationToken, email do convite e password de 12 a 128 caracteres",
-    response:
-      "201 com e-mail e organização ao provisionar nova conta. Contas existentes seguem pelo login e aceite.",
+    body: "OrganizationPasswordAccountRequest",
+    success: {
+      "201": {
+        description:
+          "Conta processada. O identificador da organização é retornado quando há associação nesta operação.",
+        schema: "OrganizationPasswordAccountCreated",
+      },
+    },
   },
   {
     method: "get",
@@ -47,66 +60,133 @@ const operations: Operation[] = [
     security: "account",
     summary:
       "Gerar link pessoal de 90 dias para cadastrar ou vincular conta à inscrição",
-    body: "email opcional quando a ficha contém um endereço válido",
+    body: "RegistrationAccountInvitationRequest",
+    bodyOptional: true,
+    success: {
+      "200": {
+        description: "Convite pessoal disponível para o organizador.",
+        schema: "RegistrationAccountInvitationLink",
+      },
+    },
   },
   {
     method: "post",
     path: "/public/registration-account-signup/request",
     summary: "Solicitar por e-mail o cadastro ou vínculo de uma inscrição",
-    body: "email",
-    response: "202 sem dados de inscrição ou indicação de correspondência",
+    body: "RegistrationAccountSignupRequest",
+    success: {
+      "202": {
+        description:
+          "Solicitação recebida, sem corpo ou indicação de correspondência.",
+      },
+    },
+    errors: {
+      "429": "Limite de solicitações atingido.",
+      "503": "Envio de e-mail indisponível.",
+    },
   },
   {
     method: "post",
     path: "/public/registration-account-invitations/{invitationId}/read",
     summary: "Consultar destinatário do convite de cadastro",
-    body: "token pessoal do fragmento do link",
+    body: "RegistrationInvitationToken",
+    success: {
+      "200": {
+        description: "Dados para conferência após validar o convite.",
+        schema: "RegistrationAccountInvitationPreview",
+      },
+    },
+    errors: { "410": "Convite expirado, revogado ou indisponível." },
   },
   {
     method: "post",
     path: "/public/registration-account-invitations/{invitationId}/signup",
     summary:
       "Cadastrar uma conta pelo convite e vinculá-la à inscrição autorizada",
-    body: "token pessoal e password de 12 a 128 caracteres",
+    body: "RegistrationAccountInvitationSignup",
+    success: {
+      "201": {
+        description:
+          "Conta processada. Quando já existe, o titular deve entrar e aceitar o vínculo.",
+        schema: "RegistrationAccountSignupResult",
+      },
+    },
+    errors: { "410": "Convite expirado, revogado ou indisponível." },
   },
   {
     method: "post",
     path: "/me/registration-account-invitations/{invitationId}/accept",
     security: "account",
     summary: "Vincular a inscrição do convite à conta autenticada",
-    body: "token pessoal do fragmento do link",
+    body: "RegistrationInvitationToken",
+    success: {
+      "200": {
+        description: "Inscrição vinculada à conta autenticada.",
+        schema: "RegistrationAccountInvitationAcceptance",
+      },
+    },
+    errors: { "410": "Convite expirado, revogado ou indisponível." },
   },
   {
     method: "post",
     path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations",
     security: "account",
     summary: "Criar pré-inscrição avulsa com nome e destino, sem reservar vaga",
-    body: "name, teamId e phone opcional; somente administrador/organizador",
+    body: "RegistrationInvitationCreate",
+    success: {
+      "201": {
+        description: "Pré-inscrição criada.",
+        schema: "RegistrationInvitationSummary",
+      },
+    },
   },
   {
     method: "patch",
     path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}",
     security: "account",
     summary: "Alterar o destino antes da conclusão com controle de revisão",
-    body: "teamId e revision",
+    body: "RegistrationInvitationDestination",
+    response: "RegistrationInvitationSummary",
   },
-  ...["renew", "revoke", "share"].map((action) => ({
+  ...["renew", "revoke"].map<Operation>((action) => ({
     method: "post",
     path: `/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}/${action}`,
-    security: "account" as const,
+    security: "account",
     summary:
-      action === "share"
-        ? "Obter link pessoal e mensagem, sem enviar"
-        : action === "renew"
-          ? "Renovar link por 15 dias e invalidar o anterior"
-          : "Revogar link e credencial de preenchimento",
-    body: action === "share" ? undefined : "revision",
+      action === "renew"
+        ? "Renovar link por 15 dias e invalidar o anterior"
+        : "Revogar link e credencial de preenchimento",
+    body: "RegistrationInvitationRevision",
+    success: {
+      "200": {
+        description:
+          action === "renew" ? "Convite renovado." : "Convite revogado.",
+        schema: "RegistrationInvitationSummary",
+      },
+    },
   })),
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}/share",
+    security: "account",
+    summary: "Obter link pessoal e mensagem, sem enviar",
+  },
   {
     method: "post",
     path: "/public/registration-invitations/{invitationId}/open",
     summary: "Abrir ou retomar ficha por convite individual, sem exigir conta",
-    body: "token pessoal recebido no fragmento do link; não utilizar token de presença ou de responsável",
+    body: "RegistrationInvitationToken",
+    success: {
+      "200": {
+        description:
+          "Ficha e credencial de preenchimento, ou comprovante da inscrição já enviada.",
+        schema: "RegistrationInvitationOpened",
+      },
+    },
+    errors: {
+      "410": "Convite expirado, revogado ou indisponível.",
+      "503": "Inscrições avulsas indisponíveis.",
+    },
   },
   {
     method: "get",
@@ -135,8 +215,15 @@ const operations: Operation[] = [
     security: "account",
     summary:
       "Criar reunião e lista histórica de participantes na mesma transação",
-    body: "Para reuniões de departamento, aceita departmentIds como lista de IDs ou departmentId para um único departamento.",
+    body: "MeetingCreate",
     query: ["attendance"],
+    success: {
+      "201": {
+        description:
+          "Reunião criada, com lista ou resumo de presença, conforme a consulta.",
+        schema: "MeetingDetail",
+      },
+    },
   },
   ...["get", "patch"].map((method) => ({
     method,
@@ -886,6 +973,132 @@ const object = (
   properties: Record<string, unknown>,
   required: string[] = [],
 ) => ({ type: "object", additionalProperties: false, properties, required });
+const dateTime = { ...string, format: "date-time" };
+const emailAddress = { ...string, format: "email", maxLength: 254 };
+const password = {
+  ...string,
+  format: "password",
+  minLength: 12,
+  maxLength: 128,
+  writeOnly: true,
+};
+const personalToken = {
+  ...string,
+  pattern: "^[A-Za-z0-9_-]{43}$",
+  description: "Credencial pessoal recebida no fragmento do link.",
+};
+const revision = { type: "integer", minimum: 0 };
+const namedGroup = object({ id: uuid, name: string }, ["id", "name"]);
+const invitationRegistration = object(
+  {
+    id: uuid,
+    protocol: string,
+    status: {
+      ...string,
+      enum: [
+        "RECEIVED",
+        "REVIEW",
+        "APPROVED",
+        "CONFIRMED",
+        "WAITLIST",
+        "REJECTED",
+        "CANCELLED",
+      ],
+    },
+    teamId: { ...uuid, nullable: true },
+    team: { ...namedGroup, nullable: true },
+  },
+  ["id", "protocol", "status", "teamId", "team"],
+);
+const formVersion = object(
+  {
+    id: uuid,
+    campaignId: uuid,
+    version: { type: "integer", minimum: 1 },
+    config: {
+      type: "object",
+      description: "Configuração da versão da ficha atribuída à inscrição.",
+    },
+    publishedAt: { ...dateTime, nullable: true },
+    createdAt: dateTime,
+  },
+  ["id", "campaignId", "version", "config", "publishedAt", "createdAt"],
+);
+const invitationDraftIdentity = {
+  id: uuid,
+  campaignId: uuid,
+  form: formVersion,
+};
+const invitationDraftRequired = ["id", "campaignId", "form", "submitted"];
+const guardianSummary = {
+  ...object(
+    {
+      id: uuid,
+      signedAt: { ...dateTime, nullable: true },
+      expiresAt: dateTime,
+      emailStatus: string,
+      expired: boolean,
+      link: { ...string, format: "uri" },
+      message: string,
+      email: { ...string, format: "email", nullable: true },
+      whatsappLink: { ...string, format: "uri", nullable: true },
+    },
+    ["id", "signedAt", "expiresAt", "emailStatus", "expired"],
+  ),
+  nullable: true,
+};
+const meetingGroupKind = {
+  ...string,
+  enum: ["DEPARTMENT", "CAMPER_TEAM", "COORDINATORS"],
+};
+const meetingCreateFields = {
+  title: { ...string, minLength: 1, maxLength: 180 },
+  startsAt: dateTime,
+  timeZone: {
+    ...string,
+    enum: ["America/Sao_Paulo"],
+    default: "America/Sao_Paulo",
+  },
+  notes: { ...string, maxLength: 5000, default: "" },
+};
+const meetingCreateRequired = ["title", "startsAt", "groupKind"];
+const departmentIds = { type: "array", items: uuid };
+const nullId = { ...uuid, nullable: true, enum: [null] };
+const attendanceCounts = object(
+  { total: revision, present: revision, absent: revision, notMarked: revision },
+  ["total", "present", "absent", "notMarked"],
+);
+const meetingAttendanceItem = object(
+  {
+    id: uuid,
+    identityKey: string,
+    name: string,
+    protocol: { ...string, nullable: true },
+    groupLabel: { ...string, nullable: true },
+    departmentId: { ...uuid, nullable: true },
+    presence: { ...string, enum: ["NOT_MARKED", "PRESENT", "ABSENT"] },
+    notes: string,
+    revision,
+    markedAt: { ...dateTime, nullable: true },
+    excludedAt: { ...dateTime, nullable: true },
+    outsideGroup: boolean,
+    invitationPending: boolean,
+  },
+  [
+    "id",
+    "identityKey",
+    "name",
+    "protocol",
+    "groupLabel",
+    "departmentId",
+    "presence",
+    "notes",
+    "revision",
+    "markedAt",
+    "excludedAt",
+    "outsideGroup",
+  ],
+);
 const organization = {
   name: string,
   kind: { enum: ["PARISH", "COMMUNITY", "ORGANIZATION"] },
@@ -908,6 +1121,316 @@ const organization = {
   logoUrl: { type: "string", format: "uri", nullable: true },
 };
 const schemas = {
+  OrganizationPasswordAccountRequest: object(
+    {
+      email: emailAddress,
+      password,
+      invitationToken: { ...personalToken, writeOnly: true },
+    },
+    ["email", "password", "invitationToken"],
+  ),
+  OrganizationPasswordAccountCreated: object(
+    { email: emailAddress, organizationId: uuid },
+    ["email"],
+  ),
+  RegistrationAccountInvitationRequest: {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      email: {
+        ...emailAddress,
+        description: "Pode ser omitido quando a ficha contém um e-mail válido.",
+      },
+      renew: boolean,
+    },
+  },
+  RegistrationAccountInvitationLink: object(
+    {
+      link: { ...string, format: "uri" },
+      expiresAt: dateTime,
+      email: emailAddress,
+      phone: string,
+    },
+    ["link", "expiresAt", "email", "phone"],
+  ),
+  RegistrationAccountSignupRequest: object({ email: emailAddress }, ["email"]),
+  RegistrationInvitationToken: object(
+    { token: { ...personalToken, writeOnly: true } },
+    ["token"],
+  ),
+  RegistrationAccountInvitationPreview: object(
+    {
+      email: emailAddress,
+      name: string,
+      profile: {
+        ...object({ phone: string, birthDate: { ...string, format: "date" } }, [
+          "birthDate",
+        ]),
+        description:
+          "Dados de conferência disponíveis para convites emitidos por e-mail.",
+      },
+    },
+    ["email", "name"],
+  ),
+  RegistrationAccountInvitationSignup: object(
+    { token: { ...personalToken, writeOnly: true }, password },
+    ["token", "password"],
+  ),
+  RegistrationAccountSignupResult: object(
+    { email: emailAddress, linked: { ...boolean, enum: [true] } },
+    ["email"],
+  ),
+  RegistrationAccountInvitationAcceptance: object(
+    { email: emailAddress, linked: { ...boolean, enum: [true] } },
+    ["email", "linked"],
+  ),
+  RegistrationInvitationCreate: object(
+    {
+      name: { ...string, minLength: 2, maxLength: 180 },
+      teamId: uuid,
+      phone: {
+        ...string,
+        description:
+          "Vazio ou telefone com 10 a 13 dígitos após remover a formatação.",
+      },
+    },
+    ["name", "teamId"],
+  ),
+  RegistrationInvitationDestination: object({ teamId: uuid, revision }, [
+    "teamId",
+    "revision",
+  ]),
+  RegistrationInvitationRevision: object({ revision }, ["revision"]),
+  RegistrationInvitationSummary: object(
+    {
+      id: uuid,
+      name: string,
+      phone: { ...string, nullable: true },
+      teamId: { ...uuid, nullable: true },
+      team: { ...namedGroup, nullable: true },
+      status: {
+        ...string,
+        enum: ["COMPLETED", "REVOKED", "EXPIRED", "IN_PROGRESS", "PENDING"],
+      },
+      expiresAt: dateTime,
+      revision,
+      registration: { ...invitationRegistration, nullable: true },
+      createdAt: dateTime,
+    },
+    [
+      "id",
+      "name",
+      "phone",
+      "teamId",
+      "team",
+      "status",
+      "expiresAt",
+      "revision",
+      "registration",
+      "createdAt",
+    ],
+  ),
+  RegistrationInvitationOpened: object(
+    {
+      credential: object(
+        { id: uuid, token: personalToken, expiresAt: dateTime },
+        ["id", "token", "expiresAt"],
+      ),
+      campaign: object(
+        {
+          id: uuid,
+          eventId: uuid,
+          kind: { ...string, enum: ["CAMPER", "VOLUNTEER"] },
+          opensAt: dateTime,
+          closesAt: dateTime,
+          paused: boolean,
+          capacity: { type: "integer", nullable: true },
+          allowWaitlist: boolean,
+          event: {
+            type: "object",
+            description:
+              "Dados públicos do evento, da organização e dos departamentos de servos.",
+          },
+          open: boolean,
+          form: formVersion,
+        },
+        [
+          "id",
+          "eventId",
+          "kind",
+          "opensAt",
+          "closesAt",
+          "paused",
+          "capacity",
+          "allowWaitlist",
+          "event",
+          "open",
+          "form",
+        ],
+      ),
+      draft: {
+        oneOf: [
+          object(
+            {
+              ...invitationDraftIdentity,
+              submitted: { ...boolean, enum: [false] },
+              payload: {
+                type: "object",
+                description:
+                  "Dados da ficha, de acordo com a configuração da versão.",
+              },
+              health: {
+                type: "object",
+                description:
+                  "Respostas de saúde expostas ao titular deste preenchimento.",
+              },
+              expiresAt: dateTime,
+            },
+            [...invitationDraftRequired, "payload", "health", "expiresAt"],
+          ),
+          object(
+            {
+              ...invitationDraftIdentity,
+              submitted: { ...boolean, enum: [true] },
+              registration: invitationRegistration,
+              guardian: guardianSummary,
+              email: {
+                ...string,
+                description: "E-mail informado na ficha ou texto vazio.",
+              },
+            },
+            [...invitationDraftRequired, "registration", "guardian", "email"],
+          ),
+        ],
+      },
+      invitation: {
+        $ref: "#/components/schemas/RegistrationInvitationSummary",
+      },
+    },
+    ["credential", "campaign", "draft", "invitation"],
+  ),
+  MeetingCreate: {
+    oneOf: [
+      object(
+        {
+          ...meetingCreateFields,
+          groupKind: { ...string, enum: ["DEPARTMENT"] },
+          departmentId: uuid,
+          camperTeamId: nullId,
+        },
+        [...meetingCreateRequired, "departmentId"],
+      ),
+      object(
+        {
+          ...meetingCreateFields,
+          groupKind: { ...string, enum: ["DEPARTMENT"] },
+          departmentIds: { ...departmentIds, minItems: 1 },
+          departmentId: nullId,
+          camperTeamId: nullId,
+        },
+        [...meetingCreateRequired, "departmentIds"],
+      ),
+      object(
+        {
+          ...meetingCreateFields,
+          groupKind: { ...string, enum: ["CAMPER_TEAM"] },
+          departmentId: nullId,
+          camperTeamId: uuid,
+        },
+        [...meetingCreateRequired, "camperTeamId"],
+      ),
+      object(
+        {
+          ...meetingCreateFields,
+          groupKind: { ...string, enum: ["COORDINATORS"] },
+          departmentId: nullId,
+          camperTeamId: nullId,
+          participantKeys: {
+            type: "array",
+            maxItems: 10000,
+            items: {
+              ...string,
+              pattern: "^(person|account|invitation):[A-Fa-f0-9-]{36}$",
+            },
+          },
+        },
+        meetingCreateRequired,
+      ),
+    ],
+  },
+  MeetingDetail: object(
+    {
+      meeting: object(
+        {
+          id: uuid,
+          eventId: uuid,
+          title: string,
+          startsAt: dateTime,
+          timeZone: string,
+          groupKind: meetingGroupKind,
+          departmentId: { ...uuid, nullable: true },
+          departmentIds,
+          departments: { type: "array", items: namedGroup },
+          camperTeamId: { ...uuid, nullable: true },
+          groupLabel: string,
+          status: { ...string, enum: ["OPEN", "COMPLETED", "CANCELLED"] },
+          revision,
+          notes: string,
+          counts: attendanceCounts,
+          createdAt: dateTime,
+          updatedAt: dateTime,
+        },
+        [
+          "id",
+          "eventId",
+          "title",
+          "startsAt",
+          "timeZone",
+          "groupKind",
+          "departmentId",
+          "departmentIds",
+          "departments",
+          "camperTeamId",
+          "groupLabel",
+          "status",
+          "revision",
+          "notes",
+          "counts",
+          "createdAt",
+          "updatedAt",
+        ],
+      ),
+      attendees: { type: "array", items: meetingAttendanceItem },
+      attendanceDepartmentCounts: {
+        type: "object",
+        additionalProperties: attendanceCounts,
+      },
+      excludedAttendees: { type: "array", items: namedGroup },
+      history: {
+        type: "array",
+        items: object(
+          {
+            id: uuid,
+            action: string,
+            details: { type: "object", nullable: true },
+            createdAt: dateTime,
+            actorName: string,
+          },
+          ["id", "action", "details", "createdAt", "actorName"],
+        ),
+      },
+      capabilities: object(
+        {
+          edit: boolean,
+          manageMeeting: boolean,
+          editMetadata: boolean,
+          reopen: boolean,
+        },
+        ["edit", "manageMeeting", "editMetadata", "reopen"],
+      ),
+    },
+    ["meeting", "attendees", "history", "capabilities"],
+  ),
   OrganizationAddress: object(
     { id: uuid, slug: { ...string, nullable: true } },
     ["id", "slug"],
@@ -934,37 +1457,7 @@ const schemas = {
       items: {
         type: "array",
         maxItems: 100,
-        items: object(
-          {
-            id: uuid,
-            identityKey: string,
-            name: string,
-            protocol: { ...string, nullable: true },
-            groupLabel: { ...string, nullable: true },
-            departmentId: { ...uuid, nullable: true },
-            presence: { ...string, enum: ["NOT_MARKED", "PRESENT", "ABSENT"] },
-            notes: string,
-            revision: { type: "integer", minimum: 0 },
-            markedAt: { ...string, format: "date-time", nullable: true },
-            excludedAt: { ...string, format: "date-time", nullable: true },
-            outsideGroup: boolean,
-            invitationPending: boolean,
-          },
-          [
-            "id",
-            "identityKey",
-            "name",
-            "protocol",
-            "groupLabel",
-            "departmentId",
-            "presence",
-            "notes",
-            "revision",
-            "markedAt",
-            "excludedAt",
-            "outsideGroup",
-          ],
-        ),
+        items: meetingAttendanceItem,
       },
       page: { type: "integer", minimum: 1 },
       pageSize: { type: "integer", minimum: 1, maximum: 100 },
@@ -1518,7 +2011,23 @@ const schemas = {
   Error: object(
     {
       error: object(
-        { code: string, message: string, fields: { type: "object" } },
+        {
+          code: string,
+          message: string,
+          fields: {
+            type: "object",
+            additionalProperties: true,
+            description:
+              "Detalhes opcionais. Erros de validação podem indicar problemas gerais ou por campo.",
+            properties: {
+              formErrors: { type: "array", items: string },
+              fieldErrors: {
+                type: "object",
+                additionalProperties: { type: "array", items: string },
+              },
+            },
+          },
+        },
         ["code", "message"],
       ),
     },
@@ -1526,7 +2035,7 @@ const schemas = {
   ),
 };
 const paths: Record<string, Record<string, unknown>> = {};
-function jsonResponse(schema: string | undefined) {
+function jsonResponse(schema: SchemaName | undefined) {
   return schema
     ? {
         content: {
@@ -1536,6 +2045,48 @@ function jsonResponse(schema: string | undefined) {
         },
       }
     : {};
+}
+function successResponses(operation: Operation) {
+  if (operation.success) {
+    return Object.fromEntries(
+      Object.entries(operation.success).map(
+        ([status, { description, schema }]) => [
+          status,
+          { description, ...jsonResponse(schema) },
+        ],
+      ),
+    );
+  }
+  return {
+    "200": {
+      description: "Operação concluída",
+      ...(operation.download
+        ? {
+            headers: {
+              "Content-Disposition": {
+                schema: string,
+                description: "Anexo com nome de arquivo apresentado na ficha.",
+              },
+              "Cache-Control": { schema: { ...string, enum: ["no-store"] } },
+            },
+            content: Object.fromEntries(
+              operation.download.map((mime) => [
+                mime,
+                { schema: { ...string, format: "binary" } },
+              ]),
+            ),
+          }
+        : jsonResponse(operation.response)),
+    },
+    ...(operation.method === "post"
+      ? {
+          "201": {
+            description: "Recurso criado",
+            ...jsonResponse(operation.createdResponse),
+          },
+        }
+      : {}),
+  };
 }
 for (const operation of operations) {
   const parameters = [
@@ -1564,7 +2115,7 @@ for (const operation of operations) {
           : [];
   const requestBody = operation.body
     ? {
-        required: true,
+        required: !operation.bodyOptional,
         content: {
           "application/json": {
             schema: { $ref: `#/components/schemas/${operation.body}` },
@@ -1656,35 +2207,7 @@ for (const operation of operations) {
     security,
     ...(requestBody ? { requestBody } : {}),
     responses: {
-      "200": {
-        description: "Operação concluída",
-        ...(operation.download
-          ? {
-              headers: {
-                "Content-Disposition": {
-                  schema: string,
-                  description:
-                    "Anexo com nome de arquivo apresentado na ficha.",
-                },
-                "Cache-Control": { schema: { ...string, enum: ["no-store"] } },
-              },
-              content: Object.fromEntries(
-                operation.download.map((mime) => [
-                  mime,
-                  { schema: { ...string, format: "binary" } },
-                ]),
-              ),
-            }
-          : jsonResponse(operation.response)),
-      },
-      ...(operation.method === "post"
-        ? {
-            "201": {
-              description: "Recurso criado",
-              ...jsonResponse(operation.createdResponse),
-            },
-          }
-        : {}),
+      ...successResponses(operation),
       "401": { description: "Credencial inválida" },
       "403": { description: "Sem permissão" },
       "404": { description: "Recurso indisponível neste escopo" },

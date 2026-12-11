@@ -5,6 +5,7 @@ import request from "supertest";
 import { PrismaClient } from "@prisma/client";
 import { authentication } from "../src/core/auth.js";
 import { errorHandler } from "../src/core/errors.js";
+import { readMeetingAttendancePage } from "../src/modules/meetings/meetings.attendance.js";
 import { meetingsRoutes } from "../src/modules/meetings/meetings.routes.js";
 
 const url = process.env.TEST_MEETINGS_DATABASE_URL;
@@ -391,6 +392,18 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     expect(second.body.items).toHaveLength(50);
     expect(third.body.items).toHaveLength(7);
     expect(fourth.body).toMatchObject({ items: [], total: 107 });
+    expect(
+      await readMeetingAttendancePage(
+        db,
+        {
+          id: created.meeting.id,
+          groupKind: "DEPARTMENT",
+          departmentIds: [kitchen, angels],
+        },
+        [],
+        { page: 1, pageSize: 50 },
+      ),
+    ).toEqual({ rows: [], total: 0 });
     const attendees = [
       ...first.body.items,
       ...second.body.items,
