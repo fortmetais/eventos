@@ -20,9 +20,9 @@ Mantenha **Confirm email** ativo no Supabase durante a publicação. O cadastro 
 
 ### Convite de cadastro para uma inscrição existente
 
-Em **Inscrições**, administradores e organizadores podem usar **Enviar link de cadastro** em fichas sem conta vinculada. Confirme o e-mail do participante antes de compartilhar o convite. O link pessoal vale por 90 dias. A tela oferece cópia e abertura do WhatsApp quando há telefone para a conversa. O envio é feito pelo organizador.
+Em **Inscrições**, administradores e organizadores podem usar **Enviar link de cadastro** em fichas sem conta vinculada. Confirme o e-mail do participante antes de compartilhar o convite. O link pessoal vale por 90 dias. Use **Enviar pelo WhatsApp** quando houver telefone na ficha ou **Copiar link** para compartilhar diretamente com o participante.
 
-**Enviar link de cadastro público** compartilha `/cadastro`. O participante solicita o acesso com o e-mail informado na inscrição. O servidor responde da mesma forma a todos os pedidos válidos e usa o SMTP atual para enviar um link pessoal de 30 minutos quando encontra uma única ficha disponível. Pelo link, o participante confere nome, e-mail, telefone e nascimento e pode criar a conta ou vincular uma conta existente. Fichas sem e-mail ou com e-mails compartilhados podem ser tratadas pelo convite individual da organização.
+O endereço público `/cadastro` permite pedir o convite via WhatsApp. O participante seleciona o contato da organização e envia o pedido. Em **Prefiro receber por e-mail**, pode solicitar o acesso com o e-mail da inscrição. O servidor responde da mesma forma a todos os pedidos válidos e usa o SMTP atual para enviar um link pessoal de 30 minutos quando encontra uma única ficha disponível. Pelo link, o participante confere nome, e-mail, telefone e nascimento e pode criar a conta ou vincular uma conta existente. Fichas sem e-mail ou com e-mails compartilhados podem usar o convite individual da organização.
 
 `POST /organizations/:organizationId/registrations/:registrationId/account-invitation` emite um convite para aquela ficha. O endereço já registrado é sugerido quando disponível. A organização informa o endereço quando a ficha ainda não tem e-mail. A credencial é entregue pelo fragmento de `/cadastro/inscricao/:invitationId` e enviada no corpo das requisições de leitura e vínculo.
 

@@ -335,61 +335,75 @@ describe("Convite para acessar a ficha existente", () => {
     "/organizations/org/registrations/registration/account-invitation";
   const link = "https://fac.example.test/convite-inscricao/pessoal";
 
-  it("coloca o convite antes do departamento e prepara a entrega explicitamente", async () => {
-    const fallback = mocks.api.getMockImplementation()!;
-    mocks.api.mockImplementation((path, options) =>
-      path === endpoint
-        ? Promise.resolve({
-            link,
-            email: "maria@example.test",
-            expiresAt: "2027-03-01T17:00:00.000Z",
-            phone: "(44) 99999-9999",
-          })
-        : fallback(path, options),
-    );
-    show();
-    const department = await screen.findByRole("combobox", {
-      name: "Departamento de Maria Teste",
-    });
-    const button = screen.getByRole("button", { name: buttonName });
-    expect(button.closest("td")?.nextElementSibling).toBe(
-      department.closest("td"),
-    );
-    expect(mocks.api.mock.calls.some(([path]) => path === endpoint)).toBe(
-      false,
-    );
+  it.each(["(44) 99999-9999", null])(
+    "coloca o convite antes do departamento e prepara a entrega com telefone %s",
+    async (phone) => {
+      if (!phone) items[0].person.phone = "";
+      const fallback = mocks.api.getMockImplementation()!;
+      mocks.api.mockImplementation((path, options) =>
+        path === endpoint
+          ? Promise.resolve({
+              link,
+              email: "maria@example.test",
+              expiresAt: "2027-03-01T17:00:00.000Z",
+              phone,
+            })
+          : fallback(path, options),
+      );
+      show();
+      const department = await screen.findByRole("combobox", {
+        name: "Departamento de Maria Teste",
+      });
+      const button = screen.getByRole("button", { name: buttonName });
+      expect(button.closest("td")?.nextElementSibling).toBe(
+        department.closest("td"),
+      );
+      expect(mocks.api.mock.calls.some(([path]) => path === endpoint)).toBe(
+        false,
+      );
 
-    const user = userEvent.setup();
-    await user.click(button);
-    const dialog = screen.getByRole("dialog", {
-      name: "Convidar para acessar a inscrição",
-    });
-    expect(within(dialog).getByText(/válido por 90 dias/)).toBeVisible();
-    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
-    await user.type(
-      within(dialog).getByLabelText(/E-mail da pessoa convidada/),
-      "maria@example.test",
-    );
-    await user.click(
-      within(dialog).getByRole("button", { name: "Gerar link de acesso" }),
-    );
-    expect(mocks.api).toHaveBeenCalledWith(endpoint, {
-      method: "POST",
-      body: { email: "maria@example.test" },
-    });
-    const whatsapp = await within(dialog).findByRole("link", {
-      name: "Abrir conversa no WhatsApp com o convite",
-    });
-    const whatsappLink = new URL(whatsapp.getAttribute("href")!);
-    expect(whatsappLink.origin + whatsappLink.pathname).toBe(
-      "https://wa.me/5544999999999",
-    );
-    expect(whatsappLink.searchParams.get("text")).toContain(link);
-    expect(
-      within(dialog).getByRole("button", { name: "Copiar link do convite" }),
-    ).toBeEnabled();
-    expect(within(dialog).queryByText(link)).not.toBeInTheDocument();
-  });
+      const user = userEvent.setup();
+      await user.click(button);
+      const dialog = screen.getByRole("dialog", {
+        name: "Convidar para acessar a inscrição",
+      });
+      expect(within(dialog).getByText(/válido por 90 dias/)).toBeVisible();
+      expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
+      await user.type(
+        within(dialog).getByLabelText(/E-mail da pessoa convidada/),
+        "maria@example.test",
+      );
+      await user.click(
+        within(dialog).getByRole("button", { name: "Gerar link de acesso" }),
+      );
+      expect(mocks.api).toHaveBeenCalledWith(endpoint, {
+        method: "POST",
+        body: { email: "maria@example.test" },
+      });
+      const copy = await within(dialog).findByRole("button", {
+        name: "Copiar link",
+      });
+      const whatsapp = within(dialog).queryByRole("link", {
+        name: "Enviar pelo WhatsApp",
+      });
+      if (phone) {
+        expect(whatsapp).toBeVisible();
+        const whatsappLink = new URL(whatsapp!.getAttribute("href")!);
+        expect(whatsappLink.origin + whatsappLink.pathname).toBe(
+          "https://wa.me/5544999999999",
+        );
+        expect(whatsappLink.searchParams.get("text")).toContain(link);
+      } else {
+        expect(whatsapp).not.toBeInTheDocument();
+        expect(
+          within(dialog).getByText(/telefone válido na ficha/),
+        ).toBeVisible();
+      }
+      expect(within(dialog).queryByText(link)).not.toBeInTheDocument();
+      await user.click(copy);
+      expect(await navigator.clipboard.readText()).toBe(link);
+    },
+  );
 
   it("preenche o e-mail já cadastrado no convite dos cards", async () => {
     mobileViewport = true;
@@ -438,7 +452,7 @@ describe("Cadastro por link público", () => {
       const whatsapp = new URL(
         within(dialog)
           .getByRole("link", {
-            name: "Compartilhar cadastro público no WhatsApp",
+            name: "Enviar pelo WhatsApp",
           })
           .getAttribute("href")!,
       );
@@ -447,6 +461,9 @@ describe("Cadastro por link público", () => {
         `${window.location.origin}/cadastro`,
       );
       expect(whatsapp.searchParams.get("text")).not.toContain("Maria Teste");
+      expect(
+        within(dialog).getByRole("button", { name: "Copiar link" }),
+      ).toBeVisible();
       expect(
         mocks.api.mock.calls.some(([path]) =>
           path.endsWith("/account-invitation"),

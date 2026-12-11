@@ -93,23 +93,25 @@ export function RegistrationAccountInvitation({
             {dateTime(invitation.expiresAt)}.
           </Notice>
           <p>Compartilhe o link pessoal somente com a pessoa convidada.</p>
+          {!phone && (
+            <p>O envio pelo WhatsApp requer um telefone válido na ficha.</p>
+          )}
           <div className="notice-share-actions">
             {phone && (
               <a
-                className="review-whatsapp"
+                className="review-whatsapp button"
                 href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label="Abrir conversa no WhatsApp com o convite"
-                title="Abrir conversa no WhatsApp com o convite"
               >
                 <WhatsAppIcon />
+                Enviar pelo WhatsApp
               </a>
             )}
             <CopyNoticeLink
               link={invitation.link}
               inputLabel="Link do convite para a inscrição"
-              buttonLabel="Copiar link do convite"
+              showLabel
             />
           </div>
         </>

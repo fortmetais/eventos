@@ -12,12 +12,17 @@ vi.mock("../lib/api", async (original) => ({
 
 const email = "candidato@example.test";
 
-function openSignup() {
+function showSignup() {
   render(
     <MemoryRouter>
       <PublicAccountSignup />
     </MemoryRouter>,
   );
+}
+
+function requestEmailLink() {
+  showSignup();
+  fireEvent.click(screen.getByText("Prefiro receber por e-mail"));
   fireEvent.change(screen.getByLabelText(/E-mail da inscrição/), {
     target: { value: email },
   });
@@ -32,9 +37,25 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Cadastro público", () => {
+  it("abre uma solicitação pelo WhatsApp sem emitir um convite pessoal", () => {
+    showSignup();
+
+    const whatsapp = new URL(
+      screen
+        .getByRole("link", { name: "Pedir convite pelo WhatsApp" })
+        .getAttribute("href")!,
+    );
+    expect(whatsapp.origin + whatsapp.pathname).toBe("https://wa.me/");
+    expect(whatsapp.searchParams.get("text")).toContain(
+      "solicitar meu link pessoal",
+    );
+    expect(screen.getByLabelText(/E-mail da inscrição/)).not.toBeVisible();
+    expect(mocks.api).not.toHaveBeenCalled();
+  });
+
   it("envia apenas o e-mail e mostra instruções neutras", async () => {
     mocks.api.mockResolvedValue(null);
-    openSignup();
+    requestEmailLink();
 
     expect(mocks.api).toHaveBeenCalledExactlyOnceWith(
       "/public/registration-account-signup/request",
@@ -55,7 +76,7 @@ describe("Cadastro público", () => {
 
   it("orienta a aguardar ao atingir o limite de tentativas", async () => {
     mocks.api.mockRejectedValue(new ApiError("Limite interno", 429));
-    openSignup();
+    requestEmailLink();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Muitas tentativas",

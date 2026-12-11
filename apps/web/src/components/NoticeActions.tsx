@@ -30,12 +30,14 @@ export function CopyNoticeLink({
   link,
   inputLabel,
   buttonLabel = "Copiar link",
+  showLabel = false,
   disabled = false,
   onError,
 }: {
   link: string | null;
   inputLabel: string;
   buttonLabel?: string;
+  showLabel?: boolean;
   disabled?: boolean;
   onError?: (message: string) => void;
 }) {
@@ -77,13 +79,14 @@ export function CopyNoticeLink({
     <div className="notice-copy-control">
       <button
         type="button"
-        className="review-icon-button"
+        className={showLabel ? "button outline" : "review-icon-button"}
         disabled={disabled || copying || !link}
         aria-label={buttonLabel}
         title={`Copiar ${inputLabel.toLocaleLowerCase("pt-BR")}`}
         onClick={() => void copy()}
       >
         <Copy size={19} aria-hidden="true" />
+        {showLabel && buttonLabel}
       </button>
       {status === "copied" && (
         <span className="notice-copy-success" role="status">

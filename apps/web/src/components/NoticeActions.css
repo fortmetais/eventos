@@ -14,6 +14,11 @@
 .notice-share-actions .button {
   min-height: 44px;
 }
+.notice-share-actions .review-whatsapp.button {
+  width: auto;
+  height: auto;
+  padding: 10px 16px;
+}
 .notice-copy-control {
   min-width: 0;
   max-width: 100%;
