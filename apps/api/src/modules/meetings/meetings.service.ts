@@ -16,9 +16,11 @@ import {
 import { grantIneligibilityReason } from "../access-management/access-grant-eligibility.js";
 import { json } from "../../core/security.js";
 import {
-  normalizeNameSql,
-  normalizeSearch,
-} from "../registrations/registrations.repository.js";
+  meetingAttendeeInclude,
+  meetingAttendeeScope,
+  readMeetingAttendancePage,
+  type MeetingAttendeeRow,
+} from "./meetings.attendance.js";
 import {
   availableMeetingDepartments,
   hasMeetingEventScope,
@@ -74,13 +76,6 @@ function countAttendance(
   if (presence === "ABSENT") counts.absent += quantity;
   if (presence === "NOT_MARKED") counts.notMarked += quantity;
 }
-
-const meetingAttendeeInclude = {
-  registrationInvitation: { select: { registrationId: true } },
-} satisfies Prisma.MeetingAttendeeInclude;
-type MeetingAttendeeRow = Prisma.MeetingAttendeeGetPayload<{
-  include: typeof meetingAttendeeInclude;
-}>;
 
 type Candidate = {
   identityKey: string;
@@ -749,18 +744,6 @@ export class MeetingsService {
     };
   }
 
-  private attendeeScope(
-    meetingId: string,
-    visibleDepartmentIds: string[] | null,
-  ) {
-    return {
-      meetingId,
-      ...(visibleDepartmentIds !== null && {
-        departmentId: { in: visibleDepartmentIds },
-      }),
-    } satisfies Prisma.MeetingAttendeeWhereInput;
-  }
-
   private async displayAttendees(
     db: AccessDatabase,
     meeting: ScopedMeeting,
@@ -814,69 +797,15 @@ export class MeetingsService {
     );
     const meeting = await this.meeting(this.db, auth, eventId, meetingId);
     const visible = visibleMeetingDepartmentIds(auth, eventId, meeting);
-    const departments = visible ?? meetingDepartmentIds(meeting);
-    const departmentOrder =
-      departments.length > 0
-        ? Prisma.sql`array_position(ARRAY[${Prisma.join(departments.map((id) => Prisma.sql`${id}::uuid`))}], a.departamento_id) NULLS LAST,`
-        : Prisma.empty;
-    const clauses = [
-      Prisma.sql`a.reuniao_id = ${meeting.id}::uuid AND a.retirado_em IS NULL`,
-    ];
-    if (visible !== null)
-      clauses.push(
-        visible.length
-          ? Prisma.sql`a.departamento_id IN (${Prisma.join(visible.map((id) => Prisma.sql`${id}::uuid`))})`
-          : Prisma.sql`FALSE`,
-      );
-    if (input.presence)
-      clauses.push(Prisma.sql`a.presenca = ${input.presence}`);
-    if (input.q)
-      clauses.push(
-        Prisma.sql`strpos(${normalizeNameSql(Prisma.sql`a.nome_original`)}, ${normalizeSearch(input.q)}) > 0`,
-      );
-    if (input.departmentId === "unassigned") {
-      clauses.push(
-        meeting.groupKind !== "DEPARTMENT"
-          ? Prisma.sql`FALSE`
-          : departments.length
-            ? Prisma.sql`(a.departamento_id IS NULL OR a.departamento_id NOT IN (${Prisma.join(departments.map((id) => Prisma.sql`${id}::uuid`))}))`
-            : Prisma.sql`TRUE`,
-      );
-    } else if (input.departmentId) {
-      clauses.push(
-        departments.includes(input.departmentId)
-          ? Prisma.sql`a.departamento_id = ${input.departmentId}::uuid`
-          : Prisma.sql`FALSE`,
-      );
-    }
-    const [page] = await this.db.$queryRaw<{ ids: string[]; total: number }[]>`
-      WITH matched AS (
-        SELECT a.participante_reuniao_id, a.nome_original, a.departamento_id
-        FROM eventos.participantes_reuniao a
-        WHERE ${Prisma.join(clauses, " AND ")}
-      ) SELECT
-        (SELECT count(*)::int FROM matched) AS total,
-        ARRAY(SELECT a.participante_reuniao_id FROM matched a
-          ORDER BY ${departmentOrder} a.nome_original ASC, a.participante_reuniao_id ASC
-          LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}) AS ids`;
-    const rows = page.ids.length
-      ? await this.db.meetingAttendee.findMany({
-          where: {
-            ...this.attendeeScope(meeting.id, visible),
-            id: { in: page.ids },
-            excludedAt: null,
-          },
-          include: meetingAttendeeInclude,
-        })
-      : [];
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const ordered = page.ids.flatMap((id) => {
-      const row = byId.get(id);
-      return row ? [row] : [];
-    });
+    const { rows, total } = await readMeetingAttendancePage(
+      this.db,
+      meeting,
+      visible,
+      input,
+    );
     return {
-      items: await this.displayAttendees(this.db, meeting, ordered, visible),
-      total: page.total,
+      items: await this.displayAttendees(this.db, meeting, rows, visible),
+      total,
       page: input.page,
       pageSize: input.pageSize,
     };
@@ -887,7 +816,7 @@ export class MeetingsService {
     meeting: ScopedMeeting,
     visible: string[] | null,
   ) {
-    const scope = this.attendeeScope(meeting.id, visible);
+    const scope = meetingAttendeeScope(meeting.id, visible);
     const [groups, excluded] = await Promise.all([
       db.meetingAttendee.groupBy({
         by: ["departmentId", "presence"],
@@ -981,7 +910,7 @@ export class MeetingsService {
         ? [updatedAttendee]
         : []
       : await db.meetingAttendee.findMany({
-          where: this.attendeeScope(meeting.id, visibleDepartmentIds),
+          where: meetingAttendeeScope(meeting.id, visibleDepartmentIds),
           include: meetingAttendeeInclude,
           orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
         });

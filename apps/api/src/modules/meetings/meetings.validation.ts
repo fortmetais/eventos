@@ -137,6 +137,7 @@ export const meetingAttendanceQuery = pageQuery.extend({
     ])
     .optional(),
 });
+export type MeetingAttendanceFilters = z.infer<typeof meetingAttendanceQuery>;
 export type MeetingDetailMode = z.infer<
   typeof meetingDetailQuery
 >["attendance"];
