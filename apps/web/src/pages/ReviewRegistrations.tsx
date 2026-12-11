@@ -329,6 +329,12 @@ export function ReviewRegistrations() {
     (auth.scopedAccessEnabled || auth.access?.scopedAccessEnabled) &&
     canOrganizationAction(organizationContext, "access.manage", eventId),
   );
+  const showGeneralCoordination = Boolean(edition && canManageEventAccess);
+  const showRegistrationInvitation =
+    Boolean(campaign) &&
+    auth.registrationInvitationsReady === true &&
+    canOrganizationAction(organizationContext, "organization.manage");
+  const showPublicSignup = tab === "inscricoes" && canInviteAccount;
   const changeSearch = useCallback(
     (values: Record<string, string | null>, replace = false) => {
       const next = new URLSearchParams(search);
@@ -1433,30 +1439,6 @@ export function ReviewRegistrations() {
                   ? `${camper ? "Campistas" : "Servos"} · ${date(edition.startsAt)} · ${edition.city} · ${eventLabels[edition.status]}`
                   : "Organize as candidaturas e acompanhe cada participação."}
               </p>
-              {edition && canManageEventAccess && (
-                <EventGeneralCoordination
-                  key={`${organizationId}:${eventId}`}
-                  organizationId={organizationId}
-                  eventId={eventId}
-                />
-              )}
-              {campaign &&
-                auth.registrationInvitationsReady === true &&
-                canOrganizationAction(
-                  organizationContext,
-                  "organization.manage",
-                ) && (
-                  <Link
-                    className="button outline"
-                    to={organizationPath(
-                      organizationContext.organization ?? organizationId,
-                      `/inscricoes-avulsas?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`,
-                    )}
-                  >
-                    <Plus size={16} aria-hidden="true" />
-                    Inscrição avulsa
-                  </Link>
-                )}
             </div>
           </header>
           {events.error && <Notice>{events.error}</Notice>}
@@ -1536,6 +1518,36 @@ export function ReviewRegistrations() {
               </div>
             )}
           </div>
+          {(showGeneralCoordination ||
+            showRegistrationInvitation ||
+            showPublicSignup) && (
+            <div
+              className="review-event-actions"
+              role="group"
+              aria-label="Ações do evento"
+            >
+              {showGeneralCoordination && (
+                <EventGeneralCoordination
+                  key={`${organizationId}:${eventId}`}
+                  organizationId={organizationId}
+                  eventId={eventId}
+                />
+              )}
+              {showRegistrationInvitation && (
+                <Link
+                  className="button outline"
+                  to={organizationPath(
+                    organizationContext.organization ?? organizationId,
+                    `/inscricoes-avulsas?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`,
+                  )}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                  Inscrição avulsa
+                </Link>
+              )}
+              {showPublicSignup && <RegistrationPublicSignupShare />}
+            </div>
+          )}
           {tab === "historico" ? (
             <section
               id="review-history-panel"
@@ -1567,7 +1579,7 @@ export function ReviewRegistrations() {
               role="tabpanel"
               aria-labelledby="review-departments-tab"
             >
-              <div className="panel">
+              <div className="panel review-department-settings">
                 <h2>{teamsLabel} e vagas</h2>
                 <p>
                   {camper
@@ -1634,24 +1646,26 @@ export function ReviewRegistrations() {
                     campaignId={campaignId}
                     enabled={Boolean(camper && canManageEventAccess)}
                   >
-                    {teams.data.map((team) => (
-                      <DepartmentCapacity
-                        key={`${team.id}:${team.capacity}:${team.occupied}`}
-                        team={team}
-                        organizationId={organizationId}
-                        campaignId={campaignId}
-                        kind={campaign!.kind}
-                        editable={editable && !eventClosed}
-                        refresh={refresh}
-                      >
-                        {camper && canManageEventAccess && (
-                          <TeamCoordinators
-                            teamId={team.id}
-                            teamName={team.name}
-                          />
-                        )}
-                      </DepartmentCapacity>
-                    ))}
+                    <div className="department-capacity-list">
+                      {teams.data.map((team) => (
+                        <DepartmentCapacity
+                          key={`${team.id}:${team.capacity}:${team.occupied}`}
+                          team={team}
+                          organizationId={organizationId}
+                          campaignId={campaignId}
+                          kind={campaign!.kind}
+                          editable={editable && !eventClosed}
+                          refresh={refresh}
+                        >
+                          {camper && canManageEventAccess && (
+                            <TeamCoordinators
+                              teamId={team.id}
+                              teamName={team.name}
+                            />
+                          )}
+                        </DepartmentCapacity>
+                      ))}
+                    </div>
                   </CamperTeamCoordination>
                 ) : (
                   <Empty
@@ -1670,7 +1684,6 @@ export function ReviewRegistrations() {
               role="tabpanel"
               aria-labelledby="review-registrations-tab"
             >
-              {canInviteAccount && <RegistrationPublicSignupShare />}
               <div className="panel review-controls">
                 <div
                   className={`review-toolbar${isMobile ? " review-mobile-controls" : ""}`}

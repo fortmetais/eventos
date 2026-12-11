@@ -780,15 +780,18 @@ try {
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByLabel("Observação geral", { exact: true }),
-    ).not.toBeEditable();
+    const generalNoteToggle = page
+      .locator("summary")
+      .filter({ hasText: /^Observação geral/ });
+    const generalNote = page.getByLabel("Observação geral", { exact: true });
+    await expect(generalNote).toBeHidden();
+    await generalNoteToggle.click();
+    await expect(generalNote).toBeVisible();
+    await expect(generalNote).not.toBeEditable();
     await page
       .getByRole("button", { name: "Editar reunião", exact: true })
       .click();
-    await page
-      .getByLabel("Observação geral", { exact: true })
-      .fill("Trazer o roteiro de preparação.");
+    await generalNote.fill("Trazer o roteiro de preparação.");
     await capture("editar");
     await page
       .getByRole("button", { name: "Salvar informações", exact: true })
@@ -796,6 +799,10 @@ try {
     await expect(
       page.getByText("Informações da reunião salvas.", { exact: true }),
     ).toBeVisible();
+    await generalNoteToggle.click();
+    await expect(generalNote).toBeHidden();
+    await generalNoteToggle.click();
+    await expect(generalNote).toHaveValue("Trazer o roteiro de preparação.");
     state.metadataAllowed = false;
     await page
       .getByRole("button", { name: "Atualizar reunião", exact: true })
@@ -803,9 +810,7 @@ try {
     await expect(
       page.getByRole("button", { name: "Editar reunião", exact: true }),
     ).toHaveCount(0);
-    await expect(
-      page.getByLabel("Observação geral", { exact: true }),
-    ).not.toBeEditable();
+    await expect(generalNote).not.toBeEditable();
     await expect(
       fabio.getByRole("button", { name: "Presente", exact: true }),
     ).toBeEnabled();

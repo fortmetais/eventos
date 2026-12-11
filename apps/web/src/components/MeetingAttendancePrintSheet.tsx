@@ -26,33 +26,35 @@ export function MeetingAttendancePrintSheet({
         </time>
       </header>
       {groupsWithAttendees.map(({ id, name, attendees }) => (
-        <table key={id} aria-label={name}>
-          <colgroup>
-            <col />
-            <col className="meeting-attendance-print-signature-column" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="meeting-attendance-print-group" colSpan={2}>
-                {name}
-              </th>
-            </tr>
-            <tr>
-              <th scope="col">Nome</th>
-              <th scope="col">Assinatura</th>
-            </tr>
-          </thead>
-          <tbody>
-            {attendees.map((attendee) => (
-              <tr key={attendee.id}>
-                <td>{attendee.name}</td>
-                <td>
-                  <span className="meeting-attendance-print-signature" />
-                </td>
+        <section key={id} className="meeting-attendance-print-department">
+          <table aria-label={name}>
+            <colgroup>
+              <col />
+              <col className="meeting-attendance-print-signature-column" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="meeting-attendance-print-group" colSpan={2}>
+                  {name}
+                </th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+              <tr>
+                <th scope="col">Nome</th>
+                <th scope="col">Assinatura</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attendees.map((attendee) => (
+                <tr key={attendee.id}>
+                  <td>{attendee.name}</td>
+                  <td>
+                    <span className="meeting-attendance-print-signature" />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
       ))}
     </article>,
     document.body,

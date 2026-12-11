@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
   Link,
   useLocation,
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { CalendarDays, Plus, RefreshCw } from "lucide-react";
+import { CalendarDays, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { organizationPath } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
@@ -40,6 +40,7 @@ import {
 import "./Meetings.css";
 
 const departmentsKey = "DEPARTMENTS";
+const advancedFilterKeys = ["groupKey", "status", "from", "to"];
 
 export function Meetings() {
   const context = useOrganization();
@@ -78,31 +79,34 @@ export function Meetings() {
         Você não tem acesso à gestão de reuniões nesta organização.
       </Notice>
     );
+  const eventField = (
+    <Field label="Evento">
+      <select
+        value={event ? eventReference(event) : ""}
+        disabled={events.loading}
+        onChange={(event) => {
+          const next = new URLSearchParams();
+          if (event.target.value) next.set("evento", event.target.value);
+          navigate({ search: next.size ? `?${next}` : "", hash });
+        }}
+      >
+        <option value="">Selecione um evento</option>
+        {available.map((event) => (
+          <option key={event.id} value={eventReference(event)}>
+            {event.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
   return (
     <div className="meetings-page">
       <PageHeading title="Reuniões">
         Organize os encontros e registre a presença dos participantes.
       </PageHeading>
-      <section className="panel meetings-event">
-        <Field label="Evento">
-          <select
-            value={event ? eventReference(event) : ""}
-            disabled={events.loading}
-            onChange={(event) => {
-              const next = new URLSearchParams();
-              if (event.target.value) next.set("evento", event.target.value);
-              navigate({ search: next.size ? `?${next}` : "", hash });
-            }}
-          >
-            <option value="">Selecione um evento</option>
-            {available.map((event) => (
-              <option key={event.id} value={eventReference(event)}>
-                {event.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-      </section>
+      {!event && (
+        <section className="panel meetings-controls">{eventField}</section>
+      )}
       {events.loading && <Loading />}
       {events.error && <Notice>{events.error}</Notice>}
       {!events.loading && events.data && !available.length && (
@@ -114,6 +118,7 @@ export function Meetings() {
         <MeetingList
           key={`${context.organizationId}:${event.id}`}
           event={event}
+          eventField={eventField}
         />
       )}
       {reference && events.data && !event && (
@@ -123,7 +128,13 @@ export function Meetings() {
   );
 }
 
-function MeetingList({ event }: { event: EventEdition }) {
+function MeetingList({
+  event,
+  eventField,
+}: {
+  event: EventEdition;
+  eventField: ReactNode;
+}) {
   const context = useOrganization();
   const [params] = useSearchParams();
   const { hash } = useLocation();
@@ -134,12 +145,16 @@ function MeetingList({ event }: { event: EventEdition }) {
   const returnContext = `?${linkParams}${hash}`;
   const [create, setCreate] = useState(false);
   const [search, setSearch] = useState(params.get("q") ?? "");
+  const [showFilters, setShowFilters] = useState(false);
+  const activeFilterCount = advancedFilterKeys.filter((key) =>
+    params.get(key),
+  ).length;
   const base = meetingBase(context.organizationId, eventId);
   const options = useRemote<{ groups: MeetingGroup[] }>(
     `${base.replace(/\/meetings$/, "")}/meeting-options`,
   );
   const query = new URLSearchParams({ pageSize: "20" });
-  for (const key of ["q", "status", "groupKey", "from", "to", "page"]) {
+  for (const key of ["q", ...advancedFilterKeys, "page"]) {
     const value = params.get(key);
     if (value) query.set(key, value);
   }
@@ -162,59 +177,31 @@ function MeetingList({ event }: { event: EventEdition }) {
   return (
     <>
       <section
-        className="panel meetings-filters"
-        aria-label="Filtros de reuniões"
+        className="panel meetings-controls"
+        aria-label="Pesquisa de reuniões"
       >
-        <Field label="Pesquisar reunião">
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Título da reunião"
-          />
-        </Field>
-        <Field label="Grupo">
-          <select
-            value={params.get("groupKey") ?? ""}
-            onChange={(event) => filter("groupKey", event.target.value)}
-          >
-            <option value="">Todos os seus grupos</option>
-            {options.data?.groups.map((group) => (
-              <option key={group.key} value={group.key}>
-                {group.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Situação">
-          <select
-            value={params.get("status") ?? ""}
-            onChange={(event) => filter("status", event.target.value)}
-          >
-            <option value="">Todas</option>
-            {Object.entries(meetingStatusLabels).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="De">
-          <input
-            type="date"
-            value={params.get("from") ?? ""}
-            onChange={(event) => filter("from", event.target.value)}
-          />
-        </Field>
-        <Field label="Até">
-          <input
-            type="date"
-            min={params.get("from") || undefined}
-            value={params.get("to") ?? ""}
-            onChange={(event) => filter("to", event.target.value)}
-          />
-        </Field>
+        <div className="meetings-search-fields">
+          {eventField}
+          <Field label="Pesquisar reunião">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Título da reunião"
+            />
+          </Field>
+        </div>
         <div className="button-row meetings-filter-actions">
+          <button
+            type="button"
+            className="button outline"
+            aria-expanded={showFilters}
+            aria-controls="meetings-more-filters"
+            onClick={() => setShowFilters((visible) => !visible)}
+          >
+            <SlidersHorizontal size={17} aria-hidden="true" />
+            Filtros{activeFilterCount > 0 && ` (${activeFilterCount})`}
+          </button>
           <button
             type="button"
             className="button outline icon-button"
@@ -234,6 +221,53 @@ function MeetingList({ event }: { event: EventEdition }) {
               Criar reunião
             </button>
           )}
+        </div>
+        <div
+          id="meetings-more-filters"
+          className="meetings-more-filters"
+          hidden={!showFilters}
+        >
+          <Field label="Grupo">
+            <select
+              value={params.get("groupKey") ?? ""}
+              onChange={(event) => filter("groupKey", event.target.value)}
+            >
+              <option value="">Todos os seus grupos</option>
+              {options.data?.groups.map((group) => (
+                <option key={group.key} value={group.key}>
+                  {group.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Situação">
+            <select
+              value={params.get("status") ?? ""}
+              onChange={(event) => filter("status", event.target.value)}
+            >
+              <option value="">Todas</option>
+              {Object.entries(meetingStatusLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="De">
+            <input
+              type="date"
+              value={params.get("from") ?? ""}
+              onChange={(event) => filter("from", event.target.value)}
+            />
+          </Field>
+          <Field label="Até">
+            <input
+              type="date"
+              min={params.get("from") || undefined}
+              value={params.get("to") ?? ""}
+              onChange={(event) => filter("to", event.target.value)}
+            />
+          </Field>
         </div>
       </section>
       {options.error && <Notice>{options.error}</Notice>}

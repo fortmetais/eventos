@@ -2392,30 +2392,6 @@ td strong {
   padding-bottom: 13px;
   white-space: nowrap;
 }
-.department-capacity {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 16px;
-  align-items: center;
-  padding: 16px 0;
-  border-bottom: 1px solid #e1e4ef;
-}
-.department-capacity-form {
-  display: flex;
-  align-items: end;
-  gap: 12px;
-}
-.department-capacity-form .field {
-  width: 140px;
-  margin: 0;
-}
-.department-capacity .notice {
-  grid-column: 1 / -1;
-}
-.department-coordination-content {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
 .department-summary {
   overflow-wrap: anywhere;
 }
@@ -2428,12 +2404,6 @@ td strong {
     grid-column: 1 / -1;
     justify-self: end;
     padding-bottom: 0;
-  }
-  .department-capacity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .department-capacity-form {
-    flex-wrap: wrap;
   }
 }
 .period-summary {
@@ -3037,15 +3007,19 @@ td strong {
   padding: 20px;
   margin-bottom: 20px;
 }
-.review-public-signup-action {
+.review-event-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
   margin-bottom: 8px;
 }
-.review-public-signup-action .button {
+.review-event-actions > .button {
   min-height: 44px;
   max-width: 100%;
-  text-align: left;
+}
+.review-event-actions > .button svg {
+  flex-shrink: 0;
 }
 .review-toolbar {
   display: flex;
@@ -3387,19 +3361,6 @@ td strong {
 .review-list-panel .list-load-more {
   border-top: 1px solid var(--border);
 }
-.review-create-team {
-  display: grid;
-  grid-template-columns: minmax(150px, 1fr) 120px auto;
-  gap: 15px;
-  align-items: end;
-  margin: 22px 0 12px;
-}
-.review-create-team .field {
-  margin: 0;
-}
-.review-create-team > button {
-  min-height: 46px;
-}
 .review-modal {
   width: min(900px, calc(100vw - 48px));
   max-width: 900px;
@@ -3519,12 +3480,6 @@ td strong {
     padding: 14px 8px;
     font-size: 13px;
   }
-  .review-create-team {
-    grid-template-columns: 1fr 90px;
-  }
-  .review-create-team > button {
-    grid-column: 1 / -1;
-  }
   .review-modal {
     width: 100vw;
     max-width: 100vw;
@@ -3595,6 +3550,9 @@ td strong {
   .review-event-header {
     gap: 8px;
     margin-bottom: 4px;
+  }
+  .review-event-actions > .button {
+    padding-inline: 12px;
   }
   .review-event-header .review-back {
     flex: 0 0 100px;
@@ -3851,23 +3809,6 @@ td strong {
   .registrations-workspace .review-event-card-footer {
     margin-top: 8px;
     padding-top: 8px;
-  }
-  .registrations-workspace .department-capacity-form {
-    display: grid;
-    grid-template-columns: minmax(90px, 1fr) minmax(120px, 1fr);
-    gap: 8px;
-  }
-  .registrations-workspace .department-capacity-form .field {
-    width: auto;
-  }
-  .registrations-workspace .department-capacity-form > button,
-  .registrations-workspace .department-capacity .text-button {
-    min-height: 44px;
-  }
-  .registrations-workspace .review-create-team h2,
-  .registrations-workspace .department-capacity h3 {
-    font-size: 16px;
-    margin-bottom: 8px;
   }
   body:has(.admin-shell--registrations) .review-modal {
     font-size: 13px;

@@ -9,7 +9,7 @@ export function RegistrationPublicSignupShare() {
   const message = `Acesse ${link} para saber como criar sua conta no FAC.`;
 
   return (
-    <div className="review-public-signup-action">
+    <>
       <button
         type="button"
         className="button outline"
@@ -44,6 +44,6 @@ export function RegistrationPublicSignupShare() {
           </div>
         </Modal>
       )}
-    </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { Team } from "../lib/types";
@@ -27,11 +27,14 @@ export function DepartmentCapacity({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deletionHintId = useId();
   const pending = useRef(false);
   const path = campaignId
     ? `/organizations/${organizationId}/campaigns/${campaignId}/teams/${team.id}`
     : `/organizations/${organizationId}/events/${team.eventId}/teams/${team.id}`;
   const label = kind === "CAMPER" ? "equipe" : "departamento";
+  const occupied = team.occupied ?? 0;
+  const deleteLabel = `Excluir ${label} ${team.name}`;
   async function save(event: FormEvent) {
     event.preventDefault();
     if (pending.current) return;
@@ -72,79 +75,79 @@ export function DepartmentCapacity({
       <div className="department-capacity-summary">
         <strong>{team.name}</strong>
         <p>
-          {team.occupied ?? 0} alocados ·{" "}
+          {occupied} alocados ·{" "}
           {team.available == null
             ? "Vagas a definir"
             : `${team.available} disponíveis de ${team.capacity}`}
         </p>
+        {editable && occupied > 0 && (
+          <small id={deletionHintId}>
+            Há participantes vinculados a{" "}
+            {kind === "CAMPER" ? "esta equipe" : "este departamento"}.
+          </small>
+        )}
       </div>
       {editable && (
-        <form onSubmit={save} className="department-capacity-form">
-          <Field label={`Vagas de ${team.name}`} required>
-            <input
-              type="number"
-              required
-              min={team.occupied ?? 0}
-              max={100000}
-              step={1}
-              value={capacity}
-              disabled={busy}
-              onChange={(event) => setCapacity(event.target.value)}
-            />
-          </Field>
+        <div className="department-capacity-actions">
+          <form onSubmit={save} className="department-capacity-form">
+            <Field label="Vagas">
+              <input
+                type="number"
+                aria-label={`Vagas de ${team.name}`}
+                required
+                min={occupied}
+                max={100000}
+                step={1}
+                value={capacity}
+                disabled={busy}
+                onChange={(event) => setCapacity(event.target.value)}
+              />
+            </Field>
+            <button
+              className="button outline"
+              disabled={busy || capacity === ""}
+              aria-label={`Salvar vagas de ${team.name}`}
+            >
+              Salvar vagas
+            </button>
+          </form>
           <button
-            className="button outline"
-            disabled={busy || capacity === ""}
-            aria-label={`Salvar vagas de ${team.name}`}
+            type="button"
+            className="button outline department-capacity-delete"
+            disabled={busy || occupied > 0 || confirmingDelete}
+            aria-label={deleteLabel}
+            aria-describedby={occupied > 0 ? deletionHintId : undefined}
+            title={deleteLabel}
+            onClick={() => {
+              setError("");
+              setConfirmingDelete(true);
+            }}
           >
-            Salvar vagas
+            <Trash2 size={17} aria-hidden="true" />
           </button>
-        </form>
+        </div>
       )}
-      {editable && (
-        <div className="department-capacity-deletion">
-          {confirmingDelete ? (
-            <>
-              <p>Excluir {team.name} e suas vagas?</p>
-              <div className="button-row">
-                <button
-                  type="button"
-                  className="text-button danger"
-                  disabled={busy}
-                  onClick={() => void remove()}
-                >
-                  Confirmar exclusão
-                </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  disabled={busy}
-                  onClick={() => setConfirmingDelete(false)}
-                >
-                  Cancelar
-                </button>
-              </div>
-            </>
-          ) : (
+      {editable && confirmingDelete && (
+        <div className="department-capacity-confirmation">
+          <p>Excluir {team.name} e suas vagas?</p>
+          <div className="button-row">
             <button
               type="button"
               className="text-button danger"
-              disabled={busy || (team.occupied ?? 0) > 0}
-              aria-label={`Excluir ${label} ${team.name}`}
-              onClick={() => {
-                setError("");
-                setConfirmingDelete(true);
-              }}
+              disabled={busy}
+              onClick={() => void remove()}
             >
-              <Trash2 size={17} /> Excluir {label}
+              Confirmar exclusão
             </button>
-          )}
-          {(team.occupied ?? 0) > 0 && (
-            <small>
-              Há participantes vinculados a{" "}
-              {kind === "CAMPER" ? "esta equipe" : "este departamento"}.
-            </small>
-          )}
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => setConfirmingDelete(false)}
+            >
+              Cancelar
+            </button>
+          </div>
         </div>
       )}
       {error && <Notice>{error}</Notice>}

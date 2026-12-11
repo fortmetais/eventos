@@ -570,51 +570,53 @@ function MeetingWorkspace({
     );
   return (
     <div className="meetings-page">
-      <BackLink to={backPath}>Voltar às reuniões</BackLink>
-      <PageHeading
-        title={meeting.title}
-        action={
-          <div className="meeting-detail-actions">
-            {mayEditMetadata && !metadataEditing && (
+      <header className="meeting-detail-heading">
+        <BackLink to={backPath}>Voltar às reuniões</BackLink>
+        <PageHeading
+          title={meeting.title}
+          action={
+            <div className="meeting-detail-actions">
+              {mayEditMetadata && !metadataEditing && (
+                <button
+                  ref={editButton}
+                  type="button"
+                  className="button outline"
+                  disabled={Boolean(busy)}
+                  onClick={() => {
+                    resetMetadata(data);
+                    setEditingMetadata(true);
+                  }}
+                >
+                  <Pencil size={18} aria-hidden="true" />
+                  Editar reunião
+                </button>
+              )}
               <button
-                ref={editButton}
                 type="button"
-                className="button outline"
+                className="button outline icon-button"
+                aria-label="Atualizar reunião"
                 disabled={Boolean(busy)}
-                onClick={() => {
-                  resetMetadata(data);
-                  setEditingMetadata(true);
-                }}
+                onClick={() => void refresh()}
               >
-                <Pencil size={18} aria-hidden="true" />
-                Editar reunião
+                <RefreshCw size={18} aria-hidden="true" />
               </button>
-            )}
-            <button
-              type="button"
-              className="button outline icon-button"
-              aria-label="Atualizar reunião"
-              disabled={Boolean(busy)}
-              onClick={() => void refresh()}
-            >
-              <RefreshCw size={18} aria-hidden="true" />
-            </button>
-          </div>
-        }
-      >
-        {meeting.groupLabel} · {meetingDateTime(meeting.startsAt)} (Brasília)
-      </PageHeading>
-      <div className="meeting-heading-status">
-        <span
-          className={`meeting-status meeting-status--${meeting.status.toLowerCase()}`}
+            </div>
+          }
         >
-          {meetingStatusLabels[meeting.status]}
-        </span>
-        <small>
-          A chamada desta reunião é independente da confirmação de participação
-          no evento.
-        </small>
-      </div>
+          {meeting.groupLabel} · {meetingDateTime(meeting.startsAt)} (Brasília)
+        </PageHeading>
+        <div className="meeting-heading-status">
+          <span
+            className={`meeting-status meeting-status--${meeting.status.toLowerCase()}`}
+          >
+            {meetingStatusLabels[meeting.status]}
+          </span>
+          <small>
+            A chamada desta reunião é independente da confirmação de
+            participação no evento.
+          </small>
+        </div>
+      </header>
       {error && <Notice>{error}</Notice>}
       {success && <Notice kind="success">{success}</Notice>}
       <section
@@ -664,18 +666,27 @@ function MeetingWorkspace({
             />
           </Field>
         </div>
-        <Field label="Observação geral">
-          <textarea
-            rows={3}
-            maxLength={5000}
-            value={displayedMetadata.notes}
-            readOnly={!metadataEditing}
-            disabled={Boolean(busy)}
-            onChange={(event) =>
-              setDraft({ ...draft, notes: event.target.value })
-            }
-          />
-        </Field>
+        <details className="meeting-notes">
+          <summary>
+            Observação geral
+            {metadataEditing && draft.notes !== saved.notes
+              ? " · não salva"
+              : displayedMetadata.notes && " · registrada"}
+          </summary>
+          <div className="field">
+            <textarea
+              aria-label="Observação geral"
+              rows={3}
+              maxLength={5000}
+              value={displayedMetadata.notes}
+              readOnly={!metadataEditing}
+              disabled={Boolean(busy)}
+              onChange={(event) =>
+                setDraft({ ...draft, notes: event.target.value })
+              }
+            />
+          </div>
+        </details>
         {metadataEditing && (
           <div className="button-row">
             <button
@@ -1166,7 +1177,7 @@ function AttendeeRow({
           )}
         </div>
       </div>
-      <details className="meeting-person-notes">
+      <details className="meeting-notes meeting-person-notes">
         <summary>
           Observação{person.notes ? " registrada" : " individual"}
           {draft !== person.notes ? " · não salva" : ""}

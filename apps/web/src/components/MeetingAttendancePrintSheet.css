@@ -47,9 +47,14 @@
     font-weight: 600;
   }
 
+  .meeting-attendance-print-department + .meeting-attendance-print-department {
+    page-break-before: always;
+    break-before: page;
+  }
+
   .meeting-attendance-print-sheet table {
     width: 100%;
-    margin: 0 0 6mm;
+    margin: 0;
     border-collapse: collapse;
     table-layout: fixed;
   }

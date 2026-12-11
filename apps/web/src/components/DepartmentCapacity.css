@@ -1,48 +1,141 @@
+.review-department-settings {
+  padding: 20px;
+}
+
+.review-department-settings > p {
+  margin-block: 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #626b7f;
+}
+
+.review-create-team {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px auto;
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0 10px;
+}
+
+.review-create-team .field {
+  margin: 0;
+}
+
+.department-capacity-list {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.department-capacity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 0;
+}
+
+.department-capacity + .department-capacity {
+  border-top: 1px solid var(--border);
+}
+
+.department-capacity-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.department-capacity-summary p,
+.department-capacity-summary small {
+  display: block;
+  margin: 3px 0 0;
+  color: #626b7f;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.department-capacity-summary small {
+  font-size: 11px;
+}
+
+.department-capacity-actions,
+.department-capacity-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.department-capacity-form .field {
+  display: grid;
+  grid-template-columns: auto minmax(0, 84px);
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.department-capacity-form input {
+  min-height: 44px;
+  padding: 8px;
+}
+
+.department-capacity-actions .button {
+  min-height: 44px;
+  padding: 8px 12px;
+}
+
+.department-capacity-actions .department-capacity-delete {
+  width: 44px;
+  padding: 0;
+  color: #a33748;
+}
+
+.department-capacity-confirmation,
+.department-capacity > .notice,
+.department-coordination-content {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+}
+
+.department-capacity-confirmation,
+.department-coordination-content {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f6f5fb;
+}
+
+.department-capacity-confirmation p,
+.department-capacity-confirmation .button-row {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.department-capacity-confirmation .text-button {
+  min-height: 44px;
+}
+
 @media (max-width: 800px) {
+  .review-department-settings {
+    padding: 14px;
+  }
+
+  .review-create-team {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+
+  .review-create-team > button {
+    grid-column: 1 / -1;
+  }
+
   .department-capacity {
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding-block: 12px;
   }
 
-  .department-capacity-summary {
-    min-width: 0;
-    overflow-wrap: anywhere;
+  .department-capacity-form .field {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .department-capacity-summary p,
-  .department-capacity-deletion p {
-    margin: 4px 0 0;
-  }
-
-  .department-capacity .department-capacity-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, max-content);
-    gap: 8px;
-  }
-
-  .department-capacity .department-capacity-form .field {
-    width: auto;
-  }
-
-  .department-capacity .department-capacity-form > button {
-    padding-inline: 10px;
-    white-space: normal;
-  }
-
-  .department-capacity-deletion {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0 8px;
-  }
-
-  .department-capacity-deletion .text-button {
-    min-height: 44px;
-  }
-
-  .department-capacity-deletion small {
-    max-width: 100%;
-    overflow-wrap: anywhere;
+  .department-capacity-form input {
+    font-size: 16px;
   }
 }

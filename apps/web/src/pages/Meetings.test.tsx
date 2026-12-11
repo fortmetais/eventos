@@ -356,9 +356,16 @@ describe("Gestão de reuniões", () => {
     expect(
       screen.queryByRole("option", { name: "Outro evento privado" }),
     ).not.toBeInTheDocument();
+    const filters = screen.getByRole("button", { name: "Filtros (1)" });
+    expect(filters).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("combobox", { name: "Situação" })).toBeNull();
+    fireEvent.click(filters);
+    expect(filters).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue(
       "OPEN",
     );
+    fireEvent.click(filters);
+    expect(screen.queryByRole("combobox", { name: "Situação" })).toBeNull();
     expect(mocks.api).toHaveBeenCalledWith(
       `${base}?pageSize=20&q=Prepara%C3%A7%C3%A3o&status=OPEN`,
       expect.anything(),
@@ -888,10 +895,15 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Editar reunião" }),
     );
+    const noteSummary = screen.getByText("Observação geral · registrada");
+    expect(screen.getByLabelText("Observação geral")).not.toBeVisible();
+    fireEvent.click(noteSummary);
     const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
     fireEvent.change(notes, { target: { value: "Texto pendente" } });
+    fireEvent.click(noteSummary);
+    expect(noteSummary).toHaveTextContent("Observação geral · não salva");
     fireEvent.click(screen.getByRole("link", { name: "Sair" }));
     expect(
       await screen.findByRole("dialog", { name: "Alterações não salvas" }),
@@ -907,6 +919,7 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Editar reunião" }),
     );
+    fireEvent.click(screen.getByText("Observação geral · registrada"));
     const notes = screen.getByRole("textbox", { name: "Observação geral" });
     fireEvent.change(notes, { target: { value: "Minha observação" } });
     mocks.api.mockImplementationOnce(async () => {
@@ -934,6 +947,7 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Editar reunião" }),
     );
+    fireEvent.click(screen.getByText("Observação geral · registrada"));
     const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
@@ -978,6 +992,7 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Editar reunião" }),
     );
+    fireEvent.click(screen.getByText("Observação geral · registrada"));
     const notes = screen.getByRole("textbox", {
       name: "Observação geral",
     });
