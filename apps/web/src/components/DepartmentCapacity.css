@@ -9,16 +9,45 @@
   color: #626b7f;
 }
 
-.review-create-team {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px auto;
-  align-items: end;
-  gap: 10px;
-  margin: 14px 0 10px;
+.review-department-settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 
-.review-create-team .field {
+.review-department-settings-header h2 {
   margin: 0;
+  font-size: 20px;
+}
+
+.review-create-team {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  align-items: end;
+  gap: 12px;
+}
+
+.review-create-team .field,
+.review-create-team > .notice {
+  margin: 0;
+}
+
+.review-create-team > .notice,
+.review-create-team > .button {
+  grid-column: 1 / -1;
+}
+
+.review-create-team > .button {
+  justify-self: end;
+}
+
+@media (min-width: 801px) {
+  .review-modal:has(.review-create-team) {
+    max-width: 540px;
+  }
 }
 
 .department-capacity-list {
@@ -121,10 +150,6 @@
 
   .review-create-team {
     grid-template-columns: minmax(0, 1fr) 84px;
-  }
-
-  .review-create-team > button {
-    grid-column: 1 / -1;
   }
 
   .department-capacity {

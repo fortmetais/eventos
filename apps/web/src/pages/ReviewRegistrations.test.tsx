@@ -1930,7 +1930,7 @@ describe("Gestão de inscrições por evento", () => {
     expect(params.get("includeClosed")).toBe("false");
     fireEvent.click(screen.getByRole("tab", { name: "Departamentos e vagas" }));
     expect(
-      await screen.findByRole("button", { name: /Criar departamento/ }),
+      await screen.findByRole("button", { name: "Novo departamento" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("combobox", { name: "Decisão de Maria Teste" }),
@@ -2673,13 +2673,67 @@ describe("Campanhas e equipes independentes", () => {
   });
 });
 
+it("cria o departamento pelo modal e atualiza a lista ao fechar", async () => {
+  const path = "/organizations/org/campaigns/campaign/teams";
+  const original = mocks.api.getMockImplementation()!;
+  mocks.api.mockImplementation(async (url, options) => {
+    if (url === path && options?.method === "POST") {
+      events[0].teams.push({
+        id: "acolhida",
+        eventId: "event",
+        name: "ACOLHIDA",
+        capacity: 12,
+        occupied: 0,
+        available: 12,
+      });
+      return;
+    }
+    return original(url, options);
+  });
+  show(
+    "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=departamentos",
+  );
+  expect(
+    screen.queryByRole("textbox", { name: /Nome do departamento/ }),
+  ).toBeNull();
+  const user = userEvent.setup();
+  const trigger = await screen.findByRole("button", {
+    name: "Novo departamento",
+  });
+  await waitFor(() => expect(trigger).toBeEnabled());
+  await user.click(trigger);
+  const dialog = screen.getByRole("dialog", { name: "Novo departamento" });
+  await user.type(
+    within(dialog).getByRole("textbox", { name: /Nome do departamento/ }),
+    "ACOLHIDA",
+  );
+  await user.type(
+    within(dialog).getByRole("spinbutton", { name: /Vagas/ }),
+    "12",
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Criar departamento" }),
+  );
+  expect(mocks.api).toHaveBeenCalledWith(path, {
+    method: "POST",
+    body: { name: "ACOLHIDA", capacity: 12 },
+  });
+  expect(await screen.findByText("ACOLHIDA")).toBeVisible();
+  expect(dialog).not.toBeInTheDocument();
+  expect(trigger).toBeEnabled();
+});
+
 it("protege o nome de equipe não salvo antes de voltar aos cards", async () => {
   const campaign = configureCampers();
   items[0].campaign = { ...items[0].campaign, ...campaign };
   show(
     "/organizacao/org/inscricoes?evento=event&campaign=camper-campaign&aba=departamentos",
   );
-  const name = await screen.findByRole("textbox", { name: /Nova equipe/ });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Nova equipe" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Nova equipe" });
+  const name = within(dialog).getByRole("textbox", { name: /Nome da equipe/ });
   fireEvent.change(name, { target: { value: "EQUIPE NOVA" } });
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   try {

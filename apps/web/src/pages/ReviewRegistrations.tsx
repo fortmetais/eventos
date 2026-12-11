@@ -266,6 +266,7 @@ export function ReviewRegistrations() {
     setPendingRegistration(null);
   }, [selectedQuery, eventId, campaignId, tab]);
   const [dirty, setDirty] = useState(false);
+  const [createTeamOpen, setCreateTeamOpen] = useState(false);
   const [teamName, setTeamName] = useState("");
   const [teamCapacity, setTeamCapacity] = useState("");
   const [teamBusy, setTeamBusy] = useState(false);
@@ -466,14 +467,17 @@ export function ReviewRegistrations() {
   ]);
   useEffect(() => {
     setRows({});
+    setInvite(null);
+    setAccountInvite(null);
+  }, [context]);
+  useEffect(() => {
+    setCreateTeamOpen(false);
     setTeamError("");
     setTeamName("");
     setTeamCapacity("");
     setTeamBusy(false);
     creatingTeam.current = null;
-    setInvite(null);
-    setAccountInvite(null);
-  }, [context]);
+  }, [context, tab]);
 
   async function mutateRow(
     registration: Registration,
@@ -605,6 +609,13 @@ export function ReviewRegistrations() {
       if (currentContext.current === operationContext) refresh();
     }
   }
+  function closeTeamCreation() {
+    teamEdits.markSaved();
+    setCreateTeamOpen(false);
+    setTeamName("");
+    setTeamCapacity("");
+    setTeamError("");
+  }
   async function createTeam(event: FormEvent) {
     event.preventDefault();
     if (creatingTeam.current === context) return;
@@ -621,9 +632,7 @@ export function ReviewRegistrations() {
         },
       );
       if (currentContext.current !== operationContext) return;
-      teamEdits.markSaved();
-      setTeamName("");
-      setTeamCapacity("");
+      closeTeamCreation();
       teams.refreshInBackground();
     } catch (error) {
       if (currentContext.current === operationContext)
@@ -1580,54 +1589,28 @@ export function ReviewRegistrations() {
               aria-labelledby="review-departments-tab"
             >
               <div className="panel review-department-settings">
-                <h2>{teamsLabel} e vagas</h2>
+                <div className="review-department-settings-header">
+                  <h2>{teamsLabel} e vagas</h2>
+                  {editable && !eventClosed && (
+                    <button
+                      type="button"
+                      className="button outline"
+                      aria-haspopup="dialog"
+                      disabled={
+                        teamBusy || teams.loading || Boolean(teams.error)
+                      }
+                      onClick={() => setCreateTeamOpen(true)}
+                    >
+                      <Plus size={17} aria-hidden="true" />
+                      {camper ? "Nova equipe" : "Novo departamento"}
+                    </button>
+                  )}
+                </div>
                 <p>
                   {camper
                     ? "Organize os campistas em equipes próprias desta campanha. A equipe é opcional para confirmar a vaga. Indicar antes da aprovação não reserva vaga; aprovados ou confirmados alocados ocupam as vagas da equipe."
                     : "Indicar um departamento antes do aceite não reserva vaga. Servos aceitos e alocados ocupam vagas; recusar ou cancelar libera a vaga."}
                 </p>
-                {teamError && <Notice>{teamError}</Notice>}
-                {editable && !eventClosed && (
-                  <form className="review-create-team" onSubmit={createTeam}>
-                    <Field
-                      label={camper ? "Nova equipe" : "Novo departamento"}
-                      required
-                    >
-                      <input
-                        required
-                        minLength={2}
-                        maxLength={100}
-                        value={teamName}
-                        onChange={(event) => setTeamName(event.target.value)}
-                        placeholder={
-                          camper ? "Ex.: EQUIPE AZUL" : "Ex.: SECRETARIA"
-                        }
-                      />
-                    </Field>
-                    <Field label="Vagas" required>
-                      <input
-                        type="number"
-                        min={0}
-                        max={100000}
-                        step={1}
-                        required
-                        value={teamCapacity}
-                        onChange={(event) =>
-                          setTeamCapacity(event.target.value)
-                        }
-                      />
-                    </Field>
-                    <button
-                      className="button outline"
-                      disabled={
-                        teamBusy || teams.loading || Boolean(teams.error)
-                      }
-                    >
-                      <Plus size={17} />
-                      Criar {camper ? "equipe" : "departamento"}
-                    </button>
-                  </form>
-                )}
                 {editable && !camper && (
                   <p className="muted">
                     Após criar um departamento, publique uma nova versão da
@@ -1677,6 +1660,66 @@ export function ReviewRegistrations() {
                   />
                 )}
               </div>
+              {editable && !eventClosed && createTeamOpen && (
+                <Modal
+                  title={camper ? "Nova equipe" : "Novo departamento"}
+                  dirty={!teamBusy && Boolean(teamName || teamCapacity)}
+                  onClose={() => {
+                    if (!creatingTeam.current) closeTeamCreation();
+                  }}
+                >
+                  <form
+                    className="review-create-team"
+                    onSubmit={createTeam}
+                    aria-busy={teamBusy}
+                  >
+                    {teamError && <Notice>{teamError}</Notice>}
+                    <Field
+                      label={camper ? "Nome da equipe" : "Nome do departamento"}
+                      required
+                    >
+                      <input
+                        required
+                        minLength={2}
+                        maxLength={100}
+                        value={teamName}
+                        disabled={teamBusy}
+                        onChange={(event) => setTeamName(event.target.value)}
+                        placeholder={
+                          camper ? "Ex.: EQUIPE AZUL" : "Ex.: SECRETARIA"
+                        }
+                      />
+                    </Field>
+                    <Field label="Vagas" required>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100000}
+                        step={1}
+                        required
+                        value={teamCapacity}
+                        disabled={teamBusy}
+                        onChange={(event) =>
+                          setTeamCapacity(event.target.value)
+                        }
+                      />
+                    </Field>
+                    <button
+                      type="submit"
+                      className="button primary"
+                      disabled={
+                        teamBusy || teams.loading || Boolean(teams.error)
+                      }
+                    >
+                      {teamBusy
+                        ? "Criando…"
+                        : camper
+                          ? "Criar equipe"
+                          : "Criar departamento"}
+                    </button>
+                  </form>
+                </Modal>
+              )}
             </section>
           ) : (
             <section

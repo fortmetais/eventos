@@ -1873,9 +1873,22 @@ try {
         });
       }
       await page.getByRole("tab", { name: "Departamentos e vagas" }).click();
+      const createDepartment = page.getByRole("button", {
+        name: "Novo departamento",
+        exact: true,
+      });
+      await createDepartment.click();
+      const departmentDialog = page.getByRole("dialog", {
+        name: "Novo departamento",
+        exact: true,
+      });
       await expect(
-        page.getByRole("button", { name: "Criar departamento" }),
+        departmentDialog.getByLabel(/Nome do departamento/),
       ).toBeVisible();
+      await expect(departmentDialog.getByLabel(/Vagas/)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(departmentDialog).toBeHidden();
+      await expect(createDepartment).toBeFocused();
       await expect(
         page.getByRole("button", { name: /Salvar vagas de SECRETARIA/ }),
       ).toBeVisible();
