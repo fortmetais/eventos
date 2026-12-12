@@ -26,12 +26,13 @@ const receipt = {
   authorName: "Ana Organizadora",
 };
 
-function receipts(open = true) {
+function receipts(open = true, onChanged?: () => void) {
   return (
     <RegistrationPaymentReceipts
       organizationId="org"
       registrationId="registration"
       open={open}
+      onChanged={onChanged}
     />
   );
 }
@@ -179,11 +180,12 @@ describe("Comprovantes de pagamento na ficha", () => {
   });
 
   it("valida tipo e limite exato antes de enviar e reutiliza o identificador ao tentar novamente", async () => {
+    const onChanged = vi.fn();
     mocks.api
       .mockResolvedValueOnce({ items: [] })
       .mockRejectedValueOnce(new Error("Falha de rede"))
       .mockResolvedValueOnce(receipt);
-    render(receipts());
+    render(receipts(true, onChanged));
     await screen.findByText("Nenhum comprovante anexado.");
     const attach = screen.getByRole("button", { name: "Anexar comprovante" });
     selectFile(new File(["arquivo"], "pagamento.webp", { type: "image/webp" }));
@@ -209,11 +211,13 @@ describe("Comprovantes de pagamento na ficha", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível anexar o comprovante.",
     );
+    expect(onChanged).not.toHaveBeenCalled();
     expect(
       screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
     ).toBeDisabled();
     fireEvent.click(attach);
     expect(await screen.findByText("Comprovante anexado.")).toBeVisible();
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(screen.getByText(receipt.name)).toBeVisible();
     const first = mocks.api.mock.calls[1][1].body as FormData;
     const second = mocks.api.mock.calls[2][1].body as FormData;
@@ -224,10 +228,11 @@ describe("Comprovantes de pagamento na ficha", () => {
   });
 
   it("requer confirmação para remover e informa quando o arquivo aguarda limpeza", async () => {
+    const onChanged = vi.fn();
     mocks.api
       .mockResolvedValueOnce({ items: [receipt] })
       .mockResolvedValueOnce({ removed: true, cleanupPending: true });
-    render(receipts());
+    render(receipts(true, onChanged));
     const remove = await screen.findByRole("button", {
       name: "Remover pagamento.pdf",
     });
@@ -235,6 +240,7 @@ describe("Comprovantes de pagamento na ficha", () => {
     let dialog = screen.getByRole("dialog", { name: "Remover comprovante" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
     expect(mocks.api).toHaveBeenCalledTimes(1);
+    expect(onChanged).not.toHaveBeenCalled();
     fireEvent.click(remove);
     dialog = screen.getByRole("dialog", { name: "Remover comprovante" });
     fireEvent.click(
@@ -247,6 +253,7 @@ describe("Comprovantes de pagamento na ficha", () => {
     ).toBeVisible();
     expect(screen.getByText("Nenhum comprovante anexado.")).toBeVisible();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(mocks.api).toHaveBeenLastCalledWith(
       `${path}/file`,
       expect.objectContaining({ method: "DELETE" }),
@@ -271,6 +278,7 @@ describe("Comprovantes de pagamento na ficha", () => {
   });
 
   it("envia vários comprovantes com descrição individual e retoma apenas o arquivo que falhou sem trocar seu identificador", async () => {
+    const onChanged = vi.fn();
     const second = {
       ...receipt,
       id: "second",
@@ -283,7 +291,7 @@ describe("Comprovantes de pagamento na ficha", () => {
       .mockResolvedValueOnce({ ...receipt, description: "Primeira parcela" })
       .mockRejectedValueOnce(new Error("Falha de rede"))
       .mockResolvedValueOnce(second);
-    render(receipts());
+    render(receipts(true, onChanged));
     await screen.findByText("Nenhum comprovante anexado.");
     fireEvent.change(screen.getByLabelText("Arquivo do comprovante"), {
       target: {
@@ -307,6 +315,7 @@ describe("Comprovantes de pagamento na ficha", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível anexar o comprovante.",
     );
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByLabelText(`Descrição de ${receipt.name} (opcional)`),
     ).not.toBeInTheDocument();
@@ -315,6 +324,7 @@ describe("Comprovantes de pagamento na ficha", () => {
     ).toHaveValue("Segunda parcela");
     fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
     await screen.findByText("Comprovante anexado.");
+    expect(onChanged).toHaveBeenCalledTimes(2);
     expect(screen.getByText("Primeira parcela")).toBeVisible();
     expect(screen.getByText("Segunda parcela")).toBeVisible();
     const uploads = mocks.api.mock.calls
@@ -395,6 +405,29 @@ describe("Comprovantes de pagamento na ficha", () => {
     expect(
       screen.queryByRole("list", { name: "Arquivos selecionados" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("notifica uma única atualização da ficha ao concluir o envio de vários arquivos", async () => {
+    const onChanged = vi.fn();
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce(receipt)
+      .mockResolvedValueOnce({ ...receipt, id: "other", name: "outro.pdf" });
+    render(receipts(true, onChanged));
+    await screen.findByText("Nenhum comprovante anexado.");
+    fireEvent.change(screen.getByLabelText("Arquivo do comprovante"), {
+      target: {
+        files: [
+          new File(["pdf"], receipt.name, { type: receipt.contentType }),
+          new File(["pdf"], "outro.pdf", { type: receipt.contentType }),
+        ],
+      },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Anexar comprovantes" }),
+    );
+    expect(await screen.findByText("Comprovantes anexados.")).toBeVisible();
+    expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
   it("fecha a prévia e libera sua URL quando o download informa que a ficha saiu do escopo", async () => {

@@ -124,6 +124,14 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
       receiptStorage: storage,
     });
     const auth = (user = "organizer") => ({ Authorization: `Bearer ${user}` });
+    const legacyApp = createApp({
+      db,
+      eventsEnabled: true,
+      scopedAccessEnabled: false,
+      rateLimits: false,
+      resolveIdentity: async (token) => users[token] ?? null,
+      receiptStorage: storage,
+    });
     let organizationId: string,
       otherOrganizationId: string,
       registrationId: string,
@@ -804,6 +812,95 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
       expect(audit).toHaveLength(1);
       expect(audit[0].actorId).toBe(users.admin.id);
       expect(audit[0].details).toEqual({ registrationId });
+      const ficha = await request(app)
+        .get(
+          `/api/v1/organizations/${organizationId}/registrations/${registrationId}`,
+        )
+        .set(auth())
+        .expect(200);
+      expect(
+        ficha.body.corrections.find((entry) => entry.id === audit[0].id),
+      ).toMatchObject({
+        kind: "PAYMENT_RECEIPT_REMOVED",
+        receiptName: "comprovante.pdf",
+        actor: { id: users.admin.id },
+      });
+      const uploadedAudit = await db.auditLog.findFirstOrThrow({
+        where: {
+          entityId: pending.id,
+          action: "REGISTRATION_PAYMENT_RECEIPT_UPLOADED",
+        },
+      });
+      expect(
+        ficha.body.corrections.find((entry) => entry.id === uploadedAudit.id),
+      ).toMatchObject({
+        kind: "PAYMENT_RECEIPT_ADDED",
+        receiptName: "comprovante.pdf",
+        actor: { id: users.organizer.id },
+      });
+      const registered = await db.registration.findUniqueOrThrow({
+        where: { id: registrationId },
+        include: { campaign: true },
+      });
+      const removedEntry = await request(app)
+        .get(
+          `/api/v1/organizations/${organizationId}/events/${registered.campaign.eventId}/registration-corrections/${audit[0].id}`,
+        )
+        .query({ campaignId: registered.campaignId })
+        .set(auth())
+        .expect(200);
+      expect(removedEntry.body).toMatchObject({
+        kind: "PAYMENT_RECEIPT_REMOVED",
+        receiptName: "comprovante.pdf",
+      });
+    });
+
+    it("preserva dados/fotos para Secretaria sem expor histórico de comprovantes pela ficha", async () => {
+      await upload(randomUUID()).expect(201);
+      const dataEdit = await db.auditLog.create({
+        data: {
+          organizationId,
+          actorId: users.organizer.id,
+          entityId: registrationId,
+          action: "REGISTRATION_DATA_CORRECTED",
+          details: {
+            changes: { photo: { before: null, after: "Foto atualizada" } },
+          },
+        },
+      });
+      const ficha = `/api/v1/organizations/${organizationId}/registrations/${registrationId}`;
+      for (const [application, who] of [
+        [app, "secretary"],
+        [app, "secretaryDepartment"],
+        [legacyApp, "secretary"],
+      ] as const) {
+        const response = await request(application)
+          .get(ficha)
+          .set(auth(who))
+          .expect(200);
+        expect(response.body.corrections).toContainEqual(
+          expect.objectContaining({ id: dataEdit.id, kind: "DATA_CORRECTION" }),
+        );
+        expect(
+          response.body.corrections.every(
+            (entry) => entry.kind === "DATA_CORRECTION",
+          ),
+        ).toBe(true);
+        expect(JSON.stringify(response.body.corrections)).not.toContain(
+          "comprovante.pdf",
+        );
+      }
+      for (const who of ["organizer", "admin", "general"]) {
+        const response = await request(app)
+          .get(ficha)
+          .set(auth(who))
+          .expect(200);
+        expect(
+          response.body.corrections.some(
+            (entry) => entry.kind === "PAYMENT_RECEIPT_ADDED",
+          ),
+        ).toBe(true);
+      }
     });
 
     it("trata armazenamento indisponível e rejeita tamanho, tipo e múltiplos arquivos", async () => {

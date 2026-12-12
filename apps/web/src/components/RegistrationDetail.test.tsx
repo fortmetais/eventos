@@ -408,6 +408,44 @@ describe("Ficha completa extraída", () => {
     ).toBeVisible();
   });
 
+  it("atualiza o histórico da ficha em segundo plano ao anexar comprovante", async () => {
+    const onChanged = vi.fn();
+    mocks.api.mockImplementation(
+      (path: string, options?: { method?: string }) =>
+        Promise.resolve(
+          path.endsWith("/payment-receipts")
+            ? options?.method === "POST"
+              ? {
+                  id: "receipt",
+                  name: "parcela.pdf",
+                  contentType: "application/pdf",
+                  size: 50,
+                  createdAt: "2026-12-12T15:00:00Z",
+                  authorName: "Organizadora",
+                }
+              : { items: [] }
+            : { url: "https://example.test/photo.webp" },
+        ),
+    );
+    render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={onChanged}
+      />,
+    );
+    expand("Comprovantes de pagamento");
+    fireEvent.change(await screen.findByLabelText("Arquivo do comprovante"), {
+      target: {
+        files: [new File(["pdf"], "parcela.pdf", { type: "application/pdf" })],
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByText("Comprovante anexado.")).toBeVisible();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
   it("consulta a ficha sem ações privilegiadas ou APIs de envio para coordenação de equipe somente leitura", () => {
     mocks.authorization = {
       roleLabel: "Coordenação de equipe",
@@ -961,6 +999,66 @@ describe("Ficha completa extraída", () => {
       mocks.api.mock.calls.some(([path]) => path.endsWith("/corrections")),
     ).toBe(false);
   });
+
+  it.each([
+    [
+      "PAYMENT_RECEIPT_ADDED",
+      "Comprovante adicionado",
+      "Adicionado por",
+      null,
+      "pagamento.pdf",
+    ],
+    [
+      "PAYMENT_RECEIPT_REMOVED",
+      "Comprovante removido",
+      "Removido por",
+      "pagamento.pdf",
+      null,
+    ],
+  ] as const)(
+    "identifica %s na ficha com arquivo e autoria sem Antes/Depois",
+    (kind, action, actor, before, after) => {
+      mocks.corrections = [
+        {
+          id: "document",
+          kind,
+          receiptName: "pagamento.pdf",
+          createdAt: "2026-12-12T15:00:00Z",
+          actor: {
+            id: "coordinator",
+            name: "Coordenador Exemplo",
+            email: null,
+          },
+          reason: action,
+          changes: [
+            {
+              field: "paymentReceipt",
+              label: "Comprovante de pagamento",
+              before,
+              after,
+            },
+          ],
+        },
+      ];
+      render(
+        <RegistrationDetail
+          organizationId="org"
+          registrationId="candidate"
+          onChanged={vi.fn()}
+        />,
+      );
+      expand("Histórico e vínculo");
+      const region = screen.getByRole("region", {
+        name: "Histórico e vínculo",
+      });
+      expect(within(region).getByText(action)).toBeVisible();
+      expect(region).toHaveTextContent(`${actor} Coordenador Exemplo`);
+      expect(region).toHaveTextContent("12/12/2026");
+      expect(within(region).getByText("pagamento.pdf")).toBeVisible();
+      expect(within(region).queryByText("Antes:")).not.toBeInTheDocument();
+      expect(within(region).queryByText("Depois:")).not.toBeInTheDocument();
+    },
+  );
 
   it("apresenta automaticamente autor, data e valores antes/depois no histórico de edições", () => {
     mocks.corrections = [

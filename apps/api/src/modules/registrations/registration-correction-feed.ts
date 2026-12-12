@@ -4,9 +4,13 @@ import { assert } from "../../core/errors.js";
 import { id } from "../../core/security.js";
 import type { FormConfig } from "../events/events.validation.js";
 import {
-  displayCorrectionChanges,
+  displayRegistrationHistoryChanges,
   registrationCorrectionDetailsReady,
 } from "./registration-corrections-history.js";
+import {
+  registrationHistorySource,
+  type RegistrationHistoryKind,
+} from "./registration-history-source.js";
 import {
   normalizeNameSql,
   normalizeSearch,
@@ -45,6 +49,8 @@ type CorrectionRow = Position & {
   actorName: string | null;
   config: FormConfig;
   changes: unknown;
+  kind: RegistrationHistoryKind;
+  receiptName: string | null;
 };
 
 function parseCursor(cursor: string | undefined): Position | undefined {
@@ -98,22 +104,21 @@ export class RegistrationCorrectionFeed {
     return Prisma.sql`a.organizacao_id = ${organizationId}::uuid
       AND e.organizacao_id = a.organizacao_id
       AND c.evento_id = ${eventId}::uuid
-      AND r.campanha_id = ${campaign.id}::uuid
-      AND a.acao = 'REGISTRATION_DATA_CORRECTED'
-      AND jsonb_typeof(a.detalhes->'changes') = 'object'
-      AND a.detalhes->'changes' <> '{}'::jsonb`;
+      AND r.campanha_id = ${campaign.id}::uuid`;
   }
 
-  private query(where: Prisma.Sql, limit: number) {
+  private query(where: Prisma.Sql, limit: number, source: Prisma.Sql) {
     return this.db.$queryRaw<CorrectionRow[]>`
       SELECT a.auditoria_id::text AS id, a.criado_em AS "createdAt",
         r.inscricao_id::text AS "registrationId", r.protocolo AS protocol,
         p.nome AS "participantName", f.configuracao AS config,
         CASE WHEN jsonb_typeof(actor.perfil->'name') = 'string'
-          THEN actor.perfil->>'name' END AS "actorName",
-        a.detalhes->'changes' AS changes
-      FROM organizacoes.auditoria a
-      JOIN inscricoes.inscricoes r ON r.inscricao_id::text = a.entidade_id
+            AND btrim(actor.perfil->>'name')<>''
+          THEN actor.perfil->>'name'
+          WHEN a.kind<>'DATA_CORRECTION' THEN actor.email END AS "actorName",
+        a.changes, a.kind, a.receipt_name AS "receiptName"
+      FROM ${source}
+      JOIN inscricoes.inscricoes r ON r.inscricao_id::text = a.inscricao_id
       JOIN inscricoes.versoes_ficha f ON f.versao_ficha_id = r.versao_ficha_id
         AND f.campanha_id = r.campanha_id
       JOIN eventos.campanhas c ON c.campanha_id = r.campanha_id
@@ -130,6 +135,7 @@ export class RegistrationCorrectionFeed {
     const filters = listQuery.parse(input);
     let after = parseCursor(filters.cursor);
     const scope = await this.scope(organizationId, eventId, filters.campaignId);
+    const source = await registrationHistorySource(this.db);
     const clauses = [scope];
     if (filters.registrationId)
       clauses.push(
@@ -158,9 +164,10 @@ export class RegistrationCorrectionFeed {
       const rows = await this.query(
         Prisma.sql`${Prisma.join(clauses, " AND ")} ${cursorFilter}`,
         batchSize,
+        source,
       );
       for (const row of rows) {
-        const fields = displayCorrectionChanges(row.config, row.changes).map(
+        const fields = displayRegistrationHistoryChanges(row.config, row).map(
           ({ label }) => label,
         );
         if (!fields.length) continue;
@@ -173,6 +180,10 @@ export class RegistrationCorrectionFeed {
             row.actorName?.trim().slice(0, 150) || "Conta da organização",
           createdAt: row.createdAt,
           fields,
+          kind: row.kind,
+          ...(row.kind === "DATA_CORRECTION"
+            ? {}
+            : { receiptName: row.receiptName! }),
         });
         if (items.length > pageSize) {
           items.pop();
@@ -192,14 +203,23 @@ export class RegistrationCorrectionFeed {
   ) {
     const { campaignId } = campaignQuery.parse(input);
     const scope = await this.scope(organizationId, eventId, campaignId);
+    const source = await registrationHistorySource(this.db);
     const [row] = await this.query(
       Prisma.sql`${scope} AND a.auditoria_id = ${auditId}::uuid`,
       1,
+      source,
     );
     const changes = row
-      ? displayCorrectionChanges(row.config, row.changes)
+      ? displayRegistrationHistoryChanges(row.config, row)
       : [];
     assert(row && changes.length, 404, "Edição não encontrada.");
-    return { id: row.id, changes };
+    return {
+      id: row.id,
+      changes,
+      kind: row.kind,
+      ...(row.kind === "DATA_CORRECTION"
+        ? {}
+        : { receiptName: row.receiptName! }),
+    };
   }
 }

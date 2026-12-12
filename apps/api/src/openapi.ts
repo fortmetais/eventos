@@ -845,7 +845,7 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/registration-corrections",
     summary:
-      "Listar edições auditadas de fichas agrupadas por campanha, da mais recente à mais antiga. As datas inicial e final incluem o dia inteiro no horário de Brasília. Acesso administrativo, organizador ou coordenador geral do evento.",
+      "Listar correções de dados e adições ou remoções auditadas de comprovantes, agrupadas por campanha, da mais recente à mais antiga. As datas inicial e final incluem o dia inteiro no horário de Brasília. Acesso administrativo, organizador ou coordenador geral do evento; sem links, tokens ou arquivos no histórico.",
     security: "account",
     query: ["campaignId", "q", "from", "to", "registrationId", "cursor"],
     requiredQuery: ["campaignId"],
@@ -855,7 +855,7 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/registration-corrections/{auditId}",
     summary:
-      "Consultar valores anteriores e novos dos campos autorizados de uma edição da ficha na campanha selecionada.",
+      "Consultar diferenças autorizadas de uma correção de dados ou o nome do comprovante adicionado/removido na campanha selecionada. Mantém os campos changes; kind identifica o tipo do registro e receiptName aparece somente nas ações de comprovante.",
     security: "account",
     query: ["campaignId"],
     requiredQuery: ["campaignId"],
@@ -864,8 +864,10 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/registrations/{registrationId}",
-    summary: "Consultar ficha e histórico sem saúde",
+    summary:
+      "Consultar ficha e histórico sem saúde. A coleção corrections preserva os campos anteriores e identifica correções ou ações sobre comprovantes por kind e receiptName, conforme as permissões existentes.",
     security: "account",
+    response: "RegistrationWithHistory",
   },
   {
     method: "get",
@@ -1071,6 +1073,24 @@ const object = (
   required: string[] = [],
 ) => ({ type: "object", additionalProperties: false, properties, required });
 const dateTime = { ...string, format: "date-time" };
+const registrationHistoryKind = {
+  ...string,
+  enum: ["DATA_CORRECTION", "PAYMENT_RECEIPT_ADDED", "PAYMENT_RECEIPT_REMOVED"],
+};
+const registrationHistoryChanges = {
+  type: "array",
+  items: object(
+    {
+      field: string,
+      label: string,
+      before: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
+      after: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
+    },
+    ["field", "label", "before", "after"],
+  ),
+  description:
+    "Diferenças visíveis. Comprovantes usam field=paymentReceipt e label=Comprovante de pagamento: adição registra before=null e after=nome; remoção registra before=nome e after=null.",
+};
 const emailAddress = { ...string, format: "email", maxLength: 254 };
 const password = {
   ...string,
@@ -1607,6 +1627,41 @@ const schemas = {
     { removed: { ...boolean, enum: [true] }, cleanupPending: boolean },
     ["removed", "cleanupPending"],
   ),
+  RegistrationWithHistory: {
+    type: "object",
+    additionalProperties: true,
+    description:
+      "Ficha completa preservada. Este esquema parcial detalha somente o histórico; os demais campos da ficha mantêm os contratos existentes.",
+    properties: {
+      corrections: {
+        type: "array",
+        nullable: true,
+        items: { $ref: "#/components/schemas/RegistrationHistoryEntry" },
+        description:
+          "Histórico autorizado para esta consulta. Pode estar ausente ou ser null quando não disponibilizado ao perfil. A permissão de anexar não concede acesso ao histórico de comprovantes.",
+      },
+    },
+  },
+  RegistrationHistoryEntry: object(
+    {
+      id: uuid,
+      kind: registrationHistoryKind,
+      receiptName: {
+        ...string,
+        maxLength: 200,
+        description: "Nome do arquivo, somente para ações de comprovante.",
+      },
+      createdAt: dateTime,
+      actor: object({ id: uuid, name: string, email: string }, [
+        "id",
+        "name",
+        "email",
+      ]),
+      reason: { ...string, maxLength: 1000 },
+      changes: registrationHistoryChanges,
+    },
+    ["id", "kind", "createdAt", "actor", "reason", "changes"],
+  ),
   RegistrationCorrectionFeed: object(
     {
       items: {
@@ -1621,6 +1676,13 @@ const schemas = {
             actorName: string,
             createdAt: { ...string, format: "date-time" },
             fields: { type: "array", items: string },
+            kind: registrationHistoryKind,
+            receiptName: {
+              ...string,
+              maxLength: 200,
+              description:
+                "Nome do arquivo somente em PAYMENT_RECEIPT_ADDED ou PAYMENT_RECEIPT_REMOVED. Não contém URL, token ou conteúdo do anexo.",
+            },
           },
           [
             "id",
@@ -1630,6 +1692,7 @@ const schemas = {
             "actorName",
             "createdAt",
             "fields",
+            "kind",
           ],
         ),
       },
@@ -1640,22 +1703,15 @@ const schemas = {
   RegistrationCorrectionDetail: object(
     {
       id: uuid,
-      changes: {
-        type: "array",
-        items: object(
-          {
-            field: string,
-            label: string,
-            before: {
-              $ref: "#/components/schemas/RegistrationCorrectionValue",
-            },
-            after: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
-          },
-          ["field", "label", "before", "after"],
-        ),
+      kind: registrationHistoryKind,
+      receiptName: {
+        ...string,
+        maxLength: 200,
+        description: "Nome do arquivo, somente para ações de comprovante.",
       },
+      changes: registrationHistoryChanges,
     },
-    ["id", "changes"],
+    ["id", "changes", "kind"],
   ),
   RegistrationCorrectionValue: {
     oneOf: [

@@ -30,7 +30,11 @@ import { Badge, Field, Loading, Notice } from "./ui";
 import { GuardianNotice, type GuardianNoticeState } from "./GuardianNotice";
 import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
 import { RegistrationCorrection } from "./RegistrationCorrection";
-import { correctionFieldValue } from "./RegistrationCorrectionsHistory";
+import {
+  correctionFieldValue,
+  correctionHistoryLabels,
+  correctionReceiptName,
+} from "./RegistrationCorrectionsHistory";
 import { RegistrationPaymentReceipts } from "./RegistrationPaymentReceipts";
 import { DetailSection } from "./DetailSection";
 import "./RegistrationDetail.css";
@@ -1115,6 +1119,10 @@ export function RegistrationDetail({
                     open={!editing && isSectionOpen("payment")}
                     canUpload={canUploadPaymentReceipts}
                     canRemove={canManagePaymentReceipts}
+                    onChanged={() => {
+                      detail.refreshInBackground();
+                      onChanged();
+                    }}
                   />
                 </DetailSection>
               )}
@@ -1228,37 +1236,51 @@ export function RegistrationDetail({
                     <h4>Edições da ficha</h4>
                     {registration.corrections.length ? (
                       <ol className="registration-detail-history">
-                        {registration.corrections.map((correction) => (
-                          <li key={correction.id}>
-                            <p>
-                              <strong>
-                                {correction.actor.name ||
-                                  correction.actor.email ||
-                                  "Organizador"}
-                              </strong>
-                              {" · "}
-                              {dateTime(correction.createdAt)}
-                            </p>
-                            {correction.reason !==
-                              "Correção da ficha pela organização." && (
-                              <p>{correction.reason}</p>
-                            )}
-                            <dl className="registration-detail-answers">
-                              {correction.changes.map((change) => (
-                                <div key={change.field}>
-                                  <dt>{change.label}</dt>
-                                  <dd>
-                                    <span>Antes: </span>
-                                    {correctionFieldValue(change.before)}
-                                    <br />
-                                    <span>Depois: </span>
-                                    {correctionFieldValue(change.after)}
-                                  </dd>
-                                </div>
-                              ))}
-                            </dl>
-                          </li>
-                        ))}
+                        {registration.corrections.map((correction) => {
+                          const labels = correctionHistoryLabels(
+                            correction.kind,
+                          );
+                          return (
+                            <li key={correction.id}>
+                              {labels.receipt && (
+                                <strong>{labels.action}</strong>
+                              )}
+                              <p>
+                                {labels.receipt && `${labels.actor} `}
+                                <strong>
+                                  {correction.actor.name ||
+                                    correction.actor.email ||
+                                    "Organizador"}
+                                </strong>
+                                {" · "}
+                                {dateTime(correction.createdAt)}
+                              </p>
+                              {!labels.receipt &&
+                                correction.reason !==
+                                  "Correção da ficha pela organização." && (
+                                  <p>{correction.reason}</p>
+                                )}
+                              {labels.receipt ? (
+                                <p>{correctionReceiptName(correction)}</p>
+                              ) : (
+                                <dl className="registration-detail-answers">
+                                  {correction.changes.map((change) => (
+                                    <div key={change.field}>
+                                      <dt>{change.label}</dt>
+                                      <dd>
+                                        <span>Antes: </span>
+                                        {correctionFieldValue(change.before)}
+                                        <br />
+                                        <span>Depois: </span>
+                                        {correctionFieldValue(change.after)}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ol>
                     ) : (
                       <p className="muted">Nenhuma edição registrada.</p>

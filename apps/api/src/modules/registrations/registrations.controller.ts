@@ -86,6 +86,7 @@ export class RegistrationsController {
         param(req, "organizationId"),
         param(req, "registrationId"),
         req.authorization,
+        req.membership?.role === "ORGANIZER" || account(req).platformAdmin,
       ),
     );
   };

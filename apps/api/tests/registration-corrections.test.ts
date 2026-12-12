@@ -393,6 +393,7 @@ describe("Leitura compatível do histórico de correções", () => {
         createdAt: "2026-12-13T02:59:59.999Z",
         actorName: "Perfil original fictício",
         fields: ["Telefone/WhatsApp"],
+        kind: "DATA_CORRECTION",
       });
       expect(first.text).not.toMatch(
         /44977770000|chave privada|Motivo privado|@corrections/,
@@ -428,6 +429,7 @@ describe("Leitura compatível do histórico de correções", () => {
         .expect(200);
       expect(detail.body).toEqual({
         id: auditId,
+        kind: "DATA_CORRECTION",
         changes: [
           {
             field: "phone",
@@ -457,6 +459,322 @@ describe("Leitura compatível do histórico de correções", () => {
         .query({ campaignId, from: "2026-02-02", to: "2026-02-01" })
         .set(auth())
         .expect(422);
+    });
+
+    it("unifica comprovantes antigos e removidos com dados e fotos, sem vazamentos ou saltos no cursor", async () => {
+      const person = await candidate("IMPORT", {
+        snapshot: { name: "Ágata Histórico de anexos" },
+      });
+      const another = await candidate();
+      const timestamp = new Date("2026-12-12T15:00:00.000Z");
+      const receiptActor = await db.account.create({
+        data: {
+          id: randomUUID(),
+          email: `autor-anexo-${randomUUID()}@corrections.test`,
+          profile: { name: "   " },
+        },
+      });
+      const expected: { id: string; kind: string; receiptName?: string }[] = [];
+      const createAudit = async (
+        action: string,
+        entityId: string,
+        details: Prisma.InputJsonValue,
+        actorId = users.organizer.id,
+        organizationId = org,
+      ) =>
+        db.auditLog.create({
+          data: {
+            organizationId,
+            actorId,
+            action,
+            entityId,
+            details,
+            createdAt: timestamp,
+          },
+        });
+      const createReceipt = async (
+        name: string,
+        state = "AVAILABLE",
+        registrationId = person.id,
+      ) => {
+        const asset = await db.mediaAsset.create({
+          data: {
+            organizationId: org,
+            bucket: "comprovantes-privados-teste",
+            objectKey: `historico/${randomUUID()}.pdf`,
+            purpose: "REGISTRATION_PAYMENT_RECEIPT",
+            mimeType: "application/pdf",
+            size: 10,
+          },
+        });
+        return db.registrationPaymentReceipt.create({
+          data: {
+            registrationId,
+            assetId: asset.id,
+            requestId: randomUUID(),
+            name,
+            sha256: "0".repeat(64),
+            createdById: users.organizer.id,
+            state,
+            ...(state === "REMOVED"
+              ? { removedAt: timestamp, storageRemovedAt: timestamp }
+              : {}),
+          },
+        });
+      };
+      for (let index = 0; index < 7; index++) {
+        const data = await createAudit(
+          "REGISTRATION_DATA_CORRECTED",
+          person.id,
+          {
+            changes:
+              index === 0
+                ? { photo: { before: null, after: "Foto atualizada" } }
+                : {
+                    phone: {
+                      before: "44999999999",
+                      after: `4499999999${index}`,
+                    },
+                  },
+          },
+        );
+        expected.push({ id: data.id, kind: "DATA_CORRECTION" });
+      }
+      for (let index = 0; index < 12; index++) {
+        const receipt = await createReceipt(
+          `parcela-${index + 1}.pdf`,
+          index < 6 ? "REMOVED" : "AVAILABLE",
+        );
+        const added = await createAudit(
+          "REGISTRATION_PAYMENT_RECEIPT_UPLOADED",
+          receipt.id,
+          { registrationId: person.id },
+          index === 0 ? receiptActor.id : users.organizer.id,
+        );
+        expected.push({
+          id: added.id,
+          kind: "PAYMENT_RECEIPT_ADDED",
+          receiptName: receipt.name,
+        });
+        if (index < 6) {
+          const removed = await createAudit(
+            "REGISTRATION_PAYMENT_RECEIPT_REMOVED",
+            receipt.id,
+            { registrationId: person.id },
+            users.admin.id,
+          );
+          expected.push({
+            id: removed.id,
+            kind: "PAYMENT_RECEIPT_REMOVED",
+            receiptName: receipt.name,
+          });
+        }
+      }
+      const pending = await createReceipt("nao-finalizado.pdf", "UPLOADING");
+      const wrongDetails = await createReceipt("outro-vinculo.pdf");
+      const otherReceipt = await createReceipt(
+        "outro-inscrito.pdf",
+        "AVAILABLE",
+        another.id,
+      );
+      const forged = await Promise.all([
+        createAudit("REGISTRATION_PAYMENT_RECEIPT_UPLOADED", pending.id, {
+          registrationId: person.id,
+        }),
+        createAudit("REGISTRATION_PAYMENT_RECEIPT_UPLOADED", wrongDetails.id, {
+          registrationId: another.id,
+        }),
+        createAudit(
+          "REGISTRATION_PAYMENT_RECEIPT_UPLOADED",
+          wrongDetails.id,
+          { registrationId: person.id },
+          users.organizer.id,
+          otherOrg,
+        ),
+        createAudit("REGISTRATION_PAYMENT_RECEIPT_UPLOADED", otherReceipt.id, {
+          registrationId: person.id,
+        }),
+        createAudit("REGISTRATION_PAYMENT_RECEIPT_UPLOADED", randomUUID(), {
+          registrationId: person.id,
+        }),
+      ]);
+      const filters = {
+        campaignId,
+        registrationId: person.id,
+        q: "AGATA Historico",
+        from: "2026-12-12",
+        to: "2026-12-12",
+      };
+      const first = await request(app)
+        .get(historyEndpoint())
+        .query(filters)
+        .set(auth())
+        .expect(200);
+      expect(first.body.items).toHaveLength(20);
+      expect(first.body.nextCursor).toEqual(expect.any(String));
+      const newer = await db.auditLog.create({
+        data: {
+          organizationId: org,
+          actorId: users.organizer.id,
+          entityId: person.id,
+          action: "REGISTRATION_DATA_CORRECTED",
+          createdAt: new Date("2026-12-12T16:00:00.000Z"),
+          details: {
+            changes: { name: { before: "Ágata", after: "Ágata Conferida" } },
+          },
+        },
+      });
+      const second = await request(app)
+        .get(historyEndpoint())
+        .query({
+          ...filters,
+          q: person.protocol.toLowerCase(),
+          cursor: first.body.nextCursor,
+        })
+        .set(auth("admin"))
+        .expect(200);
+      const items = [...first.body.items, ...second.body.items];
+      expect(items.map(({ id }) => id)).toEqual(
+        expected
+          .map(({ id }) => id)
+          .sort()
+          .reverse(),
+      );
+      expect(new Set(items.map(({ id }) => id)).size).toBe(25);
+      expect(second.body.nextCursor).toBeNull();
+      expect(
+        items.find(
+          (item) =>
+            item.receiptName === "parcela-1.pdf" &&
+            item.kind === "PAYMENT_RECEIPT_ADDED",
+        ).actorName,
+      ).toBe(receiptActor.email);
+      expect(items.some(({ id }) => id === newer.id)).toBe(false);
+      for (const entry of expected) {
+        expect(items.find(({ id }) => id === entry.id)).toMatchObject(entry);
+        if (entry.kind === "DATA_CORRECTION")
+          expect(items.find(({ id }) => id === entry.id)).not.toHaveProperty(
+            "receiptName",
+          );
+      }
+      for (const entry of forged) {
+        expect(items.some(({ id }) => id === entry.id)).toBe(false);
+        await request(app)
+          .get(`${historyEndpoint()}/${entry.id}`)
+          .query({ campaignId })
+          .set(auth())
+          .expect(404);
+      }
+      for (const kind of ["PAYMENT_RECEIPT_ADDED", "PAYMENT_RECEIPT_REMOVED"]) {
+        const entry = expected.find((item) => item.kind === kind)!;
+        const detail = await request(app)
+          .get(`${historyEndpoint()}/${entry.id}`)
+          .query({ campaignId })
+          .set(auth())
+          .expect(200);
+        expect(detail.body).toEqual({
+          ...entry,
+          changes: [
+            {
+              field: "paymentReceipt",
+              label: "Comprovante de pagamento",
+              before:
+                kind === "PAYMENT_RECEIPT_REMOVED" ? entry.receiptName : null,
+              after:
+                kind === "PAYMENT_RECEIPT_ADDED" ? entry.receiptName : null,
+            },
+          ],
+        });
+      }
+      const detail = await request(app)
+        .get(`/api/v1/organizations/${org}/registrations/${person.id}`)
+        .set(auth())
+        .expect(200);
+      expect(detail.body.corrections).toHaveLength(26);
+      expect(
+        detail.body.corrections.some(
+          (entry) =>
+            entry.kind === "DATA_CORRECTION" &&
+            entry.changes.some((change) => change.field === "photo"),
+        ),
+      ).toBe(true);
+      const removedHistory = detail.body.corrections.filter(
+        (entry) => entry.kind === "PAYMENT_RECEIPT_REMOVED",
+      );
+      expect(removedHistory).toHaveLength(6);
+      expect(
+        removedHistory.every((entry) => entry.actor.id === users.admin.id),
+      ).toBe(true);
+      expect(
+        JSON.stringify(first.body) +
+          JSON.stringify(second.body) +
+          JSON.stringify(detail.body.corrections),
+      ).not.toMatch(
+        /comprovantes-privados-teste|historico\/|objectKey|sha256|nao-finalizado|outro-vinculo|outro-inscrito/,
+      );
+      expect(
+        await readRegistrationCorrections(
+          db,
+          otherOrg,
+          person.id,
+          volunteerTemplate("FAC"),
+        ),
+      ).toEqual([]);
+      await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento RENAME COLUMN descricao TO descricao_ausente_historico_teste`;
+      try {
+        const withoutDescription = await request(app)
+          .get(historyEndpoint())
+          .query(filters)
+          .set(auth())
+          .expect(200);
+        expect(
+          withoutDescription.body.items.some(
+            (item) => item.kind === "PAYMENT_RECEIPT_ADDED",
+          ),
+        ).toBe(true);
+      } finally {
+        await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento RENAME COLUMN descricao_ausente_historico_teste TO descricao`;
+      }
+    });
+
+    it("mantém correções e fotos consultáveis sem a tabela legada de comprovantes", async () => {
+      const person = await candidate();
+      const entry = await db.auditLog.create({
+        data: {
+          organizationId: org,
+          actorId: users.organizer.id,
+          entityId: person.id,
+          action: "REGISTRATION_DATA_CORRECTED",
+          details: {
+            changes: { photo: { before: null, after: "Foto atualizada" } },
+          },
+        },
+      });
+      await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento RENAME TO comprovantes_pagamento_ausentes_teste`;
+      try {
+        const response = await request(app)
+          .get(historyEndpoint())
+          .query({ campaignId, registrationId: person.id })
+          .set(auth())
+          .expect(200);
+        expect(response.body.items).toEqual([
+          expect.objectContaining({
+            id: entry.id,
+            kind: "DATA_CORRECTION",
+            fields: ["Foto do participante"],
+          }),
+        ]);
+        const corrections = await readRegistrationCorrections(
+          db,
+          org,
+          person.id,
+          volunteerTemplate("FAC"),
+        );
+        expect(corrections).toHaveLength(1);
+        expect(corrections[0].kind).toBe("DATA_CORRECTION");
+      } finally {
+        await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento_ausentes_teste RENAME TO comprovantes_pagamento`;
+      }
     });
 
     it("respeita campanha, evento, organização e a revogação da coordenação geral", async () => {
@@ -1181,8 +1499,11 @@ describe("Leitura compatível do histórico de correções", () => {
         "changes",
         "createdAt",
         "id",
+        "kind",
         "reason",
       ]);
+      expect(dto.kind).toBe("DATA_CORRECTION");
+      expect(dto).not.toHaveProperty("receiptName");
       expect(dto.changes).toEqual(
         expect.arrayContaining([
           {

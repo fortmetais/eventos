@@ -8,6 +8,7 @@ import { assert, AppError } from "../../core/errors.js";
 import {
   assertAction,
   assertEventAccess,
+  canAction,
   registrationWhere,
   reauthorize,
   type OrganizationAuthorization,
@@ -680,6 +681,7 @@ export class RegistrationsService {
     organizationId: string,
     registrationId: string,
     authorization?: OrganizationAuthorization,
+    legacyReceiptHistory = false,
   ) {
     const result = await this.repo.find(
       organizationId,
@@ -704,6 +706,13 @@ export class RegistrationsService {
               organizationId,
               registrationId,
               result.form.config as unknown as FormConfig,
+              authorization
+                ? canAction(
+                    authorization,
+                    "registration.correctionHistory.read",
+                    result.campaign.eventId,
+                  )
+                : legacyReceiptHistory,
             )
           : Promise.resolve(null),
         this.accessManagement

@@ -5,6 +5,10 @@ import {
   asCorrectionObject,
   correctionBaseLabels,
 } from "./registration-corrections.validation.js";
+import {
+  registrationHistorySource,
+  type RegistrationHistoryKind,
+} from "./registration-history-source.js";
 
 export type CorrectionHistoryValue =
   string | number | boolean | string[] | null;
@@ -13,6 +17,8 @@ export type RegistrationCorrectionHistory = {
   createdAt: Date;
   actor: { id: string; name: string; email: string };
   reason: string;
+  kind: RegistrationHistoryKind;
+  receiptName?: string;
   changes: {
     field: string;
     label: string;
@@ -74,14 +80,37 @@ export function displayCorrectionChanges(
   return changes;
 }
 
+export function displayRegistrationHistoryChanges(
+  config: FormConfig,
+  row: {
+    kind: RegistrationHistoryKind;
+    receiptName: string | null;
+    changes: unknown;
+  },
+): RegistrationCorrectionHistory["changes"] {
+  if (row.kind === "DATA_CORRECTION")
+    return displayCorrectionChanges(config, row.changes);
+  if (!row.receiptName) return [];
+  return [
+    {
+      field: "paymentReceipt",
+      label: "Comprovante de pagamento",
+      before: row.kind === "PAYMENT_RECEIPT_REMOVED" ? row.receiptName : null,
+      after: row.kind === "PAYMENT_RECEIPT_ADDED" ? row.receiptName : null,
+    },
+  ];
+}
+
 /** Private field-level history, without the complete evidence snapshots or credentials. */
 export async function readRegistrationCorrections(
   db: PrismaClient,
   organizationId: string,
   registrationId: string,
   config: FormConfig,
+  includePaymentReceipts = true,
 ): Promise<RegistrationCorrectionHistory[]> {
   if (!(await registrationCorrectionDetailsReady(db))) return [];
+  const source = await registrationHistorySource(db, includePaymentReceipts);
   const rows = await db.$queryRaw<
     {
       id: string;
@@ -91,17 +120,18 @@ export async function readRegistrationCorrections(
       actorEmail: string;
       reason: string | null;
       changes: unknown;
+      kind: RegistrationHistoryKind;
+      receiptName: string | null;
     }[]
   >`
     SELECT a.auditoria_id::text AS id, a.criado_em AS "createdAt",
       a.autor_id::text AS "actorId", c.email AS "actorEmail",
       CASE WHEN jsonb_typeof(c.perfil->'name')='string' THEN c.perfil->>'name' ELSE NULL END AS "actorName",
-      a.detalhes->>'reason' AS reason, a.detalhes->'changes' AS changes
-    FROM organizacoes.auditoria a
+      a.reason, a.changes, a.kind, a.receipt_name AS "receiptName"
+    FROM ${source}
     JOIN acesso.contas c ON c.conta_id=a.autor_id
     WHERE a.organizacao_id=${organizationId}::uuid
-      AND a.entidade_id=${registrationId}
-      AND a.acao='REGISTRATION_DATA_CORRECTED'
+      AND a.inscricao_id=${registrationId}
       AND EXISTS (SELECT 1 FROM inscricoes.inscricoes r
         JOIN eventos.campanhas p ON p.campanha_id=r.campanha_id
         JOIN eventos.eventos e ON e.evento_id=p.evento_id
@@ -117,7 +147,11 @@ export async function readRegistrationCorrections(
         email: row.actorEmail,
       },
       reason: row.reason?.slice(0, 1000) ?? "",
-      changes: displayCorrectionChanges(config, row.changes),
+      kind: row.kind,
+      ...(row.kind === "DATA_CORRECTION"
+        ? {}
+        : { receiptName: row.receiptName! }),
+      changes: displayRegistrationHistoryChanges(config, row),
     }))
     .filter((row) => row.changes.length > 0);
 }

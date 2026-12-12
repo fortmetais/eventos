@@ -317,6 +317,58 @@ try {
         fields: ["Cidade"],
       },
     ];
+    if (historyOnly) {
+      for (const [index, kind, name, createdAt] of [
+        [
+          2,
+          "PAYMENT_RECEIPT_ADDED",
+          "comprovante-parcela-1.pdf",
+          "2026-11-12T16:15:00.000Z",
+        ],
+        [
+          3,
+          "PAYMENT_RECEIPT_REMOVED",
+          "comprovante-removido.jpg",
+          "2026-11-13T17:30:00.000Z",
+        ],
+      ]) {
+        const added = kind === "PAYMENT_RECEIPT_ADDED";
+        const entry = {
+          id: `00000000-0000-4000-8000-00000000004${index + 1}`,
+          registrationId: rows[index].id,
+          participantName: people[index],
+          protocol: rows[index].protocol,
+          actorName: added ? "Organizadora de Teste" : "Administrador de Teste",
+          createdAt,
+          kind,
+          receiptName: name,
+          fields: ["Comprovante de pagamento"],
+        };
+        corrections.push(entry);
+        rows[index].corrections = [
+          {
+            id: entry.id,
+            createdAt,
+            actor: {
+              id: user.id,
+              name: entry.actorName,
+              email: "gestor@example.test",
+            },
+            kind,
+            receiptName: name,
+            reason: added ? "Comprovante adicionado." : "Comprovante removido.",
+            changes: [
+              {
+                field: "paymentReceipt",
+                label: "Comprovante de pagamento",
+                before: added ? null : name,
+                after: added ? name : null,
+              },
+            ],
+          },
+        ];
+      }
+    }
     const previousName = "Ágata da Silva (valor anterior)";
     Object.assign(rows[0].snapshot, {
       phone: "44988776655",
@@ -622,7 +674,16 @@ try {
         historyRequests.push({ id, params });
         if (!specialAccessAllowed) return json(route, {}, 403);
         if (id) {
-          assert.equal(id, corrections[0].id);
+          const entry = corrections.find((item) => item.id === id);
+          assert(entry, "Registro do histórico deve existir");
+          if (entry.kind)
+            return json(route, {
+              id,
+              kind: entry.kind,
+              receiptName: entry.receiptName,
+              changes: rows.find((row) => row.id === entry.registrationId)
+                .corrections[0].changes,
+            });
           return json(route, {
             id,
             changes: [
@@ -1126,9 +1187,92 @@ try {
           ),
         );
 
+        const addedReceipt = historyPanel
+          .getByRole("listitem")
+          .filter({ hasText: "comprovante-parcela-1.pdf" });
+        const removedReceipt = historyPanel
+          .getByRole("listitem")
+          .filter({ hasText: "comprovante-removido.jpg" });
+        await expect(
+          addedReceipt.getByText("Adicionado por", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          addedReceipt.getByText("Organizadora de Teste", { exact: true }),
+        ).toBeVisible();
+        await expect(addedReceipt.locator("time")).toHaveText(
+          /12\/11\/2026.*13:15/,
+        );
+        await expect(
+          removedReceipt.getByText("Removido por", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          removedReceipt.getByText("Administrador de Teste", { exact: true }),
+        ).toBeVisible();
+        await expect(removedReceipt.locator("time")).toHaveText(
+          /13\/11\/2026.*14:30/,
+        );
+        for (const [card, participant, label] of [
+          [addedReceipt, people[2], "Comprovante adicionado"],
+          [removedReceipt, people[3], "Comprovante removido"],
+        ]) {
+          await expect(
+            card.getByText(label, { exact: true }).first(),
+          ).toBeVisible();
+          await card
+            .getByRole("button", { name: `Ver alterações de ${participant}` })
+            .click();
+          await expect(card.getByText("Antes", { exact: true })).toHaveCount(0);
+          await expect(card.getByText("Depois", { exact: true })).toHaveCount(
+            0,
+          );
+        }
+        await addedReceipt
+          .getByRole("button", { name: `Abrir ficha de ${people[2]}` })
+          .click();
+        const receiptSheet = page.getByRole("dialog", {
+          name: "Ficha do participante",
+        });
+        await expect(
+          receiptSheet.getByRole("heading", { name: people[2] }),
+        ).toBeVisible();
+        const receiptHistory = receiptSheet.getByRole("button", {
+          name: "Histórico e vínculo",
+        });
+        if ((await receiptHistory.getAttribute("aria-expanded")) !== "true")
+          await receiptHistory.click();
+        await expect(
+          receiptSheet
+            .getByText("Comprovante adicionado", { exact: true })
+            .first(),
+        ).toBeVisible();
+        await expect(
+          receiptSheet
+            .getByText("comprovante-parcela-1.pdf", { exact: true })
+            .first(),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(receiptSheet).toHaveCount(0);
+        await page.screenshot({
+          path: `.local/screenshots/review-receipt-history-${screenshotLabel}.png`,
+          fullPage: !mobile,
+        });
+
+        if (browserEngine === "webkit") await name.tap();
         await name.fill(rows[0].protocol);
+        await expect(name).toHaveValue(rows[0].protocol);
+        if (browserEngine === "webkit")
+          await page.getByLabel("De", { exact: true }).tap();
         await page.getByLabel("De", { exact: true }).fill("2026-11-12");
+        await expect(page.getByLabel("De", { exact: true })).toHaveValue(
+          "2026-11-12",
+        );
+        if (browserEngine === "webkit")
+          await page.getByLabel("Até", { exact: true }).tap();
         await page.getByLabel("Até", { exact: true }).fill("2026-11-13");
+        await expect(page.getByLabel("Até", { exact: true })).toHaveValue(
+          "2026-11-13",
+        );
+        await page.getByLabel("Até", { exact: true }).press("Tab");
         await historyPanel
           .getByRole("button", { name: "Filtrar", exact: true })
           .click();

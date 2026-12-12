@@ -268,4 +268,92 @@ describe("OpenAPI document", () => {
     });
     expect(receipt.required).toContain("description");
   });
+
+  it("adds receipt audit kinds while retaining the correction feed and detail contracts", () => {
+    const {
+      RegistrationCorrectionFeed: feed,
+      RegistrationCorrectionDetail: detail,
+    } = openapi.components.schemas;
+    const item = feed.properties.items as {
+      items: { properties: DocumentObject; required: string[] };
+    };
+    const kinds = [
+      "DATA_CORRECTION",
+      "PAYMENT_RECEIPT_ADDED",
+      "PAYMENT_RECEIPT_REMOVED",
+    ];
+    expect(item.items.properties.kind).toEqual({ type: "string", enum: kinds });
+    expect(item.items.required).toEqual(
+      expect.arrayContaining([
+        "id",
+        "registrationId",
+        "participantName",
+        "protocol",
+        "actorName",
+        "createdAt",
+        "fields",
+        "kind",
+      ]),
+    );
+    expect(item.items.required).not.toContain("receiptName");
+    expect(item.items.properties.receiptName).toMatchObject({ type: "string" });
+    expect(detail.properties.kind).toEqual({ type: "string", enum: kinds });
+    expect(detail.required).toEqual(
+      expect.arrayContaining(["id", "changes", "kind"]),
+    );
+    expect(detail.required).not.toContain("receiptName");
+    const changes = detail.properties.changes as {
+      items: { properties: DocumentObject; required: string[] };
+    };
+    expect(changes.items.required).toEqual([
+      "field",
+      "label",
+      "before",
+      "after",
+    ]);
+    expect(changes.items.properties.before).toEqual({
+      $ref: "#/components/schemas/RegistrationCorrectionValue",
+    });
+    expect(changes.items.properties.after).toEqual({
+      $ref: "#/components/schemas/RegistrationCorrectionValue",
+    });
+    for (const protectedField of [
+      "token",
+      "objectKey",
+      "downloadUrl",
+      "previewUrl",
+    ])
+      expect(item.items.properties).not.toHaveProperty(protectedField);
+  });
+
+  it("documents optional scoped history without narrowing the remaining registration fields", () => {
+    const {
+      RegistrationWithHistory: registration,
+      RegistrationHistoryEntry: entry,
+    } = openapi.components.schemas;
+    expect(registration.additionalProperties).toBe(true);
+    expect(registration).not.toHaveProperty("required");
+    expect(registration.properties.corrections).toMatchObject({
+      type: "array",
+      nullable: true,
+      items: { $ref: "#/components/schemas/RegistrationHistoryEntry" },
+    });
+    expect(entry.required).toEqual(
+      expect.arrayContaining([
+        "id",
+        "kind",
+        "createdAt",
+        "actor",
+        "reason",
+        "changes",
+      ]),
+    );
+    expect(entry.required).not.toContain("receiptName");
+    expect(
+      operation(
+        "/organizations/{organizationId}/registrations/{registrationId}",
+        "get",
+      ).responses["200"].content?.["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/RegistrationWithHistory" });
+  });
 });

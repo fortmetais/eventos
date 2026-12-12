@@ -258,6 +258,9 @@ export interface Registration {
   departmentCoordination?: DepartmentCoordinationSummary;
   corrections?: {
     id: string;
+    kind?:
+      "DATA_CORRECTION" | "PAYMENT_RECEIPT_ADDED" | "PAYMENT_RECEIPT_REMOVED";
+    receiptName?: string;
     createdAt: string;
     actor: { id: string; name: string | null; email: string | null };
     reason: string;

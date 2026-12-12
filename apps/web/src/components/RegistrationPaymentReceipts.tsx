@@ -80,6 +80,7 @@ export function RegistrationPaymentReceipts({
   canUpload = true,
   canRemove = true,
   inlinePdf = true,
+  onChanged,
 }: {
   organizationId: string;
   registrationId: string;
@@ -87,6 +88,7 @@ export function RegistrationPaymentReceipts({
   canUpload?: boolean;
   canRemove?: boolean;
   inlinePdf?: boolean;
+  onChanged?: () => void;
 }) {
   const path = `/organizations/${organizationId}/registrations/${registrationId}/payment-receipts`;
   return (
@@ -97,6 +99,7 @@ export function RegistrationPaymentReceipts({
       canUpload={canUpload}
       canRemove={canRemove}
       inlinePdf={inlinePdf}
+      onChanged={onChanged}
     />
   );
 }
@@ -107,12 +110,14 @@ function PaymentReceiptPanel({
   canUpload,
   canRemove,
   inlinePdf,
+  onChanged,
 }: {
   path: string;
   open: boolean;
   canUpload: boolean;
   canRemove: boolean;
   inlinePdf: boolean;
+  onChanged?: () => void;
 }) {
   const [items, setItems] = useState<ReceiptMetadata[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -267,32 +272,38 @@ function PaymentReceiptPanel({
       "upload",
       "Não foi possível anexar o comprovante.",
       async (signal) => {
-        for (const pending of selection) {
-          setSelection((current) =>
-            current.map((item) =>
-              item.requestId === pending.requestId
-                ? { ...item, attempted: true }
-                : item,
-            ),
-          );
-          const body = new FormData();
-          body.append("requestId", pending.requestId);
-          body.append("file", pending.file);
-          body.append("description", pending.description.trim());
-          const receipt = await api<ReceiptMetadata>(path, {
-            method: "POST",
-            body,
-            signal,
-          });
-          if (signal.aborted) return;
-          setItems((current) =>
-            current.some((item) => item.id === receipt.id)
-              ? current
-              : [receipt, ...current],
-          );
-          setSelection((current) =>
-            current.filter((item) => item.requestId !== pending.requestId),
-          );
+        let changed = false;
+        try {
+          for (const pending of selection) {
+            setSelection((current) =>
+              current.map((item) =>
+                item.requestId === pending.requestId
+                  ? { ...item, attempted: true }
+                  : item,
+              ),
+            );
+            const body = new FormData();
+            body.append("requestId", pending.requestId);
+            body.append("file", pending.file);
+            body.append("description", pending.description.trim());
+            const receipt = await api<ReceiptMetadata>(path, {
+              method: "POST",
+              body,
+              signal,
+            });
+            if (signal.aborted) return;
+            changed = true;
+            setItems((current) =>
+              current.some((item) => item.id === receipt.id)
+                ? current
+                : [receipt, ...current],
+            );
+            setSelection((current) =>
+              current.filter((item) => item.requestId !== pending.requestId),
+            );
+          }
+        } finally {
+          if (changed && !signal.aborted) onChanged?.();
         }
         setFeedback({
           kind: "success",
@@ -367,6 +378,7 @@ function PaymentReceiptPanel({
         );
         if (signal.aborted) return;
         setItems((current) => current.filter((item) => item.id !== receipt.id));
+        onChanged?.();
         setRemoving(null);
         setFeedback({
           kind: "success",

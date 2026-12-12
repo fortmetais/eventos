@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { dateTime } from "../lib/types";
+import type { Registration } from "../lib/types";
 import { Empty, Field, Loading, Notice } from "./ui";
 import "./RegistrationCorrectionsHistory.css";
 
@@ -19,6 +20,8 @@ interface CorrectionSummary {
   actorName: string;
   createdAt: string;
   fields: string[];
+  kind?: CorrectionKind;
+  receiptName?: string;
 }
 
 interface CorrectionPage {
@@ -28,7 +31,40 @@ interface CorrectionPage {
 
 interface CorrectionDetail {
   id: string;
+  kind?: CorrectionKind;
+  receiptName?: string;
   changes: { field: string; label: string; before: unknown; after: unknown }[];
+}
+
+type CorrectionKind = NonNullable<Registration["corrections"]>[number]["kind"];
+
+export function correctionHistoryLabels(kind?: CorrectionKind) {
+  if (kind === "PAYMENT_RECEIPT_ADDED")
+    return {
+      action: "Comprovante adicionado",
+      actor: "Adicionado por",
+      receipt: true,
+    };
+  if (kind === "PAYMENT_RECEIPT_REMOVED")
+    return {
+      action: "Comprovante removido",
+      actor: "Removido por",
+      receipt: true,
+    };
+  return { action: "Dados corrigidos", actor: "Editado por", receipt: false };
+}
+
+export function correctionReceiptName(record: {
+  receiptName?: string;
+  changes?: { field: string; before: unknown; after: unknown }[];
+}) {
+  const change = record.changes?.find(
+    (item) => item.field === "paymentReceipt",
+  );
+  const name = record.receiptName || change?.after || change?.before;
+  return typeof name === "string" && name.trim()
+    ? name
+    : "Nome do arquivo não informado";
 }
 
 const emptyFilters: CorrectionHistoryFilters = {
@@ -54,14 +90,19 @@ function CorrectionChanges({
   id,
   path,
   onDenied,
+  kind,
+  receiptName,
 }: {
   id: string;
   path: string;
   onDenied: () => void;
+  kind?: CorrectionKind;
+  receiptName?: string;
 }) {
   const [detail, setDetail] = useState<CorrectionDetail | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const labels = correctionHistoryLabels(detail?.kind ?? kind);
 
   useEffect(() => {
     const request = new AbortController();
@@ -94,21 +135,33 @@ function CorrectionChanges({
           </button>
         </>
       ) : detail ? (
-        detail.changes.map((change) => (
-          <div className="correction-history-change" key={change.field}>
-            <h4>{change.label}</h4>
-            <dl>
-              <div>
-                <dt>Antes</dt>
-                <dd>{correctionFieldValue(change.before)}</dd>
-              </div>
-              <div>
-                <dt>Depois</dt>
-                <dd>{correctionFieldValue(change.after)}</dd>
-              </div>
-            </dl>
+        labels.receipt ? (
+          <div className="correction-history-receipt">
+            <h4>{labels.action}</h4>
+            <p>
+              {correctionReceiptName({
+                ...detail,
+                receiptName: detail.receiptName ?? receiptName,
+              })}
+            </p>
           </div>
-        ))
+        ) : (
+          detail.changes.map((change) => (
+            <div className="correction-history-change" key={change.field}>
+              <h4>{change.label}</h4>
+              <dl>
+                <div>
+                  <dt>Antes</dt>
+                  <dd>{correctionFieldValue(change.before)}</dd>
+                </div>
+                <div>
+                  <dt>Depois</dt>
+                  <dd>{correctionFieldValue(change.after)}</dd>
+                </div>
+              </dl>
+            </div>
+          ))
+        )
       ) : (
         <Loading />
       )}
@@ -129,6 +182,7 @@ function CorrectionCard({
 }) {
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
+  const labels = correctionHistoryLabels(correction.kind);
   return (
     <li className="correction-history-entry">
       <div>
@@ -136,7 +190,7 @@ function CorrectionCard({
         <p>{correction.protocol}</p>
       </div>
       <div>
-        <p>Editado por</p>
+        <p>{labels.actor}</p>
         <strong>
           {correction.actorName || "Responsável não identificado"}
         </strong>
@@ -146,9 +200,16 @@ function CorrectionCard({
           </time>
         </p>
       </div>
-      <p className="correction-history-fields">
-        {correction.fields.join(" · ")}
-      </p>
+      <div className="correction-history-fields">
+        {labels.receipt ? (
+          <>
+            <strong>{labels.action}</strong>
+            <p>{correctionReceiptName(correction)}</p>
+          </>
+        ) : (
+          <p>{correction.fields.join(" · ")}</p>
+        )}
+      </div>
       <div className="correction-history-actions">
         <button
           type="button"
@@ -174,6 +235,8 @@ function CorrectionCard({
           id={detailId}
           path={detailPath}
           onDenied={onDenied}
+          kind={correction.kind}
+          receiptName={correction.receiptName}
         />
       )}
     </li>
@@ -263,7 +326,10 @@ export function RegistrationCorrectionsHistory({
             type="search"
             value={draft.q}
             maxLength={120}
-            onChange={(event) => setDraft({ ...draft, q: event.target.value })}
+            onChange={(event) => {
+              const q = event.currentTarget.value;
+              setDraft((current) => ({ ...current, q }));
+            }}
           />
         </Field>
         <Field label="De">
@@ -271,9 +337,10 @@ export function RegistrationCorrectionsHistory({
             type="date"
             value={draft.from}
             max={draft.to || undefined}
-            onChange={(event) =>
-              setDraft({ ...draft, from: event.target.value })
-            }
+            onChange={(event) => {
+              const from = event.currentTarget.value;
+              setDraft((current) => ({ ...current, from }));
+            }}
           />
         </Field>
         <Field label="Até">
@@ -281,7 +348,10 @@ export function RegistrationCorrectionsHistory({
             type="date"
             value={draft.to}
             min={draft.from || undefined}
-            onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+            onChange={(event) => {
+              const to = event.currentTarget.value;
+              setDraft((current) => ({ ...current, to }));
+            }}
           />
         </Field>
         <div className="correction-history-actions">

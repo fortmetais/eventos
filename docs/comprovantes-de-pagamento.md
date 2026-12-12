@@ -8,6 +8,12 @@ Ao clicar em um comprovante, a ficha abre uma prévia. O download é uma ação 
 
 O vínculo pertence à inscrição. Assim, fichas nativas, importadas e avulsas já concluídas usam o mesmo fluxo. Anexar ou remover comprovantes registra uma entrada de auditoria documental. A situação da inscrição continua sendo consultada em **Departamento e decisão**.
 
+## Histórico dos anexos
+
+Em **Inscrições → Histórico de edições** e no histórico da ficha, administradores, organizadores e coordenadores gerais autorizados consultam **Comprovante adicionado** e **Comprovante removido**, com responsável, data e nome do arquivo. A consulta mantém o isolamento por organização, evento e campanha. Poder anexar comprovantes em um departamento ou equipe não concede acesso adicional ao histórico.
+
+As ações já auditadas também aparecem após a atualização. O nome do arquivo é preservado no histórico mesmo após remover o comprovante e concluir a limpeza do armazenamento. O registro histórico não permite abrir o arquivo removido e não expõe links, tokens, conteúdo do anexo ou credenciais do bucket. Essa integração reutiliza os registros existentes e não exige novo SQL ou migração.
+
 ## Configuração
 
 1. Em instalações novas, use as migrações Prisma. No Supabase com instalação gradual, execute `database/manual/28_comprovantes_pagamento.sql` e, para descrições opcionais, [SQL 31](../database/manual/31_descricao_comprovantes_pagamento.sql). Comprovantes anteriores são preservados e ficam sem descrição. Aplique e confira essa atualização do banco antes de publicar a nova versão da aplicação; o bucket privado existente é reutilizado.
