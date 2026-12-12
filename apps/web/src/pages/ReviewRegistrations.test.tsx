@@ -102,6 +102,31 @@ vi.mock("../components/RegistrationInvite", () => ({
     </p>
   ),
 }));
+vi.mock("../components/PhotoPicker", () => ({
+  PhotoPicker: ({
+    endpoint,
+    onUploaded,
+  }: {
+    endpoint: string;
+    onUploaded: (id: string, url: string) => void;
+  }) => (
+    <>
+      <output aria-label="Destino da foto">{endpoint}</output>
+      <button
+        type="button"
+        onClick={async () => {
+          const result = await mocks.api(endpoint, {
+            method: "POST",
+            body: new FormData(),
+          });
+          onUploaded(result.id, result.url);
+        }}
+      >
+        Usar foto de teste
+      </button>
+    </>
+  ),
+}));
 
 const edition = {
   id: "event",
@@ -189,6 +214,77 @@ function Location() {
 }
 
 describe("Entrada de inscrições avulsas", () => {
+  it.each(["lista", "cards", "celular"])(
+    "permite adicionar e substituir a foto em %s sem mudar as decisões",
+    async (mode) => {
+      vi.stubGlobal("IntersectionObserver", undefined);
+      mobileViewport = mode === "celular";
+      wideLandscapeViewport = mode === "cards";
+      items[0].photo = { available: false, editable: true, version: "none" };
+      const implementation = mocks.api.getMockImplementation()!;
+      mocks.api.mockImplementation(async (path, options) => {
+        if (path.includes("/photo?version=") && options?.method === "POST") {
+          items[0].photo = {
+            available: true,
+            editable: true,
+            version: "new-photo",
+          };
+          return {
+            id: "new-photo",
+            url: "https://photos.example.test/new.webp",
+          };
+        }
+        if (path.endsWith("/photo"))
+          return { url: "https://photos.example.test/new.webp" };
+        return implementation(path, options);
+      });
+      show(
+        mode === "cards"
+          ? "/organizacao/org/inscricoes?evento=event&campaign=campaign&exibicao=cards"
+          : undefined,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Adicionar foto de Maria Teste",
+        }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Foto de Maria Teste" }),
+      ).toBeVisible();
+      expect(screen.getByLabelText("Destino da foto")).toHaveTextContent(
+        "/organizations/org/registrations/registration/photo?version=none",
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Usar foto de teste" }),
+      );
+      await screen.findByText("Foto salva.");
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(
+        await screen.findByRole("img", { name: "Foto de Maria Teste" }),
+      ).toBeVisible();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Trocar foto de Maria Teste" }),
+      );
+      expect(screen.getByLabelText("Destino da foto")).toHaveTextContent(
+        "?version=new-photo",
+      );
+      expect(
+        mocks.api.mock.calls.some(
+          ([, options]) =>
+            options?.method === "PATCH" || options?.method === "PUT",
+        ),
+      ).toBe(false);
+      expect(items[0].status).toBe("RECEIVED");
+    },
+  );
+  it("não oferece edição quando a permissão recebida do servidor é somente de consulta", async () => {
+    items[0].photo = { available: false, editable: false, version: "none" };
+    show();
+    await ready();
+    expect(
+      screen.queryByRole("button", { name: /Adicionar foto|Trocar foto/ }),
+    ).not.toBeInTheDocument();
+  });
   it.each(["lista", "cards", "celular"])(
     "mostra a foto antes do nome em %s preservando ficha e decisões",
     async (mode) => {

@@ -524,7 +524,7 @@ try {
             pageSize,
           });
         }
-        if (method === "GET") {
+        if (method === "GET" || operation === "sync") {
           if (!summary) state.fullRosterRequests++;
           return json(
             route,
@@ -890,6 +890,32 @@ try {
       fabio.getByRole("button", { name: "Presente", exact: true }),
     ).toBeEnabled();
     await capture("chamada");
+    // A change received from another tab must move the existing row and keep its marking.
+    const livePerson = state.meetings[0].attendees.find(
+      (person) => person.name === candidates[1].name,
+    );
+    const previousDepartment = livePerson.departmentId;
+    const previousLabel = livePerson.groupLabel;
+    livePerson.departmentId = kitchenId;
+    livePerson.groupLabel = "COZINHA";
+    state.meetings[0].meeting.revision += 1;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      kitchen.getByRole("article", { name: candidates[1].name, exact: true }),
+    ).toBeVisible();
+    await expect(
+      fabio.getByRole("button", { name: "Ausente", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      secretary.getByRole("article", { name: candidates[1].name, exact: true }),
+    ).toHaveCount(0);
+    livePerson.departmentId = previousDepartment;
+    livePerson.groupLabel = previousLabel;
+    state.meetings[0].meeting.revision += 1;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(
+      secretary.getByRole("article", { name: candidates[1].name, exact: true }),
+    ).toBeVisible();
     const refresh = () =>
       page
         .getByRole("button", { name: "Atualizar reunião", exact: true })

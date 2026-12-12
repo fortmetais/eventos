@@ -2,8 +2,25 @@ import type { Request, Response } from "express";
 import { account } from "../../core/auth.js";
 import { draftToken, param } from "../../core/security.js";
 import type { MediaService } from "./media.service.js";
+import type { ScopedAccessOptions } from "../../core/access-policy.js";
 export class MediaController {
   constructor(private service: MediaService) {}
+  uploadRegistration =
+    (options: ScopedAccessOptions) => async (req: Request, res: Response) => {
+      res
+        .status(201)
+        .json(
+          await this.service.uploadRegistrationPhoto(
+            account(req).id,
+            param(req, "organizationId"),
+            param(req, "registrationId"),
+            req.query.version,
+            req.file,
+            req.body.crop,
+            options,
+          ),
+        );
+    };
   uploadDraft = async (req: Request, res: Response) => {
     res
       .status(201)

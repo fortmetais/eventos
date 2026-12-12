@@ -563,7 +563,10 @@ Os guias anteriores ainda contêm instruções para a instalação gradual local
 ### Fotos na lista e nos cards de inscrições
 
 - Conferir miniatura antes do nome na lista do computador, cards do computador e cards do celular, mantendo ficha, decisões, compartilhamento, coordenação e botões nas posições atuais.
-- Usar foto da ficha; sem ela, usar a foto de perfil da conta vinculada quando disponível. Inscrição sem imagem ou avulsa pendente mostra ícone de pessoa. Nenhum botão de edição de foto é acrescentado à listagem.
+- Usar foto da ficha; sem ela, usar a foto de perfil da conta vinculada quando disponível. Inscrição sem imagem ou avulsa pendente mostra ícone de pessoa.
+- Clicar na miniatura ou no ícone sem foto para adicionar/substituir pelo mesmo editor da lista de presença. Oferecer a ação somente à administração, organização, coordenação geral do evento e coordenação do departamento atual, dentro de seus alcances. Secretaria, Saúde, coordenação de equipe e participantes têm somente consulta. Avulsas ainda sem ficha não oferecem edição.
+- Conferir câmera/galeria, enquadramento, proteção de foto não salva e retorno do foco à miniatura. Salvar deve atualizar inscrições, ficha e reuniões, com histórico auditado, preservando nome, decisão, alocação e presença. Ao trocar de campanha, não manter o editor de outra campanha aberto.
+- Tentar trocar a foto de outro departamento/organização/evento e revogar o vínculo durante o envio. Repetir substituições simultâneas pelas inscrições e pela reunião: somente uma versão pode ser salva, e o arquivo não associado deve ser removido. Falhas de armazenamento/auditoria não alteram a foto anterior.
 - Conferir rolagem de 50 em 50, busca, filtros, troca de campanha e atualização após decisão ou alocação. As miniaturas carregam ao se aproximarem da tela; a API mantém os endereços privados fora da listagem e consulta os perfis em lote apenas para os inscritos autorizados da página.
 
 Esses casos complementam o roteiro anterior. Executar automação local com serviços fictícios e banco descartável; registrar aparelhos físicos separadamente.

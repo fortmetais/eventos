@@ -245,6 +245,16 @@ docs/comprovantes-de-pagamento.md. A etapa vincula os anexos às inscrições
 e mantém o acesso restrito ao servidor. Em caso de retorno de versão,
 preservar a tabela e o bucket.
 
+COMPOSIÇÃO DAS REUNIÕES ABERTAS — ETAPA 30
+
+Executar inteiro 30_composicao_atual_reunioes_abertas.sql após 24, 26 e 27,
+antes de publicar a sincronização automática. Permite atualizar o departamento
+na chamada aberta conforme a alocação vigente e bloqueia trocas na chamada
+encerrada. A aplicação do SQL não transfere participantes nem altera presenças.
+Conferir meetingsReady:true após a publicação. Para voltar ao código anterior,
+manter o SQL e as evidências; a versão anterior conserva atualização explícita
+da chamada. Não reaplicar o SQL 26 isoladamente sobre esta versão.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data

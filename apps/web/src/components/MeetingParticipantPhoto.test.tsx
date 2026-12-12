@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { api } from "../lib/api";
 import type { MeetingAttendee } from "../lib/meetings";
-import {
-  MeetingParticipantPhoto,
-  MeetingPhotoEditor,
-} from "./MeetingParticipantPhoto";
+import { MeetingParticipantPhoto } from "./MeetingParticipantPhoto";
+import { ParticipantPhotoEditor } from "./ParticipantPhotoEditor";
 
 vi.mock("../lib/api", () => ({ api: vi.fn() }));
 vi.mock("./PhotoPicker", () => ({
@@ -127,8 +125,9 @@ describe("Foto do participante na chamada", () => {
     const onClose = vi.fn();
     const onSaved = vi.fn();
     render(
-      <MeetingPhotoEditor
-        person={person}
+      <ParticipantPhotoEditor
+        name={person.name}
+        photo={person.photo}
         endpoint={endpoint}
         onClose={onClose}
         onSaved={onSaved}

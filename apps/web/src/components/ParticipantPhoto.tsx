@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { UserRound } from "lucide-react";
+import { Camera, UserRound } from "lucide-react";
 import { SignedPhoto } from "./SignedPhoto";
 import "./ParticipantPhoto.css";
 
@@ -7,12 +7,17 @@ export function ParticipantPhoto({
   name,
   endpoint,
   version,
+  onEdit,
+  disabled = false,
 }: {
   name: string;
   endpoint?: string;
   version?: string;
+  onEdit?: () => void;
+  disabled?: boolean;
 }) {
   const frame = useRef<HTMLSpanElement>(null);
+  const editable = Boolean(onEdit);
   const [visible, setVisible] = useState(
     typeof IntersectionObserver === "undefined",
   );
@@ -28,8 +33,8 @@ export function ParticipantPhoto({
     );
     observer.observe(frame.current);
     return () => observer.disconnect();
-  }, []);
-  return (
+  }, [editable]);
+  const image = (
     <span
       ref={frame}
       className="participant-photo"
@@ -46,5 +51,22 @@ export function ParticipantPhoto({
         <UserRound size={20} aria-hidden="true" />
       )}
     </span>
+  );
+  if (!onEdit) return image;
+  const label = `${endpoint ? "Trocar" : "Adicionar"} foto de ${name}`;
+  return (
+    <button
+      type="button"
+      className="participant-photo-trigger"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onEdit}
+    >
+      {image}
+      <span className="participant-photo-edit">
+        <Camera size={10} aria-hidden="true" />
+      </span>
+    </button>
   );
 }

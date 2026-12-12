@@ -42,5 +42,19 @@ export function mediaRoutes(
     ),
     c.registrationPhoto,
   );
+  r.post(
+    "/organizations/:organizationId/registrations/:registrationId/photo",
+    auth,
+    limit,
+    organizationAccess(
+      db,
+      ["ORGANIZER"],
+      true,
+      "registration.read",
+      accessOptions,
+    ),
+    upload.single("photo"),
+    c.uploadRegistration(accessOptions ?? { enabled: false }),
+  );
   return r;
 }

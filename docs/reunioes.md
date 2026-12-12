@@ -36,11 +36,15 @@ Cada coordenador de departamento pode marcar presença e registrar observações
 
 ### Mudanças de equipe e correções
 
-A lista registra o departamento de cada participante no momento em que ele entra na chamada. Mudanças de equipe, departamento, situação ou cargo não transferem a seção histórica. Use **Atualizar participantes** para conferir entradas e saídas e aplicar a seleção explicitamente.
+Enquanto a reunião estiver aberta, a chamada acompanha a alocação atual dos servos e campistas. A tela sincroniza ao abrir, ao retornar e a cada 30 segundos enquanto visível. Dentro de uma reunião conjunta, a troca de departamento move a mesma linha, preservando presença e observações. Entradas, saídas, retornos e trocas são auditados. A atualização automática aguarda a gravação ou o término de uma edição não salva.
+
+Se a pessoa sair dos grupos daquela reunião, a linha é retirada da chamada vigente, com presença e observações preservadas no banco e no histórico. Ao retornar à mesma reunião, a linha anterior é recuperada. A presença de uma reunião não é copiada para outra. Reuniões de coordenadores continuam respeitando a seleção explícita de convidados.
+
+Ao concluir a reunião, a composição é sincronizada e congelada na mesma transação. Trocas de equipe posteriores não alteram essa chamada nem sua impressão. Reabrir a reunião retoma a sincronização com as alocações vigentes. Reuniões canceladas também permanecem preservadas.
 
 Use **Imprimir lista de presença** na reunião para gerar uma folha A4 com título, data, horário, nomes e espaço para assinaturas. A folha inclui todos os participantes da lista que a conta pode consultar, mesmo quando houver uma pesquisa ou filtro de presença na tela. As seções usam os departamentos ou a equipe da reunião.
 
-Pessoas com marcação ou observação são preservadas mesmo fora do grupo atual. Pessoas sem marcação e sem observação podem ser retiradas da lista vigente, mantendo registro histórico. O grupo e o evento não mudam depois da criação: cancele e crie outra reunião se a classificação estiver errada.
+O controle legado **Atualizar participantes** continua disponível para conferência explícita. Ele não permite apagar evidências. O grupo e o evento não mudam depois da criação: cancele e crie outra reunião se a classificação estiver errada.
 
 Edições simultâneas usam revisões. Uma revisão desatualizada recebe 409; o sistema não deve informar sucesso nem sobrescrever silenciosamente o outro gestor. A auditoria registra criação, alterações, presenças, atualização da lista e mudanças de situação, com autor/data e valores pertinentes.
 
@@ -54,8 +58,9 @@ Prefixo `/api/v1/organizations/:organizationId/events/:eventId`.
 | `GET /meeting-options/candidates`                  | Participantes elegíveis, com identificação mínima. Aceita `departmentIds` separados por vírgula para uma prévia conjunta.                                                                                            |
 | `GET /meetings`                                    | Lista com `q`, `status`, `groupKey`, `from`, `to`, `page`, `pageSize`; autorização antes da contagem e paginação.                                                                                                    |
 | `POST /meetings`                                   | `title`, `startsAt` ISO com fuso, `timeZone`, `groupKind`, `departmentIds`/`camperTeamId`, `notes` e `participantKeys` opcional. O campo legado `departmentId` continua disponível para reuniões de um departamento. |
-| `GET /meetings/:meetingId`                         | Reunião, participantes, contadores, histórico e capacidades. Com `attendance=summary`, carrega o resumo para a tela. |
-| `GET /meetings/:meetingId/attendees`               | Lista autorizada em `{ items, total, page, pageSize }`. Aceita `q`, `presence`, `departmentId`, `page` e `pageSize`. A interface carrega a chamada em lotes de 50. |
+| `GET /meetings/:meetingId`                         | Reunião, participantes, contadores, histórico e capacidades. Com `attendance=summary`, carrega o resumo para a tela.                                                                                                 |
+| `POST /meetings/:meetingId/sync`                   | Atualiza a composição de reuniões abertas e retorna a visão autorizada, sem escolha de outros grupos pelo cliente. Aceita `attendance=summary`; encerradas não são modificadas.                                      |
+| `GET /meetings/:meetingId/attendees`               | Lista autorizada em `{ items, total, page, pageSize }`. Aceita `q`, `presence`, `departmentId`, `page` e `pageSize`. A interface carrega a chamada em lotes de 50.                                                   |
 | `PATCH /meetings/:meetingId`                       | Título, horário e observação geral da reunião aberta com `revision`. Disponível para o autor e gestores de nível superior que tenham acesso ao grupo.                                                                |
 | `PATCH /meetings/:meetingId/attendees/:attendeeId` | `revision` e `presence` e/ou `notes`.                                                                                                                                                                                |
 | `POST /meetings/:meetingId/roster-preview`         | Prévia das mudanças com a revisão atual.                                                                                                                                                                             |
@@ -88,6 +93,9 @@ Passo a passo para o Supabase atual: [Ativação do SQL 24](../deploy/supabase/A
 Para voltar à tag acima, desligar `MEETINGS_ENABLED` na Hostinger e confirmar que as reuniões foram desativadas antes de restaurar a implantação anterior ou publicar um commit que reverta esta atualização. Isso impede que a versão antiga exiba a chamada de uma reunião conjunta para quem só coordena um dos departamentos. Manter os SQLs 26 e 27, os vínculos, as presenças e a auditoria no banco. Reativar as reuniões somente em uma versão que reconheça as seções e a presença das pré-inscrições.
 
 ## Verificação
+
+- Antes de publicar a sincronização, executar [SQL 30](../database/manual/30_composicao_atual_reunioes_abertas.sql), após 24, 26 e 27. Instalações Prisma usam a migration `202612120001_open_meeting_roster_sync`. O SQL permite trocar o departamento somente em chamadas abertas e valida a alocação atual; não altera participantes durante a aplicação. A conferência é `meetingsReady:true` após a versão nova. Nenhum bucket novo é necessário.
+- Testar mudanças entre departamentos de uma reunião conjunta e entre equipes de reuniões distintas, preservando presença, observação e identificadores. Repetir sincronizações simultâneas; sem mudanças, não criar nova revisão nem auditoria. Conferir filtros, totais, impressão e isolamento por coordenador. Concluir sem atualização prévia e mudar a alocação depois: a chamada concluída deve conservar o departamento da conclusão.
 
 - Negativas entre organizações, eventos e grupos; cargos simultâneos; revogação durante uso; reserva sem acesso; Secretaria/Saúde sem cargo adicional.
 - Candidatos aceitos/confirmados, importados sem conta, vários cargos da mesma pessoa e nomes iguais de pessoas distintas.

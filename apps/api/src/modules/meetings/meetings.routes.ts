@@ -78,6 +78,15 @@ export function meetingsRoutes(
       await service.get(...args(req), param(req, "meetingId"), detailMode(req)),
     ),
   );
+  router.post(`${base}/:meetingId/sync`, auth, limit, async (req, res) =>
+    res.json(
+      await service.synchronize(
+        ...args(req),
+        param(req, "meetingId"),
+        detailMode(req),
+      ),
+    ),
+  );
   router.get(`${base}/:meetingId/attendees`, auth, async (req, res) =>
     res.json(
       await service.attendance(

@@ -10,6 +10,8 @@ import { readMeetingAttendancePage } from "../src/modules/meetings/meetings.atte
 import { meetingsRoutes } from "../src/modules/meetings/meetings.routes.js";
 import { MediaService } from "../src/modules/media/media.service.js";
 import { MediaRepository } from "../src/modules/media/media.repository.js";
+import { MediaController } from "../src/modules/media/media.controller.js";
+import { mediaRoutes } from "../src/modules/media/media.routes.js";
 
 const url = process.env.TEST_MEETINGS_DATABASE_URL;
 (url ? describe : describe.skip)("Reuniões: API e banco descartável", () => {
@@ -57,6 +59,16 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       { enabled: true },
       true,
       storage,
+    ),
+  );
+  app.use(
+    "/api/v1",
+    mediaRoutes(
+      new MediaController(new MediaService(new MediaRepository(db), storage)),
+      db,
+      auth,
+      (_req, _res, next) => next(),
+      { enabled: true },
     ),
   );
   app.use(errorHandler);
@@ -348,6 +360,156 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
   }
   const photoPath = (meetingId: string, attendeeId: string) =>
     `${base()}/${meetingId}/attendees/${attendeeId}/photo`;
+  const registrationPhotoPath = (
+    registrationId = imported,
+    organizationId = org,
+  ) =>
+    `/api/v1/organizations/${organizationId}/registrations/${registrationId}/photo`;
+
+  it.each(["admin", "organizer", "general", "department"])(
+    "permite editar a foto pelas inscrições com o perfil %s e reflete na chamada",
+    async (user) => {
+      const meeting = await create();
+      const before = await db.registration.findUniqueOrThrow({
+        where: { id: imported },
+      });
+      const uploaded = await request(app)
+        .post(`${registrationPhotoPath()}?version=none`)
+        .set(as(user))
+        .attach("photo", await image(), {
+          filename: "foto.png",
+          contentType: "image/png",
+        })
+        .expect(201);
+      const saved = await db.registration.findUniqueOrThrow({
+        where: { id: imported },
+      });
+      expect(saved.snapshot).toEqual({
+        ...(before.snapshot as object),
+        photoAssetId: uploaded.body.id,
+      });
+      expect(saved).toMatchObject({
+        status: before.status,
+        teamId: before.teamId,
+        accountId: before.accountId,
+      });
+      const detail = await request(app)
+        .get(`${base()}/${meeting.meeting.id}`)
+        .set(as("department"))
+        .expect(200);
+      expect(detail.body.attendees).toContainEqual(
+        expect.objectContaining({
+          name: "Pessoa importada",
+          presence: "NOT_MARKED",
+          photo: { available: true, editable: true, version: uploaded.body.id },
+        }),
+      );
+      const audit = await db.auditLog.findFirstOrThrow({
+        where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+      });
+      expect(audit).toMatchObject({
+        actorId: users[user].id,
+        details: { source: "REGISTRATION_LIST" },
+      });
+      expect(audit.details).not.toHaveProperty("meetingId");
+      await request(app)
+        .post(`${registrationPhotoPath()}?version=${uploaded.body.id}`)
+        .set(as(user))
+        .attach("photo", await image(), {
+          filename: "nova.png",
+          contentType: "image/png",
+        })
+        .expect(201);
+    },
+  );
+
+  it.each(["angel", "camper", "secretary", "health", "other"])(
+    "bloqueia edição da foto nas inscrições para %s fora da coordenação autorizada",
+    async (user) => {
+      const response = await request(app)
+        .post(`${registrationPhotoPath()}?version=none`)
+        .set(as(user))
+        .attach("photo", await image(), {
+          filename: "foto.png",
+          contentType: "image/png",
+        });
+      expect([403, 404]).toContain(response.status);
+      expect(storage.upload).not.toHaveBeenCalled();
+      expect(
+        await db.auditLog.count({
+          where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+        }),
+      ).toBe(0);
+    },
+  );
+
+  it("bloqueia outro departamento e revalida a alocação alterada durante o envio nas inscrições", async () => {
+    await request(app)
+      .post(`${registrationPhotoPath(angelRegistration)}?version=none`)
+      .set(as("department"))
+      .attach("photo", await image(), {
+        filename: "foto.png",
+        contentType: "image/png",
+      })
+      .expect(404);
+    expect(storage.upload).not.toHaveBeenCalled();
+    storage.upload.mockImplementationOnce(async () => {
+      await db.registration.update({
+        where: { id: imported },
+        data: { teamId: angels },
+      });
+    });
+    await request(app)
+      .post(`${registrationPhotoPath()}?version=none`)
+      .set(as("department"))
+      .attach("photo", await image(), {
+        filename: "foto.png",
+        contentType: "image/png",
+      })
+      .expect(404);
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    expect(
+      (await db.registration.findUniqueOrThrow({ where: { id: imported } }))
+        .snapshot,
+    ).not.toHaveProperty("photoAssetId");
+  });
+
+  it("compartilha o controle de concorrência entre a edição nas inscrições e nas reuniões", async () => {
+    const data = await create();
+    const attendee = data.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    let release: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let uploads = 0;
+    storage.upload.mockImplementation(async () => {
+      uploads += 1;
+      if (uploads === 2) release();
+      await barrier;
+    });
+    const file = await image();
+    const results = await Promise.all(
+      [registrationPhotoPath(), photoPath(data.meeting.id, attendee.id)].map(
+        (endpoint) =>
+          request(app)
+            .post(`${endpoint}?version=none`)
+            .set(as("department"))
+            .attach("photo", file, {
+              filename: "foto.png",
+              contentType: "image/png",
+            }),
+      ),
+    );
+    expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    expect(
+      await db.auditLog.count({
+        where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+      }),
+    ).toBe(1);
+  });
 
   it("adiciona e substitui a foto da ficha importada pela coordenação, preservando presença e auditoria", async () => {
     const data = await create();
@@ -635,6 +797,19 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       phone: "44999999999",
     }));
     await db.person.createMany({ data: people });
+    await db.registration.createMany({
+      data: people.map(({ id }, index) => ({
+        protocol: `MEETING-PAGE-${randomUUID()}`,
+        personId: id,
+        campaignId: volunteer,
+        formVersionId: form,
+        snapshot: {},
+        origin: "IMPORT",
+        importData: {},
+        status: index === 0 ? "REVIEW" : "APPROVED",
+        teamId: index < 60 ? kitchen : angels,
+      })),
+    });
     await db.meetingAttendee.createMany({
       data: people.map(({ id, name }, index) => ({
         meetingId: created.meeting.id,
@@ -642,6 +817,7 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         identityKey: `person:${id}`,
         personId: id,
         nameSnapshot: name,
+        groupLabelSnapshot: index < 60 ? "COZINHA" : "ANJOS",
         excludedAt: index === 0 ? new Date() : null,
       })),
     });
@@ -1030,7 +1206,7 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       reopen: false,
     });
   });
-  it("preserva o departamento da chamada quando a inscrição muda de alocação depois da reunião", async () => {
+  it("preserva o departamento da chamada concluída quando a inscrição muda depois", async () => {
     const joint = await create("DEPARTMENT", "general", {
       departmentId: undefined,
       departmentIds: [kitchen, angels],
@@ -1039,6 +1215,11 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     const attendee = joint.attendees.find(
       (row: { name: string }) => row.name === "Pessoa importada",
     );
+    await request(app)
+      .post(`${path}/lifecycle`)
+      .set(as("general"))
+      .send({ revision: joint.meeting.revision, action: "complete" })
+      .expect(200);
     await grant(
       "DEPARTMENT_COORDINATOR",
       users.angel.id,
@@ -1070,12 +1251,238 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       .patch(`${path}/attendees/${attendee.id}`)
       .set(as("angel"))
       .send({ revision: attendee.revision, presence: "PRESENT" })
-      .expect(404);
+      .expect(409);
     await request(app)
       .patch(`${path}/attendees/${attendee.id}`)
       .set(as("department"))
       .send({ revision: attendee.revision, presence: "PRESENT" })
+      .expect(409);
+  });
+
+  it("sincroniza o departamento atual em reunião aberta, mantendo a mesma presença e observação sem vazar outra seção", async () => {
+    const joint = await create("DEPARTMENT", "general", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const target = `${base()}/${joint.meeting.id}`;
+    const attendee = joint.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    await request(app)
+      .patch(`${target}/attendees/${attendee.id}`)
+      .set(as("department"))
+      .send({
+        revision: attendee.revision,
+        presence: "PRESENT",
+        notes: "Chegou às 14h",
+      })
       .expect(200);
+    await grant(
+      "DEPARTMENT_COORDINATOR",
+      users.angel.id,
+      angelRegistration,
+      angels,
+    );
+    await db.registration.update({
+      where: { id: imported },
+      data: { teamId: angels },
+    });
+    const updated = (
+      await request(app)
+        .post(`${target}/sync`)
+        .set(as("department"))
+        .expect(200)
+    ).body;
+    expect(
+      updated.attendees.some((row: { id: string }) => row.id === attendee.id),
+    ).toBe(false);
+    expect(JSON.stringify(updated)).not.toContain("Chegou às 14h");
+    const own = (
+      await request(app).post(`${target}/sync`).set(as("angel")).expect(200)
+    ).body;
+    expect(own.attendees).toContainEqual(
+      expect.objectContaining({
+        id: attendee.id,
+        departmentId: angels,
+        presence: "PRESENT",
+        notes: "Chegou às 14h",
+        outsideGroup: false,
+      }),
+    );
+    const moved = own.attendees.find(
+      (row: { id: string }) => row.id === attendee.id,
+    );
+    await request(app)
+      .patch(`${target}/attendees/${attendee.id}`)
+      .set(as("department"))
+      .send({ revision: moved.revision, presence: "ABSENT" })
+      .expect(404);
+    await request(app)
+      .patch(`${target}/attendees/${attendee.id}`)
+      .set(as("angel"))
+      .send({ revision: moved.revision, presence: "ABSENT" })
+      .expect(200);
+    expect(
+      await db.auditLog.count({
+        where: {
+          entityId: joint.meeting.id,
+          action: "MEETING_ROSTER_SYNCHRONIZED",
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("inclui novos membros e arquiva saídas entre equipes, preservando evidências sem copiar a presença para outra reunião", async () => {
+    const original = await create("CAMPER_TEAM");
+    const other = await create("CAMPER_TEAM", "organizer", {
+      camperTeamId: green,
+    });
+    const target = `${base()}/${original.meeting.id}`;
+    const row = original.attendees.find(
+      (a: { name: string }) => a.name === "Campista Azul",
+    );
+    await request(app)
+      .patch(`${target}/attendees/${row.id}`)
+      .set(as())
+      .send({
+        revision: row.revision,
+        presence: "PRESENT",
+        notes: "Registro da reunião azul",
+      })
+      .expect(200);
+    await db.registration.update({
+      where: { id: camperRegistration },
+      data: { camperTeamId: green },
+    });
+    const departed = (
+      await request(app)
+        .post(`${target}/sync?attendance=summary`)
+        .set(as())
+        .expect(200)
+    ).body;
+    expect(departed.meeting.counts.total).toBe(0);
+    expect(departed.excludedAttendees).toEqual([
+      { id: row.id, name: "Campista Azul" },
+    ]);
+    expect(
+      await db.meetingAttendee.findUnique({ where: { id: row.id } }),
+    ).toMatchObject({
+      presence: "PRESENT",
+      notes: "Registro da reunião azul",
+      excludedAt: expect.any(Date),
+    });
+    const arrived = (
+      await request(app)
+        .post(`${base()}/${other.meeting.id}/sync`)
+        .set(as())
+        .expect(200)
+    ).body;
+    expect(arrived.attendees).toContainEqual(
+      expect.objectContaining({
+        name: "Campista Azul",
+        presence: "NOT_MARKED",
+        notes: "",
+        excludedAt: null,
+      }),
+    );
+    await db.registration.update({
+      where: { id: camperRegistration },
+      data: { camperTeamId: blue },
+    });
+    const restored = (
+      await request(app).post(`${target}/sync`).set(as()).expect(200)
+    ).body;
+    expect(
+      restored.attendees.filter(
+        (a: { excludedAt: string | null }) => !a.excludedAt,
+      ),
+    ).toMatchObject([
+      { id: row.id, presence: "PRESENT", notes: "Registro da reunião azul" },
+    ]);
+  });
+
+  it("congela a designação mais recente na conclusão e volta a sincronizar somente quando reaberta", async () => {
+    const joint = await create("DEPARTMENT", "general", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const target = `${base()}/${joint.meeting.id}`;
+    const row = joint.attendees.find(
+      (a: { name: string }) => a.name === "Pessoa importada",
+    );
+    await db.registration.update({
+      where: { id: imported },
+      data: { teamId: angels },
+    });
+    const closed = (
+      await request(app)
+        .post(`${target}/lifecycle`)
+        .set(as("general"))
+        .send({ revision: joint.meeting.revision, action: "complete" })
+        .expect(200)
+    ).body;
+    expect(
+      closed.attendees.find((a: { id: string }) => a.id === row.id)
+        .departmentId,
+    ).toBe(angels);
+    await db.registration.update({
+      where: { id: imported },
+      data: { teamId: kitchen },
+    });
+    const frozen = (
+      await request(app).post(`${target}/sync`).set(as("general")).expect(200)
+    ).body;
+    expect(frozen.meeting.revision).toBe(closed.meeting.revision);
+    expect(
+      frozen.attendees.find((a: { id: string }) => a.id === row.id)
+        .departmentId,
+    ).toBe(angels);
+    await expect(
+      db.meetingAttendee.update({
+        where: { id: row.id },
+        data: { departmentId: kitchen },
+      }),
+    ).rejects.toThrow("23514");
+    const reopened = (
+      await request(app)
+        .post(`${target}/lifecycle`)
+        .set(as("general"))
+        .send({ revision: closed.meeting.revision, action: "reopen" })
+        .expect(200)
+    ).body;
+    expect(
+      reopened.attendees.find((a: { id: string }) => a.id === row.id)
+        .departmentId,
+    ).toBe(kitchen);
+  });
+
+  it("sincronizações concorrentes são idempotentes e não permitem consultar outra organização", async () => {
+    const joint = await create("DEPARTMENT", "general", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const target = `${base()}/${joint.meeting.id}`;
+    await db.registration.update({
+      where: { id: imported },
+      data: { teamId: angels },
+    });
+    await Promise.all(
+      [1, 2].map(() =>
+        request(app).post(`${target}/sync`).set(as("general")).expect(200),
+      ),
+    );
+    expect(
+      await db.auditLog.count({
+        where: {
+          entityId: joint.meeting.id,
+          action: "MEETING_ROSTER_SYNCHRONIZED",
+        },
+      }),
+    ).toBe(1);
+    for (const user of ["other", "camper", "secretary", "health"]) {
+      const response = await request(app).post(`${target}/sync`).set(as(user));
+      expect([403, 404]).toContain(response.status);
+    }
   });
   it("restringe grupos, organização, evento e acesso de participantes, Secretaria e Saúde", async () => {
     const kitchenMeeting = await create();

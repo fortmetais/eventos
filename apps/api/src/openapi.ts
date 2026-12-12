@@ -30,6 +30,23 @@ const paymentReceiptContentTypes = [
 ];
 const paymentReceiptSetupError =
   "Estrutura de comprovantes ou armazenamento privado indisponível.";
+const participantPhotoUploadSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    photo: {
+      type: "string",
+      format: "binary",
+      description: "JPEG, PNG ou WebP estático, até 10 MB.",
+    },
+    crop: {
+      type: "string",
+      description:
+        "JSON opcional com left, top e size normalizados entre 0 e 1.",
+    },
+  },
+  required: ["photo"],
+};
 const operations: Operation[] = [
   { method: "get", path: "/health", summary: "Verificar processo" },
   { method: "get", path: "/readiness", summary: "Verificar banco" },
@@ -225,6 +242,19 @@ const operations: Operation[] = [
       },
     },
   },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/sync",
+    security: "account",
+    summary:
+      "Sincronizar a composição da reunião aberta com as alocações atuais, preservando presença, observações e auditoria. Reuniões encerradas permanecem congeladas. A resposta respeita as seções autorizadas; attendance=summary evita carregar a chamada inteira.",
+    query: ["attendance"],
+    success: {
+      "200": {
+        description: "Chamada atualizada dentro do alcance autorizado.",
+      },
+    },
+  },
   ...["get", "patch"].map((method) => ({
     method,
     path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}",
@@ -280,23 +310,7 @@ const operations: Operation[] = [
     query: ["version"],
     requiredQuery: ["version"],
     multipart: true,
-    multipartSchema: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        photo: {
-          type: "string",
-          format: "binary",
-          description: "JPEG, PNG ou WebP estático, até 10 MB.",
-        },
-        crop: {
-          type: "string",
-          description:
-            "JSON opcional com left, top e size normalizados entre 0 e 1.",
-        },
-      },
-      required: ["photo"],
-    },
+    multipartSchema: participantPhotoUploadSchema,
     success: {
       "201": {
         description:
@@ -965,6 +979,27 @@ const operations: Operation[] = [
     path: "/organizations/{organizationId}/registrations/{registrationId}/photo",
     summary: "Consultar foto da organização",
     security: "account",
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/registrations/{registrationId}/photo",
+    summary:
+      "Adicionar ou substituir a foto da ficha pela lista de inscrições, com as mesmas permissões e auditoria da lista de presença. A versão atual (UUID da foto ou none) é obrigatória para impedir substituições concorrentes.",
+    security: "account",
+    query: ["version"],
+    requiredQuery: ["version"],
+    multipart: true,
+    multipartSchema: participantPhotoUploadSchema,
+    success: {
+      "201": {
+        description:
+          "Foto salva na ficha, com identificador e endereço privado temporário para prévia.",
+      },
+    },
+    errors: {
+      "409":
+        "A foto ou o vínculo foi alterado em outra tela; atualizar antes de salvar.",
+    },
   },
   {
     method: "get",

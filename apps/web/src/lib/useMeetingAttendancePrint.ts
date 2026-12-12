@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { api } from "./api";
+import { synchronizeMeeting } from "./meeting-api";
 import { attendanceByDepartment, type MeetingDetail } from "./meetings";
 
 function printSheet({ meeting, attendees }: MeetingDetail) {
@@ -53,7 +53,9 @@ export function useMeetingAttendancePrint(
     onStart();
     try {
       // The unfiltered authorization check covers the full roster independently of open pages.
-      const roster = await api<MeetingDetail>(path, { signal: request.signal });
+      const roster = await synchronizeMeeting<MeetingDetail>(path, {
+        signal: request.signal,
+      });
       if (request.signal.aborted) return;
       flushSync(() => setSheet(printSheet(roster)));
       window.print();

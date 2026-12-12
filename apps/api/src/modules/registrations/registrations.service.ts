@@ -654,7 +654,7 @@ export class RegistrationsService {
             authorization,
           )
         : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
-      registrationPhotoSummaries(this.repo.db, items),
+      registrationPhotoSummaries(this.repo.db, items, authorization),
     ]);
     return {
       items: itemsWithPendingInformation.map((item) =>
@@ -713,7 +713,7 @@ export class RegistrationsService {
               authorization,
             )
           : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
-        registrationPhotoSummaries(this.repo.db, [result]),
+        registrationPhotoSummaries(this.repo.db, [result], authorization),
       ]);
     const detail = {
       ...normalizeRegistrationTeam(items[0]),

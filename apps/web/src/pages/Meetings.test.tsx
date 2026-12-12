@@ -54,7 +54,7 @@ vi.mock("./Organization", () => ({
 }));
 const base = "/organizations/org/events/event/meetings";
 const path = `${base}/meeting`;
-const summaryPath = `${path}?attendance=summary`;
+const summaryPath = `${path}/sync?attendance=summary`;
 const groups = [
   {
     key: "DEPARTMENT:department",
@@ -259,6 +259,10 @@ beforeEach(() => {
             pageSize,
           });
         }
+        if (url === `${path}/sync`)
+          return searchParams.get("attendance") === "summary"
+            ? summary()
+            : structuredClone(data);
         if (options?.method) {
           const body = options.body ?? {};
           let changed: MeetingAttendee | undefined;
@@ -897,7 +901,7 @@ describe("Gestão de reuniões", () => {
       screen.getByRole("button", { name: "Editar reunião" }),
     ).toHaveFocus();
     expect(mocks.api).not.toHaveBeenCalledWith(
-      summaryPath,
+      `${path}?attendance=summary`,
       expect.objectContaining({ method: "PATCH" }),
     );
   });
@@ -973,6 +977,27 @@ describe("Gestão de reuniões", () => {
       within(attendee).getByRole("button", { name: "Presente" }),
     ).toBeEnabled();
   });
+  it("atualiza ao retornar à tela sem manter uma observação que foi editada e desfeita", async () => {
+    view();
+    const row = await screen.findByRole("article", { name: "Álice Souza" });
+    fireEvent.click(within(row).getByText("Observação individual"));
+    const note = within(row).getByRole("textbox", {
+      name: "Observação de Álice Souza",
+    });
+    fireEvent.change(note, { target: { value: "Texto temporário" } });
+    const reads = mocks.api.mock.calls.length;
+    fireEvent(window, new Event("focus"));
+    expect(mocks.api.mock.calls).toHaveLength(reads);
+    expect(note).toHaveValue("Texto temporário");
+    fireEvent.change(note, { target: { value: "" } });
+    data.attendees[0].notes = "Atualizada por outro coordenador";
+    data.attendees[0].revision += 1;
+    fireEvent(window, new Event("focus"));
+    await waitFor(() =>
+      expect(note).toHaveValue("Atualizada por outro coordenador"),
+    );
+  });
+
   it("preserva os textos locais em conflitos e mostra a revisão atualizada", async () => {
     view();
     fireEvent.click(
@@ -1012,7 +1037,7 @@ describe("Gestão de reuniões", () => {
       ).toHaveFocus(),
     );
     expect(mocks.api).toHaveBeenLastCalledWith(
-      summaryPath,
+      `${path}?attendance=summary`,
       expect.objectContaining({
         body: expect.objectContaining({ revision: 3, notes: "Minha correção" }),
       }),

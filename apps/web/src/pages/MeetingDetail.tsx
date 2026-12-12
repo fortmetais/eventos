@@ -15,6 +15,8 @@ import { useAuth } from "../lib/auth";
 import { api, ApiError, apiFieldErrorMessage } from "../lib/api";
 import { useRemote } from "../lib/hooks";
 import { useMeetingAttendance } from "../lib/useMeetingAttendance";
+import { useMeetingLiveRefresh } from "../lib/useMeetingLiveRefresh";
+import { synchronizeMeeting } from "../lib/meeting-api";
 import { useMeetingAttendancePrint } from "../lib/useMeetingAttendancePrint";
 import {
   eventReference,
@@ -38,10 +40,8 @@ import {
 import { Modal } from "../components/Modal";
 import { LoadMore } from "../components/LoadMore";
 import { MeetingAttendancePrintSheet } from "../components/MeetingAttendancePrintSheet";
-import {
-  MeetingParticipantPhoto,
-  MeetingPhotoEditor,
-} from "../components/MeetingParticipantPhoto";
+import { MeetingParticipantPhoto } from "../components/MeetingParticipantPhoto";
+import { ParticipantPhotoEditor } from "../components/ParticipantPhotoEditor";
 import {
   meetingBase,
   meetingDateFields,
@@ -85,6 +85,7 @@ export function MeetingDetail() {
       : null;
   const remote = useRemote<MeetingAttendanceDetail>(
     path ? `${path}?attendance=summary` : null,
+    synchronizeMeeting,
   );
   const backParams = new URLSearchParams(params);
   if (event) backParams.set("evento", eventReference(event));
@@ -244,6 +245,22 @@ function MeetingWorkspace({
     onError: reject,
   });
   const reviewPerson = visible.find((person) => person.id === review);
+  const liveRefreshError = useMeetingLiveRefresh(path, {
+    paused:
+      Boolean(busy) ||
+      metadataDirty ||
+      notesDirty ||
+      Boolean(photoEditor) ||
+      Boolean(roster) ||
+      Boolean(lifecycle) ||
+      attendeeAccessLost,
+    onRefresh: (updated) => {
+      setNoteDrafts({});
+      acceptData(updated);
+      refreshAttendance(updated);
+    },
+    onAccessLost: reject,
+  });
 
   useEffect(() => {
     if (metadataEditing) titleField.current?.focus();
@@ -393,7 +410,7 @@ function MeetingWorkspace({
         error instanceof ApiError && error.status === 403 && !suffix;
       if (conflict || metadataDenied) {
         try {
-          const current = await api<MeetingAttendanceDetail>(
+          const current = await synchronizeMeeting(
             `${path}?attendance=summary`,
           );
           acceptData(current);
@@ -470,9 +487,7 @@ function MeetingWorkspace({
       setError("");
       setSuccess("");
       try {
-        const updated = await api<MeetingAttendanceDetail>(
-          `${path}?attendance=summary`,
-        );
+        const updated = await synchronizeMeeting(`${path}?attendance=summary`);
         setData(updated);
         refreshAttendance(updated);
         resetDrafts(updated);
@@ -625,6 +640,7 @@ function MeetingWorkspace({
         </div>
       </header>
       {error && <Notice>{error}</Notice>}
+      {liveRefreshError && <Notice kind="info">{liveRefreshError}</Notice>}
       {success && <Notice kind="success">{success}</Notice>}
       <section
         className="panel meeting-information"
@@ -761,8 +777,9 @@ function MeetingWorkspace({
           </div>
         </div>
         {photoEditor && (
-          <MeetingPhotoEditor
-            person={photoEditor}
+          <ParticipantPhotoEditor
+            name={photoEditor.name}
+            photo={photoEditor.photo}
             endpoint={`${path}/attendees/${photoEditor.id}/photo`}
             onClose={() => setPhotoEditor(null)}
             onSaved={(id) => {

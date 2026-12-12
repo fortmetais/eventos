@@ -1,8 +1,46 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@prisma/client";
-import { registrationPhotoSummaries } from "../src/modules/media/registration-photo.js";
+import {
+  registrationPhotoSummaries,
+  canEditRegistrationPhoto,
+} from "../src/modules/media/registration-photo.js";
+import type { OrganizationAuthorization } from "../src/core/access-policy.js";
 
 describe("Fotos no resultado autorizado das inscrições", () => {
+  it.each([
+    ["admin", { platformAdmin: true }, true],
+    ["organizador", { organizer: true }, true],
+    ["geral do evento", { generalEventIds: ["event"] }, true],
+    ["geral de outro evento", { generalEventIds: ["other"] }, false],
+    [
+      "coordenador do departamento",
+      { departmentScopes: [{ id: "team", eventId: "event" }] },
+      true,
+    ],
+    [
+      "coordenador de outro departamento",
+      { departmentScopes: [{ id: "other", eventId: "event" }] },
+      false,
+    ],
+    [
+      "mesmo departamento em outro evento",
+      { departmentScopes: [{ id: "team", eventId: "other" }] },
+      false,
+    ],
+    ["sem coordenação geral ou de departamento", {}, false],
+  ])(
+    "aplica a mesma permissão de edição para %s",
+    (_label, scopes, allowed) => {
+      const auth = {
+        platformAdmin: false,
+        organizer: false,
+        generalEventIds: [],
+        departmentScopes: [],
+        ...scopes,
+      } as OrganizationAuthorization;
+      expect(canEditRegistrationPhoto(auth, "event", "team")).toBe(allowed);
+    },
+  );
   it("prioriza a ficha e busca perfis em um único lote sem expor os dados das contas", async () => {
     const findMany = vi.fn().mockResolvedValue([
       {

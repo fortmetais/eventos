@@ -9,13 +9,19 @@ import { MediaRepository } from "./media.repository.js";
 import { tryCleanupProfilePhoto } from "./profile-photo-cleanup.js";
 import {
   registrationWhere,
+  resolveOrganizationAuthorization,
+  canAction,
+  type ScopedAccessOptions,
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { fieldVisible } from "@fac/form-layout";
 import {
   registrationPhotoAssetWhere,
   registrationPhotoId,
+  registrationPhotoTargetFields,
+  canEditRegistrationPhoto,
 } from "./registration-photo.js";
+import { RegistrationPhotoUpload } from "./registration-photo-upload.service.js";
 import type { FormConfig } from "../events/events.validation.js";
 const cropSchema = z
   .object({
@@ -246,6 +252,60 @@ export class MediaService {
     });
     assert(asset, 404, "Foto indisponível.");
     return { url: await this.storage.signedUrl(asset.objectKey) };
+  }
+  async uploadRegistrationPhoto(
+    actorId: string,
+    organizationId: string,
+    registrationId: string,
+    version: unknown,
+    file: Express.Multer.File | undefined,
+    crop: unknown,
+    options: ScopedAccessOptions,
+  ) {
+    const uploader = new RegistrationPhotoUpload(
+      this.repo.db,
+      this.storage,
+      (photo, cropInput) => this.optimize(photo, cropInput),
+    );
+    return uploader.upload(
+      { actorId, organizationId },
+      async (db) => {
+        const auth = await resolveOrganizationAuthorization(
+          db,
+          actorId,
+          organizationId,
+          options,
+        );
+        const registration = await db.registration.findFirst({
+          where: {
+            AND: [
+              registrationWhere(auth),
+              { id: registrationId, campaign: { event: { organizationId } } },
+            ],
+          },
+          select: registrationPhotoTargetFields,
+        });
+        assert(
+          registration,
+          404,
+          "Participante indisponível para o seu acesso.",
+        );
+        assert(
+          canAction(auth, "registration.read", registration.campaign.eventId) &&
+            canEditRegistrationPhoto(
+              auth,
+              registration.campaign.eventId,
+              registration.teamId,
+            ),
+          403,
+          "Somente a coordenação geral ou do departamento pode alterar esta foto.",
+        );
+        return { registration, auth };
+      },
+      version,
+      file,
+      crop,
+    );
   }
   async profilePhoto(accountId: string, assetId: string) {
     const asset = await this.repo.db.mediaAsset.findFirst({

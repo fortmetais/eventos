@@ -40,6 +40,7 @@ import {
 import { Modal } from "../components/Modal";
 import { LoadMore } from "../components/LoadMore";
 import { ParticipantPhoto } from "../components/ParticipantPhoto";
+import { ParticipantPhotoEditor } from "../components/ParticipantPhotoEditor";
 import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
 import {
   RegistrationCorrectionsHistory,
@@ -303,6 +304,10 @@ export function ReviewRegistrations() {
       : null,
   );
   const context = `${organizationId}:${eventId}:${campaignId}`;
+  const [photoEditor, setPhotoEditor] = useState<{
+    registration: Registration;
+    context: string;
+  } | null>(null);
   const currentContext = useRef(context);
   currentContext.current = context;
   const editable = canOrganizationAction(
@@ -428,6 +433,16 @@ export function ReviewRegistrations() {
       ),
     [list.pages],
   );
+  useEffect(() => {
+    if (!photoEditor) return;
+    if (
+      photoEditor.context !== context ||
+      tab !== "inscricoes" ||
+      (!list.loading &&
+        !registrationRows.get(photoEditor.registration.id)?.photo?.editable)
+    )
+      setPhotoEditor(null);
+  }, [photoEditor, context, tab, list.loading, registrationRows]);
   useEffect(() => {
     if (!pendingRegistration || list.loading) return;
     const current = registrationRows.get(pendingRegistration.id);
@@ -811,6 +826,12 @@ export function ReviewRegistrations() {
                   : undefined
               }
               version={registration.photo?.version}
+              onEdit={
+                registration.photo?.editable
+                  ? () => setPhotoEditor({ registration, context })
+                  : undefined
+              }
+              disabled={Boolean(feedback?.busy)}
             />
             <strong>{registration.person.name}</strong>
             {pendingInformation.length > 0 && (
@@ -1894,6 +1915,36 @@ export function ReviewRegistrations() {
             }}
           />
         </Modal>
+      )}
+      {photoEditor?.context === context && tab === "inscricoes" && (
+        <ParticipantPhotoEditor
+          name={photoEditor.registration.person.name}
+          photo={photoEditor.registration.photo}
+          endpoint={`/organizations/${organizationId}/registrations/${photoEditor.registration.id}/photo`}
+          onClose={() => setPhotoEditor(null)}
+          onSaved={(id) => {
+            const registration = photoEditor.registration;
+            setPhotoEditor(null);
+            setRows((previous) => ({
+              ...previous,
+              [registration.id]: { info: "Foto salva." },
+            }));
+            list.setPages((pages) =>
+              pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) =>
+                  item.id === registration.id
+                    ? {
+                        ...item,
+                        photo: { available: true, editable: true, version: id },
+                      }
+                    : item,
+                ),
+              })),
+            );
+            list.refreshInBackground();
+          }}
+        />
       )}
       {pendingRegistration && (
         <Modal

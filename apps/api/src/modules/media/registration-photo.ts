@@ -1,5 +1,8 @@
 import type { Prisma } from "@prisma/client";
-import type { AccessDatabase } from "../../core/access-policy.js";
+import type {
+  AccessDatabase,
+  OrganizationAuthorization,
+} from "../../core/access-policy.js";
 
 export const registrationPhotoFields = {
   id: true,
@@ -9,6 +12,35 @@ export const registrationPhotoFields = {
   updatedAt: true,
   account: { select: { profile: true } },
 } satisfies Prisma.RegistrationSelect;
+
+export const registrationPhotoTargetFields = {
+  ...registrationPhotoFields,
+  campaignId: true,
+  personId: true,
+  origin: true,
+  status: true,
+  teamId: true,
+  importData: true,
+  campaign: { select: { eventId: true } },
+} satisfies Prisma.RegistrationSelect;
+export type RegistrationPhotoTarget = Prisma.RegistrationGetPayload<{
+  select: typeof registrationPhotoTargetFields;
+}>;
+
+export function canEditRegistrationPhoto(
+  auth: OrganizationAuthorization,
+  eventId: string,
+  teamId: string | null,
+) {
+  return (
+    auth.platformAdmin ||
+    auth.organizer ||
+    auth.generalEventIds.includes(eventId) ||
+    auth.departmentScopes.some(
+      (scope) => scope.eventId === eventId && scope.id === teamId,
+    )
+  );
+}
 
 type PhotoRegistration = Prisma.RegistrationGetPayload<{
   select: typeof registrationPhotoFields;
@@ -32,7 +64,11 @@ export function registrationPhotoId(
 /** Only the already-authorized page is inspected; account profiles stay on the server. */
 export async function registrationPhotoSummaries(
   db: AccessDatabase,
-  registrations: Pick<PhotoRegistration, "id" | "snapshot" | "accountId">[],
+  registrations: (Pick<PhotoRegistration, "id" | "snapshot" | "accountId"> & {
+    campaign?: { eventId: string };
+    teamId?: string | null;
+  })[],
+  authorization?: OrganizationAuthorization,
 ) {
   const accountIds = [
     ...new Set(
@@ -58,7 +94,19 @@ export async function registrationPhotoSummaries(
       });
       return [
         registration.id,
-        { available: Boolean(id), version: id ?? "none" },
+        {
+          available: Boolean(id),
+          version: id ?? "none",
+          ...(authorization && registration.campaign
+            ? {
+                editable: canEditRegistrationPhoto(
+                  authorization,
+                  registration.campaign.eventId,
+                  registration.teamId ?? null,
+                ),
+              }
+            : {}),
+        },
       ];
     }),
   );

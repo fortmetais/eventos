@@ -50,22 +50,10 @@ import {
   type MeetingGroup,
 } from "./meetings.validation.js";
 import {
-  registrationPhotoFields,
   registrationPhotoId,
+  registrationPhotoTargetFields,
+  canEditRegistrationPhoto,
 } from "../media/registration-photo.js";
-
-function canEditParticipantPhoto(
-  auth: OrganizationAuthorization,
-  eventId: string,
-  teamId: string | null,
-) {
-  return (
-    hasMeetingEventScope(auth, eventId) ||
-    auth.departmentScopes.some(
-      (scope) => scope.eventId === eventId && scope.id === teamId,
-    )
-  );
-}
 
 const meetingScopeInclude = {
   department: { select: { name: true } },
@@ -162,6 +150,7 @@ export class MeetingsService {
           AND to_regclass('eventos.departamentos_reuniao') IS NOT NULL
           AND to_regclass('inscricoes.convites_inscricao') IS NOT NULL
           AND to_regprocedure('eventos.incluir_avulsas_na_chamada(uuid)') IS NOT NULL
+          AND to_regprocedure('eventos.validar_departamento_atual_participante_reuniao()') IS NOT NULL
           AND (
             SELECT count(*) = 2 FROM information_schema.columns
             WHERE table_schema='eventos' AND table_name='participantes_reuniao'
@@ -814,7 +803,11 @@ export class MeetingsService {
           editable: Boolean(
             registration &&
             mayView &&
-            canEditParticipantPhoto(auth, meeting.eventId, registration.teamId),
+            canEditRegistrationPhoto(
+              auth,
+              meeting.eventId,
+              registration.teamId,
+            ),
           ),
           version: photoId ?? "none",
         },
@@ -1042,6 +1035,134 @@ export class MeetingsService {
     );
   }
 
+  /** Reconcile derived membership, without allowing the caller to choose other groups. */
+  async synchronize(
+    actorId: string,
+    organizationId: string,
+    eventId: string,
+    meetingId: string,
+    mode?: MeetingDetailMode,
+  ) {
+    return this.write(actorId, organizationId, eventId, async (tx, auth) => {
+      const meeting = await this.locked(tx, auth, eventId, meetingId, {
+        allowClosed: true,
+      });
+      const current = await this.synchronizeAttendees(tx, actorId, meeting);
+      return this.detail(tx, auth, current, mode);
+    });
+  }
+
+  private async synchronizeAttendees(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    meeting: ScopedMeeting,
+  ) {
+    // Coordinator meetings may contain an explicitly chosen subset of people.
+    if (meeting.status !== "OPEN" || meeting.groupKind === "COORDINATORS")
+      return meeting;
+    const rows = await tx.meetingAttendee.findMany({
+      where: { meetingId: meeting.id },
+    });
+    const candidates = await this.candidates(
+      tx,
+      meeting.organizationId,
+      meeting.eventId,
+      meeting,
+      rows,
+    );
+    const active = new Set<string>();
+    const additions: Candidate[] = [];
+    const updates: { prior: MeetingAttendee; candidate: Candidate }[] = [];
+    for (const candidate of candidates) {
+      const prior = rows.find((row) => samePerson(candidate, row));
+      if (!prior) {
+        additions.push(candidate);
+        continue;
+      }
+      active.add(prior.id);
+      const changedGroup =
+        prior.departmentId !== candidate.departmentId ||
+        prior.groupLabelSnapshot !== candidate.groupLabel;
+      if (!prior.excludedAt && !changedGroup) continue;
+      updates.push({ prior, candidate });
+    }
+    const departures = rows.filter(
+      (row) => !row.excludedAt && !active.has(row.id),
+    );
+    if (!additions.length && !updates.length && !departures.length)
+      return meeting;
+    const audit = await this.audit(
+      tx,
+      actorId,
+      meeting,
+      "MEETING_ROSTER_SYNCHRONIZED",
+      {
+        added: additions.map((candidate) => candidate.identityKey),
+        restored: updates
+          .filter(({ prior }) => prior.excludedAt)
+          .map(({ prior }) => prior.id),
+        excluded: departures.map((row) => row.id),
+        moved: updates.map(({ prior, candidate }) => ({
+          id: prior.id,
+          before: {
+            departmentId: prior.departmentId,
+            groupLabel: prior.groupLabelSnapshot,
+          },
+          after: {
+            departmentId: candidate.departmentId,
+            groupLabel: candidate.groupLabel,
+          },
+        })),
+      },
+    );
+    // Archiving a marked row requires this exact audit record in the same transaction.
+    await tx.$queryRaw`SELECT set_config('fac.meeting_roster_sync', ${audit.id}, true)`;
+    if (additions.length)
+      await tx.meetingAttendee.createMany({
+        data: additions.map((candidate) =>
+          this.createAttendee(meeting.id, candidate),
+        ),
+      });
+    const transfers = new Map<
+      string,
+      { candidate: Candidate; ids: string[] }
+    >();
+    for (const { prior, candidate } of updates) {
+      const key = JSON.stringify([
+        candidate.departmentId,
+        candidate.groupLabel,
+      ]);
+      const transfer = transfers.get(key) ?? { candidate, ids: [] };
+      transfer.ids.push(prior.id);
+      transfers.set(key, transfer);
+    }
+    for (const { candidate, ids } of transfers.values()) {
+      await tx.meetingAttendee.updateMany({
+        where: { meetingId: meeting.id, id: { in: ids } },
+        data: {
+          departmentId: candidate.departmentId,
+          groupLabelSnapshot: candidate.groupLabel,
+          excludedAt: null,
+          revision: { increment: 1 },
+        },
+      });
+    }
+    if (departures.length)
+      await tx.meetingAttendee.updateMany({
+        where: {
+          meetingId: meeting.id,
+          id: { in: departures.map((row) => row.id) },
+        },
+        data: { excludedAt: new Date(), revision: { increment: 1 } },
+      });
+    const next = await tx.eventMeeting.update({
+      where: { id: meeting.id },
+      include: meetingScopeInclude,
+      data: { revision: { increment: 1 }, updatedBy: actorId },
+    });
+    return next;
+  }
+
   async photoRegistration(
     db: AccessDatabase,
     actorId: string,
@@ -1080,20 +1201,12 @@ export class MeetingsService {
           },
         ],
       },
-      select: {
-        ...registrationPhotoFields,
-        campaignId: true,
-        personId: true,
-        origin: true,
-        status: true,
-        teamId: true,
-        importData: true,
-      },
+      select: registrationPhotoTargetFields,
     });
     assert(registration, 404, "Participante indisponível para o seu acesso.");
     if (editing)
       assert(
-        canEditParticipantPhoto(auth, eventId, registration.teamId),
+        canEditRegistrationPhoto(auth, eventId, registration.teamId),
         403,
         "Somente a coordenação geral ou do departamento pode alterar esta foto.",
       );
@@ -1107,7 +1220,7 @@ export class MeetingsService {
     action: string,
     details: unknown,
   ) {
-    await db.auditLog.create({
+    return db.auditLog.create({
       data: {
         organizationId: meeting.organizationId,
         actorId,
@@ -1323,7 +1436,8 @@ export class MeetingsService {
   ) {
     const input = attendeeUpdateInput.parse(raw);
     return this.write(actorId, organizationId, eventId, async (tx, auth) => {
-      const meeting = await this.locked(tx, auth, eventId, meetingId);
+      const locked = await this.locked(tx, auth, eventId, meetingId);
+      const meeting = await this.synchronizeAttendees(tx, actorId, locked);
       const departmentIds = visibleMeetingDepartmentIds(auth, eventId, meeting);
       const row = await tx.meetingAttendee.findFirst({
         where: {
@@ -1400,6 +1514,10 @@ export class MeetingsService {
           : input.action === "complete"
             ? "COMPLETED"
             : "CANCELLED";
+      // Take the final membership snapshot under the same event/meeting locks.
+      // Reopening resumes synchronization only after the meeting becomes OPEN.
+      if (meeting.status === "OPEN")
+        await this.synchronizeAttendees(tx, actorId, meeting);
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
         include: meetingScopeInclude,
@@ -1412,7 +1530,11 @@ export class MeetingsService {
         `MEETING_${input.action === "reopen" ? "REOPENED" : input.action === "complete" ? "COMPLETED" : "CANCELLED"}`,
         { before: meeting.status, after: status },
       );
-      return this.detail(tx, auth, next, mode);
+      const current =
+        status === "OPEN"
+          ? await this.synchronizeAttendees(tx, actorId, next)
+          : next;
+      return this.detail(tx, auth, current, mode);
     });
   }
 

@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { chromium, expect, webkit } from "@playwright/test";
+import sharp from "sharp";
 
 // React real e serviços fictícios: nenhuma conexão com dados ou mensageria reais.
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
@@ -11,6 +12,11 @@ const historyOnly = process.argv.includes("--history");
 const receiptsOnly = process.argv.includes("--receipts");
 const infiniteScrollOnly = process.argv.includes("--infinite-scroll");
 const scopedFixture = historyOnly || receiptsOnly;
+const photoImage = await sharp({
+  create: { width: 200, height: 200, channels: 3, background: "#7564bb" },
+})
+  .png()
+  .toBuffer();
 const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
 const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
 if ([historyOnly, receiptsOnly, infiniteScrollOnly].filter(Boolean).length > 1)
@@ -258,7 +264,8 @@ try {
       history: [],
       photo: {
         available: index === 0,
-        version: index === 0 ? "fixture-photo" : "none",
+        editable: !scopedFixture,
+        version: index === 0 ? "00000000-0000-4000-8000-000000000099" : "none",
       },
       campaign: {
         ...event.campaigns[0],
@@ -809,8 +816,26 @@ try {
           ].find((item) => item.id === match[1]),
           suffix = match[2];
         if (!row) return json(route, {}, 404);
-        if (suffix === "/photo")
+        if (suffix === "/photo") {
+          if (request.method() === "POST") {
+            assert.equal(row.photo.editable, true);
+            assert.equal(url.searchParams.get("version"), row.photo.version);
+            assert(
+              request
+                .headers()
+                ["content-type"].startsWith("multipart/form-data"),
+            );
+            const id = "00000000-0000-4000-8000-000000000098";
+            row.photo = { available: true, editable: true, version: id };
+            row.snapshot.photoAssetId = id;
+            return json(
+              route,
+              { id, url: `${target}/fixture-participant.svg` },
+              201,
+            );
+          }
           return json(route, { url: `${target}/fixture-participant.svg` });
+        }
         if (!suffix) {
           detailReads++;
           return json(route, { ...row, decisionSummary: summary(row) });
@@ -1342,7 +1367,48 @@ try {
         path: `.local/screenshots/review-photos-${screenLabel}.png`,
         fullPage: true,
       });
+      async function editPhoto(name) {
+        const row = rows.find((item) => item.person.name === name);
+        const before = { status: row.status, team: row.team };
+        await page
+          .getByRole("button", {
+            name: `${row.photo.available ? "Trocar" : "Adicionar"} foto de ${name}`,
+            exact: true,
+          })
+          .click();
+        const dialog = page.getByRole("dialog", {
+          name: `Foto de ${name}`,
+          exact: true,
+        });
+        await dialog
+          .getByLabel("Arquivo da foto de identificação")
+          .setInputFiles({
+            name: "foto-ficticia.png",
+            mimeType: "image/png",
+            buffer: photoImage,
+          });
+        await expect(
+          dialog.getByRole("button", { name: "Usar esta foto" }),
+        ).toBeEnabled();
+        await page.screenshot({
+          path: `.local/screenshots/review-photo-editor-${screenLabel}.png`,
+        });
+        await dialog.getByRole("button", { name: "Usar esta foto" }).click();
+        await expect(dialog).toBeHidden();
+        await expect(
+          page.getByRole("button", {
+            name: `Trocar foto de ${name}`,
+            exact: true,
+          }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("img", { name: `Foto de ${name}`, exact: true }),
+        ).toBeVisible();
+        assert.deepEqual({ status: row.status, team: row.team }, before);
+      }
+      await editPhoto(people[0]);
       if (mobile) {
+        await editPhoto(people[1]);
         await expect(displayMode).toHaveCount(0);
         await expect(
           page.getByRole("list", { name: "Inscrições em cards", exact: true }),
@@ -1379,6 +1445,7 @@ try {
           queries.every((query) => !new URLSearchParams(query).has("exibicao")),
         );
         await expect(cardList.getByRole("listitem")).toHaveCount(3);
+        await editPhoto(people[1]);
         const brunoCard = cardList.getByRole("listitem").filter({
           has: page.getByText("Bruno Souza", { exact: true }),
         });

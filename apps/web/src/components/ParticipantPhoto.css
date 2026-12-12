@@ -21,3 +21,47 @@
   padding: 0;
   font-size: 0;
 }
+.participant-photo-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--participant-photo-size, 36px);
+  width: var(--participant-photo-size, 36px);
+  height: var(--participant-photo-size, 36px);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+.participant-photo-trigger::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+.participant-photo-trigger:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 3px;
+}
+.participant-photo-trigger:hover .participant-photo {
+  border-color: var(--purple);
+}
+.participant-photo-trigger:disabled {
+  cursor: default;
+}
+.participant-photo-edit {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: var(--purple-dark);
+  color: white;
+}

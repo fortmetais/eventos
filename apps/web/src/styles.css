@@ -3271,7 +3271,8 @@ td strong {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.review-person-heading > .participant-photo {
+.review-person-heading > .participant-photo,
+.review-person-heading > .participant-photo-trigger {
   --participant-photo-size: 32px;
 }
 .review-pending-trigger {

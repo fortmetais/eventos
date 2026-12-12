@@ -499,7 +499,7 @@ integration(
       const item = page.body.items.find(
         (row: { id: string }) => row.id === first.registrationId,
       );
-      expect(item.photo).toEqual({ available: true, version: asset.id });
+      expect(item.photo).toMatchObject({ available: true, version: asset.id });
       expect(item).not.toHaveProperty("account");
       expect(JSON.stringify(page.body)).not.toContain("private.example.test");
       await request(app)
