@@ -753,7 +753,7 @@ export class DecisionNoticesService {
         if (current.confirmedAt) {
           const oldId = randomUUID();
           await tx.$executeRaw`INSERT INTO inscricoes.respostas_presenca_historico (resposta_id, aviso_id, resposta, respondido_em)
-            SELECT ${oldId}::uuid, ${noticeId}::uuid, 'VOU', ${current.confirmedAt}
+            SELECT ${oldId}::uuid, ${noticeId}::uuid, 'VOU', (${current.confirmedAt}::timestamptz AT TIME ZONE 'UTC')
             WHERE NOT EXISTS (SELECT 1 FROM inscricoes.respostas_presenca_historico WHERE aviso_id = ${noticeId}::uuid)`;
         }
         const now = new Date();
@@ -766,7 +766,7 @@ export class DecisionNoticesService {
         });
         const responseId = randomUUID();
         await tx.$executeRaw`INSERT INTO inscricoes.respostas_presenca_historico (resposta_id, aviso_id, resposta, respondido_em)
-          VALUES (${responseId}::uuid, ${noticeId}::uuid, ${response}, ${now})`;
+          VALUES (${responseId}::uuid, ${noticeId}::uuid, ${response}, (${now}::timestamptz AT TIME ZONE 'UTC'))`;
       }
       if (response === "VOU" && current.registration.status === "APPROVED")
         await confirmFromPresence(

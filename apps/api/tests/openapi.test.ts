@@ -10,6 +10,12 @@ type DocumentResponse = {
 };
 type DocumentOperation = {
   security?: Record<string, string[]>[];
+  parameters?: {
+    name: string;
+    in: string;
+    required?: boolean;
+    schema: DocumentObject;
+  }[];
   requestBody?: { required: boolean; content: Record<string, MediaType> };
   responses: Record<string, DocumentResponse>;
 };
@@ -281,6 +287,10 @@ describe("OpenAPI document", () => {
       "DATA_CORRECTION",
       "PAYMENT_RECEIPT_ADDED",
       "PAYMENT_RECEIPT_REMOVED",
+      "ASSIGNMENT_CHANGED",
+      "DECISION_CHANGED",
+      "PRESENCE_RESPONDED",
+      "SPIRITUALITY_RESPONDED",
     ];
     expect(item.items.properties.kind).toEqual({ type: "string", enum: kinds });
     expect(item.items.required).toEqual(
@@ -297,6 +307,34 @@ describe("OpenAPI document", () => {
     );
     expect(item.items.required).not.toContain("receiptName");
     expect(item.items.properties.receiptName).toMatchObject({ type: "string" });
+    expect(item.items.properties.id).toEqual({
+      type: "string",
+      format: "uuid",
+    });
+    expect(item.items.required).toEqual(
+      expect.arrayContaining([
+        "source",
+        "key",
+        "actorKind",
+        "actorId",
+        "types",
+      ]),
+    );
+    expect(item.items.properties.actorId).toMatchObject({ nullable: true });
+    expect(item.items.properties.types).toMatchObject({
+      type: "array",
+      items: {
+        enum: [
+          "DATA",
+          "PHOTO",
+          "RECEIPT",
+          "ASSIGNMENT",
+          "DECISION",
+          "PRESENCE",
+          "SPIRITUALITY",
+        ],
+      },
+    });
     expect(detail.properties.kind).toEqual({ type: "string", enum: kinds });
     expect(detail.required).toEqual(
       expect.arrayContaining(["id", "changes", "kind"]),
@@ -316,6 +354,12 @@ describe("OpenAPI document", () => {
     });
     expect(changes.items.properties.after).toEqual({
       $ref: "#/components/schemas/RegistrationCorrectionValue",
+    });
+    expect(changes.items.properties.beforeKnown).toMatchObject({
+      type: "boolean",
+    });
+    expect(changes.items.properties.afterKnown).toMatchObject({
+      type: "boolean",
     });
     for (const protectedField of [
       "token",
@@ -349,11 +393,74 @@ describe("OpenAPI document", () => {
       ]),
     );
     expect(entry.required).not.toContain("receiptName");
+    const actor = entry.properties.actor as { properties: DocumentObject };
+    expect(actor.properties.id).toMatchObject({
+      format: "uuid",
+      nullable: true,
+    });
+    expect(actor.properties.email).toMatchObject({
+      type: "string",
+      nullable: true,
+    });
     expect(
       operation(
         "/organizations/{organizationId}/registrations/{registrationId}",
         "get",
       ).responses["200"].content?.["application/json"].schema,
     ).toEqual({ $ref: "#/components/schemas/RegistrationWithHistory" });
+  });
+
+  it("documents scoped history filters and actor options without exposing a global account catalogue", () => {
+    const base =
+      "/organizations/{organizationId}/events/{eventId}/registration-corrections";
+    const feed = operation(base, "get");
+    const parameters = Object.fromEntries(
+      (feed.parameters ?? []).map((parameter) => [parameter.name, parameter]),
+    );
+    expect(parameters.campaignId.required).toBe(true);
+    expect(parameters.type.schema).toEqual({
+      $ref: "#/components/schemas/RegistrationHistoryType",
+    });
+    expect(parameters.actorKind.schema).toEqual({
+      $ref: "#/components/schemas/RegistrationHistoryActorKind",
+    });
+    expect(parameters.actorId.schema).toMatchObject({
+      type: "string",
+      format: "uuid",
+    });
+    const detail = operation(`${base}/{auditId}`, "get");
+    expect(
+      detail.parameters?.find((parameter) => parameter.name === "source")
+        ?.schema,
+    ).toMatchObject({
+      default: "AUDIT",
+      enum: [
+        "AUDIT",
+        "STATUS",
+        "PRESENCE",
+        "SPIRITUALITY",
+        "LEGACY_PRESENCE",
+        "LEGACY_SPIRITUALITY",
+      ],
+    });
+    const actors = operation(`${base}/actors`, "get");
+    expect(actors.security).toEqual(feed.security);
+    expect(
+      actors.parameters
+        ?.filter((parameter) => parameter.in === "query")
+        .map((parameter) => parameter.name),
+    ).toEqual(["campaignId", "registrationId"]);
+    expect(
+      actors.responses["200"].content?.["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/RegistrationHistoryActors" });
+    const list = openapi.components.schemas.RegistrationHistoryActors.properties
+      .items as {
+      items: { properties: DocumentObject };
+    };
+    expect(Object.keys(list.items.properties)).toEqual([
+      "actorKind",
+      "actorId",
+      "name",
+    ]);
   });
 });

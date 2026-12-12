@@ -394,6 +394,11 @@ describe("Leitura compatível do histórico de correções", () => {
         actorName: "Perfil original fictício",
         fields: ["Telefone/WhatsApp"],
         kind: "DATA_CORRECTION",
+        source: "AUDIT",
+        key: `AUDIT:${allowed.at(-1)!.id}`,
+        actorKind: "USER",
+        actorId: users.organizer.id,
+        types: ["DATA"],
       });
       expect(first.text).not.toMatch(
         /44977770000|chave privada|Motivo privado|@corrections/,
@@ -430,6 +435,11 @@ describe("Leitura compatível do histórico de correções", () => {
       expect(detail.body).toEqual({
         id: auditId,
         kind: "DATA_CORRECTION",
+        source: "AUDIT",
+        key: `AUDIT:${auditId}`,
+        actorKind: "USER",
+        actorId: users.organizer.id,
+        types: ["DATA"],
         changes: [
           {
             field: "phone",
@@ -674,6 +684,16 @@ describe("Leitura compatível do histórico de correções", () => {
           .expect(200);
         expect(detail.body).toEqual({
           ...entry,
+          source: "AUDIT",
+          key: `AUDIT:${entry.id}`,
+          actorKind: "USER",
+          actorId:
+            kind === "PAYMENT_RECEIPT_REMOVED"
+              ? users.admin.id
+              : entry.receiptName === "parcela-1.pdf"
+                ? receiptActor.id
+                : users.organizer.id,
+          types: ["RECEIPT"],
           changes: [
             {
               field: "paymentReceipt",
@@ -1496,11 +1516,16 @@ describe("Leitura compatível do histórico de correções", () => {
       const dto = response.body.corrections[0];
       expect(Object.keys(dto).sort()).toEqual([
         "actor",
+        "actorId",
+        "actorKind",
         "changes",
         "createdAt",
         "id",
+        "key",
         "kind",
         "reason",
+        "source",
+        "types",
       ]);
       expect(dto.kind).toBe("DATA_CORRECTION");
       expect(dto).not.toHaveProperty("receiptName");

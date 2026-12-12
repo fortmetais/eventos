@@ -50,6 +50,7 @@ import { requiresGuardian } from "./guardian.validation.js";
 import { sanitizeHidden } from "@fac/form-layout";
 import { readRegistrationCorrections } from "./registration-corrections-history.js";
 import { EventRegistrationSummaryService } from "./event-registration-summary.service.js";
+import { assignmentAudit } from "./registration-assignment-audit.js";
 import { CamperTeamsRepository } from "./camper-teams.repository.js";
 import { registrationPhotoSummaries } from "../media/registration-photo.js";
 import {
@@ -1095,7 +1096,11 @@ export class RegistrationsService {
       await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id = ${registrationId}::uuid FOR UPDATE`;
       const registration = await tx.registration.findFirst({
         where: { id: registrationId, campaign: { event: { organizationId } } },
-        include: { campaign: { include: { event: true } } },
+        include: {
+          campaign: { include: { event: true } },
+          team: { select: basicTeam },
+          camperTeam: { select: basicCamperTeam },
+        },
       });
       assert(registration, 404, "Inscrição não encontrada.");
       assert(
@@ -1142,13 +1147,14 @@ export class RegistrationsService {
       ].sort())
         await tx.$queryRaw`SELECT e.equipe_id FROM eventos.equipes e JOIN eventos.eventos v ON v.evento_id = e.evento_id
           WHERE e.equipe_id = ${id}::uuid AND v.organizacao_id = ${organizationId}::uuid FOR UPDATE OF e`;
+      let nextTeam: { id: string; name: string } | null = null;
       if (teamId !== null) {
         if (
           [...allocatedStatuses].includes(
             registration.status as "APPROVED" | "CONFIRMED",
           )
         ) {
-          await departmentsRepo.requireSpace(
+          nextTeam = await departmentsRepo.requireSpace(
             tx,
             organizationId,
             registration.campaign.eventId,
@@ -1156,42 +1162,51 @@ export class RegistrationsService {
             registrationId,
           );
         } else {
-          assert(
-            await tx.team.findFirst({
-              where: {
-                id: teamId,
-                eventId: registration.campaign.eventId,
-                event: { organizationId },
-              },
-            }),
-            422,
-            "Departamento inválido para este evento.",
-          );
+          nextTeam = await tx.team.findFirst({
+            where: {
+              id: teamId,
+              eventId: registration.campaign.eventId,
+              event: { organizationId },
+            },
+          });
+          assert(nextTeam, 422, "Departamento inválido para este evento.");
         }
       }
       const updated = await tx.registration.update({
         where: { id: registrationId },
         data: { teamId },
       });
-      await tx.auditLog.create({
-        data: {
-          organizationId,
-          actorId,
-          action:
-            teamId === null
-              ? "DEPARTMENT_REMOVED"
-              : ["APPROVED", "CONFIRMED"].includes(registration.status)
-                ? "DEPARTMENT_ASSIGNED"
-                : "DEPARTMENT_INDICATED",
-          entityId: registrationId,
-        },
-      });
+      if (registration.teamId !== teamId)
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorId,
+            action:
+              teamId === null
+                ? "DEPARTMENT_REMOVED"
+                : ["APPROVED", "CONFIRMED"].includes(registration.status)
+                  ? "DEPARTMENT_ASSIGNED"
+                  : "DEPARTMENT_INDICATED",
+            entityId: registrationId,
+            details: {
+              version: 1,
+              assignment: assignmentAudit(
+                "DEPARTMENT",
+                registration.team,
+                nextTeam,
+                registration.status,
+              ),
+            },
+          },
+        });
       if (noticesReady && updated.status === "APPROVED") {
         const confirmed = await confirmFromPresence(
           this.repo.db,
           tx,
           registrationId,
           this.guardians,
+          undefined,
+          "ALLOCATION_AFTER_RESPONSE",
         );
         if (confirmed) return normalizeRegistrationTeam(confirmed);
       }
@@ -1205,6 +1220,7 @@ export class RegistrationsService {
       id: string;
       campaignId: string;
       camperTeamId: string | null;
+      camperTeam: { id: string; name: string } | null;
       status: RegistrationStatus;
       campaign: { event: { status: string } };
     },
@@ -1225,14 +1241,22 @@ export class RegistrationsService {
     );
     const teams = new CamperTeamsRepository(this.repo.db);
     await teams.requireReady();
+    let nextTeam: { id: string; name: string } | null = null;
     for (const id of [
       ...new Set(
         [registration.camperTeamId, teamId].filter((id): id is string =>
           Boolean(id),
         ),
       ),
-    ].sort())
-      await teams.lock(tx, organizationId, registration.campaignId, id);
+    ].sort()) {
+      const locked = await teams.lock(
+        tx,
+        organizationId,
+        registration.campaignId,
+        id,
+      );
+      if (id === teamId) nextTeam = locked;
+    }
     if (
       teamId !== null &&
       [...allocatedStatuses].includes(
@@ -1250,19 +1274,29 @@ export class RegistrationsService {
       where: { id: registration.id },
       data: { camperTeamId: teamId, teamId: null },
     });
-    await tx.auditLog.create({
-      data: {
-        organizationId,
-        actorId,
-        entityId: registration.id,
-        action:
-          teamId === null
-            ? "CAMPER_TEAM_REMOVED"
-            : ["APPROVED", "CONFIRMED"].includes(registration.status)
-              ? "CAMPER_TEAM_ASSIGNED"
-              : "CAMPER_TEAM_INDICATED",
-      },
-    });
+    if (registration.camperTeamId !== teamId)
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityId: registration.id,
+          action:
+            teamId === null
+              ? "CAMPER_TEAM_REMOVED"
+              : ["APPROVED", "CONFIRMED"].includes(registration.status)
+                ? "CAMPER_TEAM_ASSIGNED"
+                : "CAMPER_TEAM_INDICATED",
+          details: {
+            version: 1,
+            assignment: assignmentAudit(
+              "CAMPER_TEAM",
+              registration.camperTeam,
+              nextTeam,
+              registration.status,
+            ),
+          },
+        },
+      });
     return normalizeRegistrationTeam(updated);
   }
   async health(

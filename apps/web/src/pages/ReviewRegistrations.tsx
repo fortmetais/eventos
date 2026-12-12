@@ -83,6 +83,7 @@ import {
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import "../components/RegistrationCards.css";
 import { canOrganizationAction } from "../lib/organization-permissions";
+import { registrationHistoryType } from "../lib/registration-history";
 
 const statusOptions: Record<RegistrationStatus, RegistrationStatus[]> = {
   RECEIVED: ["REVIEW", "APPROVED", "REJECTED", "CANCELLED"],
@@ -217,6 +218,8 @@ export function ReviewRegistrations() {
     from: search.get("historicoDe") ?? "",
     to: search.get("historicoAte") ?? "",
     registrationId: search.get("historicoInscricao") ?? "",
+    type: registrationHistoryType(search.get("historicoTipo")),
+    responsible: search.get("historicoResponsavel") ?? "",
   };
   const campaignId = selectedQuery
     ? (directRegistration?.campaign.id ?? openedContext?.campaignId ?? "")
@@ -681,6 +684,12 @@ export function ReviewRegistrations() {
         : {}),
       ...(startInHistory && historyFilters.to
         ? { historicoAte: historyFilters.to }
+        : {}),
+      ...(startInHistory && historyFilters.type
+        ? { historicoTipo: historyFilters.type }
+        : {}),
+      ...(startInHistory && historyFilters.responsible
+        ? { historicoResponsavel: historyFilters.responsible }
         : {}),
       ...(search.has("exibicao") ? { exibicao: view } : {}),
     });
@@ -1600,6 +1609,7 @@ export function ReviewRegistrations() {
                 organizationId={organizationId}
                 eventId={eventId}
                 campaignId={campaignId}
+                campaignKind={campaign?.kind}
                 filters={historyFilters}
                 onFilter={(filters) =>
                   changeSearch({
@@ -1607,6 +1617,8 @@ export function ReviewRegistrations() {
                     historicoDe: filters.from,
                     historicoAte: filters.to,
                     historicoInscricao: filters.registrationId,
+                    historicoTipo: filters.type ?? null,
+                    historicoResponsavel: filters.responsible ?? null,
                   })
                 }
                 onOpenRegistration={(id) =>
@@ -1901,6 +1913,8 @@ export function ReviewRegistrations() {
                       historicoBusca: null,
                       historicoDe: null,
                       historicoAte: null,
+                      historicoTipo: null,
+                      historicoResponsavel: null,
                       historicoInscricao: selected,
                       inscricao: null,
                     })

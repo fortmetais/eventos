@@ -12,6 +12,7 @@ type Operation = {
   body?: SchemaName;
   bodyOptional?: boolean;
   query?: string[];
+  querySchemas?: Record<string, Record<string, unknown>>;
   requiredQuery?: string[];
   multipart?: boolean;
   multipartSchema?: Record<string, unknown>;
@@ -845,19 +846,70 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/registration-corrections",
     summary:
-      "Listar correções de dados e adições ou remoções auditadas de comprovantes, agrupadas por campanha, da mais recente à mais antiga. As datas inicial e final incluem o dia inteiro no horário de Brasília. Acesso administrativo, organizador ou coordenador geral do evento; sem links, tokens ou arquivos no histórico.",
+      "Listar histórico autorizado de dados, fotos, comprovantes, departamento/equipe, decisões e respostas de participação/espiritualidade. Filtros de tipo e responsável são aplicados antes da paginação; datas incluem o dia inteiro em Brasília. Acesso administrativo, organizador ou coordenador geral do evento; sem links, tokens, conteúdo dos anexos ou saúde.",
     security: "account",
-    query: ["campaignId", "q", "from", "to", "registrationId", "cursor"],
+    query: [
+      "campaignId",
+      "q",
+      "from",
+      "to",
+      "registrationId",
+      "cursor",
+      "type",
+      "actorKind",
+      "actorId",
+    ],
+    querySchemas: {
+      type: { $ref: "#/components/schemas/RegistrationHistoryType" },
+      actorKind: { $ref: "#/components/schemas/RegistrationHistoryActorKind" },
+      actorId: {
+        type: "string",
+        format: "uuid",
+        description:
+          "Conta responsável. Quando acompanhado de actorKind, aceita somente USER ou SYSTEM; respostas pelo link e atores desconhecidos não recebem conta inferida.",
+      },
+      cursor: {
+        type: "string",
+        pattern: "^[A-Za-z0-9_-]+$",
+        maxLength: 256,
+        description:
+          "Cursor opaco retornado na página anterior. A versão 2 inclui data, origem e UUID; cursores antigos continuam sendo interpretados como AUDIT.",
+      },
+    },
     requiredQuery: ["campaignId"],
     response: "RegistrationCorrectionFeed",
   },
   {
     method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/registration-corrections/actors",
+    summary:
+      "Listar opções de responsável obtidas apenas dos registros visíveis do evento e da campanha, opcionalmente de uma inscrição. Não consulta o catálogo global de contas; respostas pelo link, Sistema e responsável desconhecido têm origem explícita.",
+    security: "account",
+    query: ["campaignId", "registrationId"],
+    requiredQuery: ["campaignId"],
+    response: "RegistrationHistoryActors",
+  },
+  {
+    method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/registration-corrections/{auditId}",
     summary:
-      "Consultar diferenças autorizadas de uma correção de dados ou o nome do comprovante adicionado/removido na campanha selecionada. Mantém os campos changes; kind identifica o tipo do registro e receiptName aparece somente nas ações de comprovante.",
+      "Consultar diferenças autorizadas de um registro do histórico na campanha selecionada. source distingue UUIDs de fontes diferentes e, quando omitido, mantém a consulta AUDIT anterior. beforeKnown/afterKnown=false identificam valores legados não registrados; null conhecido continua significando ausência de valor.",
     security: "account",
-    query: ["campaignId"],
+    query: ["campaignId", "source"],
+    querySchemas: {
+      source: {
+        type: "string",
+        enum: [
+          "AUDIT",
+          "STATUS",
+          "PRESENCE",
+          "SPIRITUALITY",
+          "LEGACY_PRESENCE",
+          "LEGACY_SPIRITUALITY",
+        ],
+        default: "AUDIT",
+      },
+    },
     requiredQuery: ["campaignId"],
     response: "RegistrationCorrectionDetail",
   },
@@ -865,7 +917,7 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/registrations/{registrationId}",
     summary:
-      "Consultar ficha e histórico sem saúde. A coleção corrections preserva os campos anteriores e identifica correções ou ações sobre comprovantes por kind e receiptName, conforme as permissões existentes.",
+      "Consultar ficha e histórico sem saúde. A coleção corrections preserva os campos anteriores e identifica tipos, fontes e responsáveis do histórico conforme as permissões existentes. Contas com acesso legado a dados/fotos não recebem o histórico operacional ou financeiro por esse motivo.",
     security: "account",
     response: "RegistrationWithHistory",
   },
@@ -1075,7 +1127,77 @@ const object = (
 const dateTime = { ...string, format: "date-time" };
 const registrationHistoryKind = {
   ...string,
-  enum: ["DATA_CORRECTION", "PAYMENT_RECEIPT_ADDED", "PAYMENT_RECEIPT_REMOVED"],
+  enum: [
+    "DATA_CORRECTION",
+    "PAYMENT_RECEIPT_ADDED",
+    "PAYMENT_RECEIPT_REMOVED",
+    "ASSIGNMENT_CHANGED",
+    "DECISION_CHANGED",
+    "PRESENCE_RESPONDED",
+    "SPIRITUALITY_RESPONDED",
+  ],
+};
+const registrationHistoryType = {
+  ...string,
+  enum: [
+    "DATA",
+    "PHOTO",
+    "RECEIPT",
+    "ASSIGNMENT",
+    "DECISION",
+    "PRESENCE",
+    "SPIRITUALITY",
+  ],
+};
+const registrationHistorySource = {
+  ...string,
+  enum: [
+    "AUDIT",
+    "STATUS",
+    "PRESENCE",
+    "SPIRITUALITY",
+    "LEGACY_PRESENCE",
+    "LEGACY_SPIRITUALITY",
+  ],
+};
+const registrationHistoryActorKind = {
+  ...string,
+  enum: ["USER", "SYSTEM", "PARTICIPANT_LINK", "UNKNOWN"],
+};
+const registrationHistoryIdentity = {
+  source: registrationHistorySource,
+  key: {
+    ...string,
+    description:
+      "Chave estável source:id. O UUID id permanece compatível; use key para distinguir registros de fontes diferentes.",
+  },
+  actorKind: registrationHistoryActorKind,
+  actorId: {
+    ...uuid,
+    nullable: true,
+    description:
+      "Conta efetivamente registrada, quando disponível. Não inferir o autor de resposta pública a partir do emissor do convite ou da conta atualmente vinculada à inscrição.",
+  },
+  types: {
+    type: "array",
+    items: registrationHistoryType,
+    description:
+      "Categorias do mesmo evento. Uma decisão que libera departamento/equipe pode incluir DECISION e ASSIGNMENT sem duplicar o evento.",
+  },
+  origin: {
+    ...string,
+    description:
+      "Origem do registro ou recuperação legada, quando conhecida, sem substituir sua data original.",
+  },
+  cause: {
+    ...string,
+    description: "Causa associada à alteração, quando registrada.",
+  },
+  spiritualityAt: {
+    ...dateTime,
+    description:
+      "Data da espiritualidade à qual a resposta pertence, inclusive quando difere da configuração atual do evento.",
+  },
 };
 const registrationHistoryChanges = {
   type: "array",
@@ -1085,11 +1207,21 @@ const registrationHistoryChanges = {
       label: string,
       before: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
       after: { $ref: "#/components/schemas/RegistrationCorrectionValue" },
+      beforeKnown: {
+        ...boolean,
+        description:
+          "false quando o valor anterior não foi registrado no legado; não confundir com null que representa ausência conhecida de valor.",
+      },
+      afterKnown: {
+        ...boolean,
+        description:
+          "false quando o valor posterior não foi registrado no legado.",
+      },
     },
     ["field", "label", "before", "after"],
   ),
   description:
-    "Diferenças visíveis. Comprovantes usam field=paymentReceipt e label=Comprovante de pagamento: adição registra before=null e after=nome; remoção registra before=nome e after=null.",
+    "Diferenças visíveis, sem reconstruir dados legados desconhecidos. Comprovantes usam field=paymentReceipt e label=Comprovante de pagamento: adição registra before=null e after=nome; remoção registra before=nome e after=null.",
 };
 const emailAddress = { ...string, format: "email", maxLength: 254 };
 const password = {
@@ -1627,6 +1759,25 @@ const schemas = {
     { removed: { ...boolean, enum: [true] }, cleanupPending: boolean },
     ["removed", "cleanupPending"],
   ),
+  RegistrationHistoryType: registrationHistoryType,
+  RegistrationHistorySource: registrationHistorySource,
+  RegistrationHistoryActorKind: registrationHistoryActorKind,
+  RegistrationHistoryActors: object(
+    {
+      items: {
+        type: "array",
+        items: object(
+          {
+            actorKind: registrationHistoryActorKind,
+            actorId: { ...uuid, nullable: true },
+            name: string,
+          },
+          ["actorKind", "actorId", "name"],
+        ),
+      },
+    },
+    ["items"],
+  ),
   RegistrationWithHistory: {
     type: "object",
     additionalProperties: true,
@@ -1645,6 +1796,7 @@ const schemas = {
   RegistrationHistoryEntry: object(
     {
       id: uuid,
+      ...registrationHistoryIdentity,
       kind: registrationHistoryKind,
       receiptName: {
         ...string,
@@ -1652,15 +1804,30 @@ const schemas = {
         description: "Nome do arquivo, somente para ações de comprovante.",
       },
       createdAt: dateTime,
-      actor: object({ id: uuid, name: string, email: string }, [
-        "id",
-        "name",
-        "email",
-      ]),
+      actor: object(
+        {
+          id: { ...uuid, nullable: true },
+          name: string,
+          email: { ...string, nullable: true },
+        },
+        ["id", "name", "email"],
+      ),
       reason: { ...string, maxLength: 1000 },
       changes: registrationHistoryChanges,
     },
-    ["id", "kind", "createdAt", "actor", "reason", "changes"],
+    [
+      "id",
+      "source",
+      "key",
+      "kind",
+      "types",
+      "actorKind",
+      "actorId",
+      "createdAt",
+      "actor",
+      "reason",
+      "changes",
+    ],
   ),
   RegistrationCorrectionFeed: object(
     {
@@ -1670,6 +1837,7 @@ const schemas = {
         items: object(
           {
             id: uuid,
+            ...registrationHistoryIdentity,
             registrationId: uuid,
             participantName: string,
             protocol: string,
@@ -1686,6 +1854,8 @@ const schemas = {
           },
           [
             "id",
+            "source",
+            "key",
             "registrationId",
             "participantName",
             "protocol",
@@ -1693,6 +1863,9 @@ const schemas = {
             "createdAt",
             "fields",
             "kind",
+            "types",
+            "actorKind",
+            "actorId",
           ],
         ),
       },
@@ -1703,6 +1876,7 @@ const schemas = {
   RegistrationCorrectionDetail: object(
     {
       id: uuid,
+      ...registrationHistoryIdentity,
       kind: registrationHistoryKind,
       receiptName: {
         ...string,
@@ -1711,7 +1885,7 @@ const schemas = {
       },
       changes: registrationHistoryChanges,
     },
-    ["id", "changes", "kind"],
+    ["id", "source", "key", "changes", "kind", "types", "actorKind", "actorId"],
   ),
   RegistrationCorrectionValue: {
     oneOf: [
@@ -2288,9 +2462,11 @@ for (const operation of operations) {
       name,
       in: "query",
       ...(operation.requiredQuery?.includes(name) ? { required: true } : {}),
-      schema: ["page", "pageSize"].includes(name)
-        ? { type: "integer", minimum: 1 }
-        : string,
+      schema:
+        operation.querySchemas?.[name] ??
+        (["page", "pageSize"].includes(name)
+          ? { type: "integer", minimum: 1 }
+          : string),
     })),
   ];
   const security =

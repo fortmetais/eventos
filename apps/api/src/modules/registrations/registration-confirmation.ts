@@ -9,6 +9,7 @@ import { CamperTeamsRepository } from "./camper-teams.repository.js";
 import type { GuardianService } from "./guardian.service.js";
 import { requiresGuardian } from "./guardian.validation.js";
 import { basicCamperTeam } from "./registration-team.js";
+import { assignmentAudit } from "./registration-assignment-audit.js";
 
 export const guardianPendingInformation =
   "Autorização do responsável pendente: obrigatória antes do evento.";
@@ -100,6 +101,10 @@ export async function recordRegistrationDecision(
   actorId: string,
   status: RegistrationStatus,
   reason: string,
+  metadata: {
+    origin: "MANUAL" | "AUTOMATIC";
+    cause: "ADMIN_DECISION" | "PRESENCE_RESPONSE" | "ALLOCATION_AFTER_RESPONSE";
+  } = { origin: "MANUAL", cause: "ADMIN_DECISION" },
 ) {
   let confirmedWithPendingInformation = false;
   if (status === "CONFIRMED" && registration.origin === "IMPORT") {
@@ -155,7 +160,31 @@ export async function recordRegistrationDecision(
     entityId: registration.id,
   };
   await tx.auditLog.create({
-    data: { ...audit, action: `REGISTRATION_${status}` },
+    data: {
+      ...audit,
+      action: `REGISTRATION_${status}`,
+      details: {
+        version: 1,
+        historyId,
+        ...metadata,
+        ...(["REJECTED", "CANCELLED"].includes(status) &&
+        (registration.team || registration.camperTeam)
+          ? {
+              assignment: assignmentAudit(
+                registration.campaign.kind === "CAMPER"
+                  ? "CAMPER_TEAM"
+                  : "DEPARTMENT",
+                registration.campaign.kind === "CAMPER"
+                  ? registration.camperTeam
+                  : registration.team,
+                null,
+                registration.status,
+                status,
+              ),
+            }
+          : {}),
+      },
+    },
   });
   if (confirmedWithPendingInformation)
     await tx.auditLog.create({
@@ -180,6 +209,8 @@ export async function confirmFromPresence(
   registrationId: string,
   guardians?: ConfirmationGuardians,
   expectedNoticeId?: string,
+  cause:
+    "PRESENCE_RESPONSE" | "ALLOCATION_AFTER_RESPONSE" = "PRESENCE_RESPONSE",
 ) {
   const registration = await tx.registration.findUniqueOrThrow({
     where: { id: registrationId },
@@ -229,6 +260,7 @@ export async function confirmFromPresence(
     automaticActor.id,
     "CONFIRMED",
     "Confirmação automática após a resposta “Vou participar” pelo convite.",
+    { origin: "AUTOMATIC", cause },
   );
   return updated;
 }

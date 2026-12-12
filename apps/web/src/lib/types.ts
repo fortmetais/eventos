@@ -253,24 +253,60 @@ export interface RegistrationDecisionSummary {
     } | null;
   };
 }
+export type RegistrationHistorySource =
+  | "AUDIT"
+  | "STATUS"
+  | "PRESENCE"
+  | "SPIRITUALITY"
+  | "LEGACY_PRESENCE"
+  | "LEGACY_SPIRITUALITY";
+export type RegistrationHistoryActorKind =
+  "USER" | "SYSTEM" | "PARTICIPANT_LINK" | "UNKNOWN";
+export type RegistrationHistoryType =
+  | "DATA"
+  | "PHOTO"
+  | "RECEIPT"
+  | "ASSIGNMENT"
+  | "DECISION"
+  | "PRESENCE"
+  | "SPIRITUALITY";
+export type RegistrationHistoryKind =
+  | "DATA_CORRECTION"
+  | "PAYMENT_RECEIPT_ADDED"
+  | "PAYMENT_RECEIPT_REMOVED"
+  | "ASSIGNMENT_CHANGED"
+  | "DECISION_CHANGED"
+  | "PRESENCE_RESPONDED"
+  | "SPIRITUALITY_RESPONDED";
+export interface RegistrationHistoryEntry {
+  id: string;
+  key?: string;
+  source?: RegistrationHistorySource;
+  kind?: RegistrationHistoryKind;
+  types?: RegistrationHistoryType[];
+  receiptName?: string;
+  actorKind?: RegistrationHistoryActorKind;
+  actorId?: string | null;
+  createdAt: string;
+  actor: { id: string | null; name: string | null; email: string | null };
+  reason: string;
+  origin?: string;
+  cause?: string;
+  spiritualityAt?: string | null;
+  changes: {
+    field: string;
+    label: string;
+    before: Answer | null;
+    after: Answer | null;
+    beforeKnown?: boolean;
+    afterKnown?: boolean;
+  }[];
+}
+
 export interface Registration {
   photo?: { available: boolean; version: string; editable?: boolean };
   departmentCoordination?: DepartmentCoordinationSummary;
-  corrections?: {
-    id: string;
-    kind?:
-      "DATA_CORRECTION" | "PAYMENT_RECEIPT_ADDED" | "PAYMENT_RECEIPT_REMOVED";
-    receiptName?: string;
-    createdAt: string;
-    actor: { id: string; name: string | null; email: string | null };
-    reason: string;
-    changes: {
-      field: string;
-      label: string;
-      before: Answer | null;
-      after: Answer | null;
-    }[];
-  }[];
+  corrections?: RegistrationHistoryEntry[];
   spiritualityResponse?: boolean | null;
   spiritualityRespondedAt?: string | null;
   spiritualityAt?: string | null;

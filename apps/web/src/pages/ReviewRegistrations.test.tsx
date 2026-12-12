@@ -666,6 +666,13 @@ describe("Histórico de edições dentro da campanha", () => {
   }: { denied?: boolean; nextPageLost?: boolean } = {}) {
     const original = mocks.api.getMockImplementation()!;
     mocks.api.mockImplementation(async (path: string, options) => {
+      if (path.startsWith(`${base}/actors?`))
+        return {
+          items: [
+            { actorKind: "USER", actorId: "actor", name: "Ana Organizadora" },
+            { actorKind: "SYSTEM", actorId: null, name: "Sistema" },
+          ],
+        };
       if (path.startsWith(`${base}?`)) {
         if (nextPageLost && path.includes("cursor=next"))
           throw new ApiError("Evento indisponível.", 404);
@@ -702,7 +709,11 @@ describe("Histórico de edições dentro da campanha", () => {
     const panel = await screen.findByRole("tabpanel", {
       name: "Histórico de edições",
     });
-    expect(await within(panel).findByText("Ana Organizadora")).toBeVisible();
+    expect(
+      await within(panel).findByText("Ana Organizadora", {
+        selector: "strong",
+      }),
+    ).toBeVisible();
     expect(mocks.api).toHaveBeenCalledWith(
       `${base}?campaignId=campaign&q=Maria&from=2026-11-10&to=2026-11-12`,
       expect.anything(),
@@ -740,6 +751,32 @@ describe("Histórico de edições dentro da campanha", () => {
     expect(location.get("historicoDe")).toBe("2026-11-10");
     expect(location.get("historicoAte")).toBe("2026-11-12");
     expect(location.has("inscricao")).toBe(false);
+  });
+
+  it("preserva tipo e responsável na URL ao abrir e fechar uma ficha", async () => {
+    mockHistory();
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=historico&historicoTipo=DECISION&historicoResponsavel=USER%3Aactor",
+    );
+    expect(
+      await screen.findByText("Ana Organizadora", { selector: "strong" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Tipo")).toHaveValue("DECISION");
+    expect(screen.getByLabelText("Responsável")).toHaveValue("USER:actor");
+    expect(mocks.api).toHaveBeenCalledWith(
+      `${base}?campaignId=campaign&type=DECISION&actorKind=USER&actorId=actor`,
+      expect.anything(),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+    );
+    await screen.findByText("Ficha original registration");
+    fireEvent.click(screen.getByRole("button", { name: "Fechar modal" }));
+    const location = new URLSearchParams(
+      screen.getByTestId("location").textContent ?? "",
+    );
+    expect(location.get("historicoTipo")).toBe("DECISION");
+    expect(location.get("historicoResponsavel")).toBe("USER:actor");
   });
 
   it("navega até a terceira aba pelo teclado e separa o filtro de pesquisa da lista", async () => {
@@ -816,7 +853,7 @@ describe("Histórico de edições dentro da campanha", () => {
       show(
         "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=historico",
       );
-      await screen.findByText("Ana Organizadora");
+      await screen.findByText("Ana Organizadora", { selector: "strong" });
       fireEvent.click(
         screen.getByRole("button", {
           name:

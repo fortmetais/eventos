@@ -12,6 +12,8 @@ O vínculo pertence à inscrição. Assim, fichas nativas, importadas e avulsas 
 
 Em **Inscrições → Histórico de edições** e no histórico da ficha, administradores, organizadores e coordenadores gerais autorizados consultam **Comprovante adicionado** e **Comprovante removido**, com responsável, data e nome do arquivo. A consulta mantém o isolamento por organização, evento e campanha. Poder anexar comprovantes em um departamento ou equipe não concede acesso adicional ao histórico.
 
+Os filtros **Tipo → Comprovantes** e **Responsável** facilitam localizar essas ações na linha do tempo compartilhada com dados, fotos, decisões, alocações e respostas de participação/espiritualidade. As opções de responsável são obtidas somente do histórico autorizado da campanha. O contrato e os limites de autoria dos registros antigos estão descritos em [Edição e histórico das fichas](correcoes-de-fichas.md).
+
 As ações já auditadas também aparecem após a atualização. O nome do arquivo é preservado no histórico mesmo após remover o comprovante e concluir a limpeza do armazenamento. O registro histórico não permite abrir o arquivo removido e não expõe links, tokens, conteúdo do anexo ou credenciais do bucket. Essa integração reutiliza os registros existentes e não exige novo SQL ou migração.
 
 ## Configuração

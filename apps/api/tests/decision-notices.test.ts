@@ -490,6 +490,25 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       ]);
       expect(results[0].body.confirmedAt).toBeTruthy();
       expect(results[1].body.confirmedAt).toBe(results[0].body.confirmedAt);
+      const responseDates = await db.$queryRaw<{ respondedAt: Date }[]>`
+        SELECT respondido_em AS "respondedAt" FROM inscricoes.respostas_presenca_historico
+        WHERE aviso_id=${noticeId}::uuid`;
+      expect(responseDates).toHaveLength(1);
+      expect(responseDates[0].respondedAt.toISOString()).toBe(
+        results[0].body.confirmedAt,
+      );
+      const presenceHistory = await request(app)
+        .get(
+          `/api/v1/organizations/${org}/events/${eventId}/registration-corrections`,
+        )
+        .query({ campaignId, registrationId, type: "PRESENCE" })
+        .set(auth())
+        .expect(200);
+      expect(presenceHistory.body.items).toHaveLength(1);
+      expect(presenceHistory.body.items[0]).toMatchObject({
+        source: "PRESENCE",
+        createdAt: results[0].body.confirmedAt,
+      });
       expect(results.map(({ body }) => body.registrationStatus)).toEqual([
         "CONFIRMED",
         "CONFIRMED",
@@ -514,7 +533,14 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
           where: { entityId: registrationId, action: "REGISTRATION_CONFIRMED" },
         }),
       ).toEqual([
-        expect.objectContaining({ actorId: confirmations[0].actorId }),
+        expect.objectContaining({
+          actorId: confirmations[0].actorId,
+          details: expect.objectContaining({
+            historyId: confirmations[0].id,
+            origin: "AUTOMATIC",
+            cause: "PRESENCE_RESPONSE",
+          }),
+        }),
       ]);
 
       const declined = await request(app)
@@ -528,6 +554,30 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
         teamId: team.id,
       });
       expect(messages).toHaveLength(sentBefore);
+    });
+    it("preserva o instante UTC ao incorporar confirmação antiga no histórico", async () => {
+      const id = await candidate();
+      const notice = await acceptedNotice(id);
+      const previous = new Date("2026-01-12T17:00:00.000Z");
+      await db.decisionNotice.update({
+        where: { id: notice.id },
+        data: { confirmedAt: previous },
+      });
+      const declined = await request(app)
+        .post(publicPath(notice.id))
+        .send({ token: notice.token, resposta: "NAO_IREI" })
+        .expect(200);
+      const history = await db.$queryRaw<
+        { response: string; respondedAt: Date }[]
+      >`
+        SELECT resposta AS response,respondido_em AS "respondedAt" FROM inscricoes.respostas_presenca_historico
+        WHERE aviso_id=${notice.id}::uuid ORDER BY respondido_em,resposta_id`;
+      expect(history).toHaveLength(2);
+      expect(history[0]).toEqual({ response: "VOU", respondedAt: previous });
+      expect(history[1].response).toBe("NAO_IREI");
+      expect(history[1].respondedAt.toISOString()).toBe(
+        declined.body.declinedAt,
+      );
     });
     it("preserva a resposta quando falta vaga e tenta novamente sem duplicar o histórico", async () => {
       const previousEvent = await db.event.findUniqueOrThrow({
@@ -609,6 +659,30 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       await db.campaign.update({
         where: { id: campaign.id },
         data: { capacity: 2 },
+      });
+      const assignmentCount = await db.auditLog.count({
+        where: { entityId: ids[waiting], action: "DEPARTMENT_ASSIGNED" },
+      });
+      const reassigned = await request(app)
+        .put(`${base(ids[waiting])}/team`)
+        .set(auth())
+        .send({ teamId: team.id })
+        .expect(200);
+      expect(reassigned.body.status).toBe("CONFIRMED");
+      expect(
+        await db.auditLog.count({
+          where: { entityId: ids[waiting], action: "DEPARTMENT_ASSIGNED" },
+        }),
+      ).toBe(assignmentCount);
+      expect(
+        (
+          await db.auditLog.findFirstOrThrow({
+            where: { entityId: ids[waiting], action: "REGISTRATION_CONFIRMED" },
+          })
+        ).details,
+      ).toMatchObject({
+        origin: "AUTOMATIC",
+        cause: "ALLOCATION_AFTER_RESPONSE",
       });
       expect((await reply(waiting)).body).toMatchObject({
         confirmedAt: responses[waiting].body.confirmedAt,

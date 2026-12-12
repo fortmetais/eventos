@@ -31,10 +31,14 @@ import { GuardianNotice, type GuardianNoticeState } from "./GuardianNotice";
 import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
 import { RegistrationCorrection } from "./RegistrationCorrection";
 import {
-  correctionFieldValue,
   correctionHistoryLabels,
   correctionReceiptName,
-} from "./RegistrationCorrectionsHistory";
+  historyActorName,
+  historyChangeValue,
+  historyEntryKey,
+  historyEventContext,
+  registrationHistoryTimeline,
+} from "../lib/registration-history";
 import { RegistrationPaymentReceipts } from "./RegistrationPaymentReceipts";
 import { DetailSection } from "./DetailSection";
 import "./RegistrationDetail.css";
@@ -102,6 +106,9 @@ export function RegistrationDetail({
     `/organizations/${organizationId}/events`,
   );
   const registration = detail.data?.id === registrationId ? detail.data : null;
+  const activityHistory = registration
+    ? registrationHistoryTimeline(registration)
+    : [];
   const registrationEventId = registration?.campaign.event.id;
   const canAssign = canOrganizationAction(
     organizationContext,
@@ -1145,7 +1152,10 @@ export function RegistrationDetail({
                       onStateChange={onNoticeState}
                       onBusyChange={setNoticeBusy}
                       onError={onNoticeError}
-                      onChanged={onChanged}
+                      onChanged={() => {
+                        detail.refreshInBackground();
+                        onChanged();
+                      }}
                     />
                   </DetailSection>
                 )}
@@ -1219,7 +1229,7 @@ export function RegistrationDetail({
 
               <DetailSection
                 title="Histórico e vínculo"
-                summary={`${registration.history.length + (registration.corrections?.length ?? 0)} registros`}
+                summary={`${activityHistory.length} registros`}
                 {...sectionProps("history")}
               >
                 {onOpenCorrectionHistory && (
@@ -1231,26 +1241,34 @@ export function RegistrationDetail({
                     Ver histórico de edições
                   </button>
                 )}
-                {registration.corrections && (
+                {(registration.corrections || activityHistory.length > 0) && (
                   <div className="registration-detail-corrections">
                     <h4>Edições da ficha</h4>
-                    {registration.corrections.length ? (
+                    {activityHistory.length ? (
                       <ol className="registration-detail-history">
-                        {registration.corrections.map((correction) => {
+                        {activityHistory.map((correction) => {
                           const labels = correctionHistoryLabels(
                             correction.kind,
                           );
                           return (
-                            <li key={correction.id}>
-                              {labels.receipt && (
-                                <strong>{labels.action}</strong>
-                              )}
+                            <li key={historyEntryKey(correction)}>
+                              {correction.kind &&
+                                correction.kind !== "DATA_CORRECTION" && (
+                                  <strong>{labels.action}</strong>
+                                )}
                               <p>
-                                {labels.receipt && `${labels.actor} `}
+                                {correction.kind &&
+                                  correction.kind !== "DATA_CORRECTION" &&
+                                  `${labels.actor} `}
                                 <strong>
-                                  {correction.actor.name ||
-                                    correction.actor.email ||
-                                    "Organizador"}
+                                  {historyActorName(
+                                    correction.actorKind,
+                                    correction.actor.name ||
+                                      correction.actor.email ||
+                                      (correction.actorKind
+                                        ? null
+                                        : "Organizador"),
+                                  )}
                                 </strong>
                                 {" · "}
                                 {dateTime(correction.createdAt)}
@@ -1260,6 +1278,23 @@ export function RegistrationDetail({
                                   "Correção da ficha pela organização." && (
                                   <p>{correction.reason}</p>
                                 )}
+                              {historyEventContext(
+                                correction.origin,
+                                correction.cause,
+                              ) && (
+                                <p>
+                                  {historyEventContext(
+                                    correction.origin,
+                                    correction.cause,
+                                  )}
+                                </p>
+                              )}
+                              {correction.spiritualityAt && (
+                                <p>
+                                  Espiritualidade de{" "}
+                                  {dateTime(correction.spiritualityAt)}
+                                </p>
+                              )}
                               {labels.receipt ? (
                                 <p>{correctionReceiptName(correction)}</p>
                               ) : (
@@ -1269,10 +1304,20 @@ export function RegistrationDetail({
                                       <dt>{change.label}</dt>
                                       <dd>
                                         <span>Antes: </span>
-                                        {correctionFieldValue(change.before)}
+                                        {historyChangeValue(
+                                          change,
+                                          change.before,
+                                          "before",
+                                          registration.campaign.kind,
+                                        )}
                                         <br />
                                         <span>Depois: </span>
-                                        {correctionFieldValue(change.after)}
+                                        {historyChangeValue(
+                                          change,
+                                          change.after,
+                                          "after",
+                                          registration.campaign.kind,
+                                        )}
                                       </dd>
                                     </div>
                                   ))}
@@ -1287,17 +1332,7 @@ export function RegistrationDetail({
                     )}
                   </div>
                 )}
-                {registration.history.length ? (
-                  <ol className="registration-detail-history">
-                    {registration.history.map((item) => (
-                      <li key={item.id}>
-                        <strong>{statusLabels[item.toStatus]}</strong> ·{" "}
-                        {dateTime(item.createdAt)}
-                        <p>{item.reason}</p>
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
+                {!activityHistory.length && !registration.corrections && (
                   <p>Aguardando a primeira análise.</p>
                 )}
                 {canLinkAccount && !registration.accountId && (

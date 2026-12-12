@@ -310,6 +310,20 @@ const url = process.env.TEST_DEPARTMENT_DATABASE_URL;
       ]);
       const winner = outcomes[0].status === 200 ? first.id : second.id;
       await assign(winner, blueTeam).expect(200);
+      const assignments = await db.auditLog.findMany({
+        where: { entityId: winner, action: "CAMPER_TEAM_ASSIGNED" },
+      });
+      expect(assignments).toHaveLength(1);
+      expect(assignments[0].details).toMatchObject({
+        version: 1,
+        assignment: {
+          kind: "CAMPER_TEAM",
+          before: { id: null, name: null },
+          after: { id: blueTeam, name: "AZUL" },
+          beforeMode: "NONE",
+          afterMode: "ALLOCATED",
+        },
+      });
       expect(
         await db.registration.count({
           where: {

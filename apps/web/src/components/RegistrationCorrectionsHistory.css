@@ -5,7 +5,7 @@
 
 .correction-history-filters {
   display: grid;
-  grid-template-columns: minmax(10rem, 1fr) repeat(2, minmax(8.5rem, auto)) auto;
+  grid-template-columns: minmax(10rem, 1.5fr) repeat(2, minmax(8rem, 1fr));
   align-items: end;
   gap: 0.75rem;
 }
@@ -14,8 +14,28 @@
   margin-bottom: 0;
 }
 
-.correction-history-filters input {
+.correction-history-filters input,
+.correction-history-filters select {
   min-width: 0;
+  width: 100%;
+}
+
+.correction-history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.correction-history-header > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875em;
+}
+
+.correction-history-types {
+  margin-top: 0.35rem !important;
 }
 
 .correction-history-actions,

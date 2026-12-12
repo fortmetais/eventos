@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   spiritualityStartsAt: "2026-11-14T17:00:00Z" as string | null,
   decisionSummary: undefined as Record<string, unknown> | undefined,
   corrections: [] as NonNullable<Registration["corrections"]>,
+  history: [] as Registration["history"],
 }));
 vi.mock("../lib/api", () => ({
   api: mocks.api,
@@ -145,7 +146,7 @@ vi.mock("../lib/hooks", () => ({
                 answers: {},
                 ...mocks.snapshot,
               },
-              history: [],
+              history: mocks.history,
               corrections: mocks.corrections,
               campaign: {
                 id: "campaign",
@@ -200,6 +201,7 @@ beforeEach(() => {
   mocks.authorization = undefined;
   mocks.loading = false;
   mocks.corrections = [];
+  mocks.history = [];
   mocks.api.mockResolvedValue({
     url: "https://example.test/photo.webp",
     status: "APPROVED",
@@ -1059,6 +1061,70 @@ describe("Ficha completa extraída", () => {
       expect(within(region).queryByText("Depois:")).not.toBeInTheDocument();
     },
   );
+
+  it("unifica a sequência da ficha sem duplicar STATUS e preserva registros legados sem mudança de decisão", () => {
+    mocks.history = [
+      {
+        id: "status-one",
+        fromStatus: "APPROVED",
+        toStatus: "CONFIRMED",
+        reason: "Confirmação da vaga",
+        createdAt: "2026-12-12T15:00:00Z",
+      },
+      {
+        id: "legacy-photo",
+        fromStatus: "APPROVED",
+        toStatus: "APPROVED",
+        reason: "Foto atualizada anteriormente.",
+        createdAt: "2026-12-11T15:00:00Z",
+      },
+    ];
+    mocks.corrections = [
+      {
+        id: "status-one",
+        source: "STATUS",
+        kind: "DECISION_CHANGED",
+        actorKind: "SYSTEM",
+        origin: "AUTOMATIC",
+        cause: "PRESENCE_RESPONSE",
+        actor: { id: null, name: null, email: null },
+        reason: "Confirmação da vaga",
+        createdAt: "2026-12-12T15:00:00Z",
+        changes: [
+          {
+            field: "status",
+            label: "Decisão",
+            before: "APPROVED",
+            after: "CONFIRMED",
+          },
+        ],
+      },
+    ];
+    render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={vi.fn()}
+      />,
+    );
+    expand("Histórico e vínculo");
+    const region = screen.getByRole("region", { name: "Histórico e vínculo" });
+    expect(within(region).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(region).getAllByText("Decisão alterada")).toHaveLength(1);
+    expect(within(region).getByText("Sistema")).toBeVisible();
+    expect(region).toHaveTextContent("Antes: AceitaDepois: Confirmada");
+    expect(
+      within(region).getByText(
+        "Confirmação automática após a resposta Vou participar.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(region).getByText("Foto atualizada anteriormente."),
+    ).toBeVisible();
+    expect(
+      within(region).getByText("Responsável não registrado"),
+    ).toBeVisible();
+  });
 
   it("apresenta automaticamente autor, data e valores antes/depois no histórico de edições", () => {
     mocks.corrections = [

@@ -6,73 +6,130 @@ import type { FormConfig } from "../events/events.validation.js";
 import {
   displayRegistrationHistoryChanges,
   registrationCorrectionDetailsReady,
+  registrationHistoryActor,
+  registrationHistoryMetadata,
+  type RegistrationHistoryRecord,
 } from "./registration-corrections-history.js";
 import {
   registrationHistorySource,
-  type RegistrationHistoryKind,
+  registrationHistorySources,
+  registrationHistoryTypes,
+  registrationHistoryActorKinds,
+  registrationHistoryActorKindSql,
+  type RegistrationHistorySource,
 } from "./registration-history-source.js";
 import {
   normalizeNameSql,
   normalizeSearch,
 } from "./registrations.repository.js";
 
-const pageSize = 20;
-const batchSize = 40;
+const pageSize = 20,
+  batchSize = 40;
 const campaignQuery = z.object({ campaignId: id });
 const calendarDay = z.iso.date().refine((value) => !value.startsWith("0000-"));
-const listQuery = campaignQuery
+const actorsQuery = campaignQuery.extend({ registrationId: id.optional() });
+const listQuery = actorsQuery
   .extend({
     q: z.string().trim().max(120).optional(),
     from: calendarDay.optional(),
     to: calendarDay.optional(),
-    registrationId: id.optional(),
+    type: z.enum(registrationHistoryTypes).optional(),
+    actorKind: z.enum(registrationHistoryActorKinds).optional(),
+    actorId: id.optional(),
     cursor: z
       .string()
       .regex(/^[A-Za-z0-9_-]+$/)
-      .max(128)
+      .max(256)
       .optional(),
   })
   .refine(({ from, to }) => !from || !to || from <= to, {
     path: ["to"],
     message: "Informe uma data final igual ou posterior à inicial.",
-  });
-const cursorValue = z.object({
-  createdAt: z.iso.datetime().refine((value) => !value.startsWith("0000-")),
-  id,
-});
-
-type Position = { createdAt: Date; id: string };
-type CorrectionRow = Position & {
+  })
+  .refine(
+    ({ actorId, actorKind }) =>
+      !actorId || !actorKind || actorKind === "USER" || actorKind === "SYSTEM",
+    {
+      path: ["actorId"],
+      message: "Este tipo de responsável não possui uma conta para filtrar.",
+    },
+  );
+const cursorDate = z.iso
+  .datetime()
+  .refine((value) => !value.startsWith("0000-"));
+const cursorValue = z.union([
+  z
+    .object({
+      v: z.literal(2),
+      createdAt: cursorDate,
+      source: z.enum(registrationHistorySources),
+      id,
+    })
+    .strict(),
+  z.object({ createdAt: cursorDate, id }).strict(),
+]);
+type Position = {
+  createdAt: Date;
+  source: RegistrationHistorySource;
+  id: string;
+};
+type HistoryRow = RegistrationHistoryRecord & {
   registrationId: string;
   participantName: string;
   protocol: string;
-  actorName: string | null;
   config: FormConfig;
-  changes: unknown;
-  kind: RegistrationHistoryKind;
-  receiptName: string | null;
 };
 
-function parseCursor(cursor: string | undefined): Position | undefined {
+export function parseRegistrationHistoryCursor(
+  cursor: string | undefined,
+): Position | undefined {
   if (!cursor) return;
-  let input: unknown;
+  let value: unknown;
   try {
-    input = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  } catch {
-    // Report the same error for malformed and semantically invalid cursors.
-  }
-  const decoded = cursorValue.safeParse(input);
+    value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+  } catch {}
+  const decoded = cursorValue.safeParse(value);
   assert(decoded.success, 422, "Página do histórico inválida.");
-  return { createdAt: new Date(decoded.data.createdAt), id: decoded.data.id };
+  return {
+    createdAt: new Date(decoded.data.createdAt),
+    id: decoded.data.id,
+    source: "source" in decoded.data ? decoded.data.source : "AUDIT",
+  };
 }
-
-function encodeCursor({ createdAt, id }: Position) {
-  return Buffer.from(JSON.stringify({ createdAt, id })).toString("base64url");
+function encodeCursor({ createdAt, source, id }: Position) {
+  return Buffer.from(JSON.stringify({ v: 2, createdAt, source, id })).toString(
+    "base64url",
+  );
 }
-
-function localDayStart(day: string, endOfRange = false) {
-  return Prisma.sql`((${day}::date ${endOfRange ? Prisma.sql`+ 1` : Prisma.empty})::timestamp
+function cursorClause(after: Position | undefined) {
+  return after
+    ? Prisma.sql`AND (a.criado_em,a.source COLLATE "C",a.entry_id)<
+    (${after.createdAt.toISOString().slice(0, -1)}::timestamp,${after.source}::text COLLATE "C",${after.id}::uuid)`
+    : Prisma.empty;
+}
+function localDayStart(day: string, end = false) {
+  return Prisma.sql`((${day}::date ${end ? Prisma.sql`+ 1` : Prisma.empty})::timestamp
     AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'UTC'`;
+}
+function typeClause(type: z.infer<typeof listQuery>["type"]): Prisma.Sql {
+  if (!type) return Prisma.sql`TRUE`;
+  switch (type) {
+    case "DATA":
+      return Prisma.sql`a.kind='DATA_CORRECTION' AND a.changes-'photo'<>'{}'::jsonb`;
+    case "PHOTO":
+      return Prisma.sql`a.kind='DATA_CORRECTION' AND a.changes?'photo'`;
+    case "RECEIPT":
+      return Prisma.sql`a.kind IN ('PAYMENT_RECEIPT_ADDED','PAYMENT_RECEIPT_REMOVED')`;
+    case "ASSIGNMENT":
+      return Prisma.sql`(a.kind='ASSIGNMENT_CHANGED' OR
+      (a.kind='DECISION_CHANGED' AND jsonb_typeof(a.payload->'assignment')='object' AND a.payload->'assignment'<>'{}'::jsonb))`;
+    case "DECISION":
+      return Prisma.sql`a.kind='DECISION_CHANGED'`;
+    case "PRESENCE":
+      return Prisma.sql`a.kind='PRESENCE_RESPONDED'`;
+    case "SPIRITUALITY":
+      return Prisma.sql`a.kind='SPIRITUALITY_RESPONDED'`;
+  }
 }
 
 export class RegistrationCorrectionFeed {
@@ -80,7 +137,6 @@ export class RegistrationCorrectionFeed {
     private db: PrismaClient,
     private volunteersOnly: boolean,
   ) {}
-
   private async scope(
     organizationId: string,
     eventId: string,
@@ -101,89 +157,77 @@ export class RegistrationCorrectionFeed {
       "O histórico de correções aguarda a atualização 21 do banco.",
       "REGISTRATION_CORRECTION_SETUP_REQUIRED",
     );
-    return Prisma.sql`a.organizacao_id = ${organizationId}::uuid
-      AND e.organizacao_id = a.organizacao_id
-      AND c.evento_id = ${eventId}::uuid
-      AND r.campanha_id = ${campaign.id}::uuid`;
+    return Prisma.sql`a.organizacao_id=${organizationId}::uuid AND e.organizacao_id=a.organizacao_id
+      AND c.evento_id=${eventId}::uuid AND r.campanha_id=${campaign.id}::uuid`;
   }
-
   private query(where: Prisma.Sql, limit: number, source: Prisma.Sql) {
-    return this.db.$queryRaw<CorrectionRow[]>`
-      SELECT a.auditoria_id::text AS id, a.criado_em AS "createdAt",
-        r.inscricao_id::text AS "registrationId", r.protocolo AS protocol,
-        p.nome AS "participantName", f.configuracao AS config,
-        CASE WHEN jsonb_typeof(actor.perfil->'name') = 'string'
-            AND btrim(actor.perfil->>'name')<>''
-          THEN actor.perfil->>'name'
-          WHEN a.kind<>'DATA_CORRECTION' THEN actor.email END AS "actorName",
-        a.changes, a.kind, a.receipt_name AS "receiptName"
+    return this.db.$queryRaw<HistoryRow[]>`
+      SELECT a.entry_id::text AS id,a.criado_em AS "createdAt",a.source,
+        r.inscricao_id::text AS "registrationId",r.protocolo AS protocol,
+        p.nome AS "participantName",f.configuracao AS config,
+        a.autor_id::text AS "actorId",actor.email AS "actorEmail",
+        CASE WHEN jsonb_typeof(actor.perfil->'name')='string' THEN actor.perfil->>'name' END AS "actorName",
+        ${registrationHistoryActorKindSql} AS "actorKind",
+        a.changes,a.kind,a.receipt_name AS "receiptName",a.reason,a.payload
       FROM ${source}
-      JOIN inscricoes.inscricoes r ON r.inscricao_id::text = a.inscricao_id
-      JOIN inscricoes.versoes_ficha f ON f.versao_ficha_id = r.versao_ficha_id
-        AND f.campanha_id = r.campanha_id
-      JOIN eventos.campanhas c ON c.campanha_id = r.campanha_id
-      JOIN eventos.eventos e ON e.evento_id = c.evento_id
-      JOIN pessoas.pessoas p ON p.pessoa_id = r.pessoa_id
-        AND p.organizacao_id = e.organizacao_id
-      JOIN acesso.contas actor ON actor.conta_id = a.autor_id
+      JOIN inscricoes.inscricoes r ON r.inscricao_id::text=a.inscricao_id
+      JOIN inscricoes.versoes_ficha f ON f.versao_ficha_id=r.versao_ficha_id AND f.campanha_id=r.campanha_id
+      JOIN eventos.campanhas c ON c.campanha_id=r.campanha_id
+      JOIN eventos.eventos e ON e.evento_id=c.evento_id
+      JOIN pessoas.pessoas p ON p.pessoa_id=r.pessoa_id AND p.organizacao_id=e.organizacao_id
+      LEFT JOIN acesso.contas actor ON actor.conta_id=a.autor_id
       WHERE ${where}
-      ORDER BY a.criado_em DESC, a.auditoria_id DESC
-      LIMIT ${limit}`;
+      ORDER BY a.criado_em DESC,a.source COLLATE "C" DESC,a.entry_id DESC LIMIT ${limit}`;
   }
-
   async list(organizationId: string, eventId: string, input: unknown) {
     const filters = listQuery.parse(input);
-    let after = parseCursor(filters.cursor);
+    let after = parseRegistrationHistoryCursor(filters.cursor);
     const scope = await this.scope(organizationId, eventId, filters.campaignId);
     const source = await registrationHistorySource(this.db);
-    const clauses = [scope];
+    const clauses = [scope, typeClause(filters.type)];
     if (filters.registrationId)
+      clauses.push(Prisma.sql`r.inscricao_id=${filters.registrationId}::uuid`);
+    if (filters.actorKind)
       clauses.push(
-        Prisma.sql`r.inscricao_id = ${filters.registrationId}::uuid`,
+        Prisma.sql`${registrationHistoryActorKindSql}=${filters.actorKind}`,
       );
+    if (filters.actorId)
+      clauses.push(Prisma.sql`a.autor_id=${filters.actorId}::uuid AND
+        ${registrationHistoryActorKindSql} IN ('USER','SYSTEM')`);
     if (filters.q) {
-      const name = normalizeNameSql(Prisma.sql`p.nome`);
-      const search = normalizeSearch(filters.q);
-      clauses.push(Prisma.sql`(strpos(${name}, ${search}) > 0
-        OR strpos(lower(r.protocolo), ${search}) > 0)`);
+      const name = normalizeNameSql(Prisma.sql`p.nome`),
+        search = normalizeSearch(filters.q);
+      clauses.push(
+        Prisma.sql`(strpos(${name},${search})>0 OR strpos(lower(r.protocolo),${search})>0)`,
+      );
     }
     if (filters.from)
-      clauses.push(Prisma.sql`a.criado_em >= (${localDayStart(filters.from)})`);
+      clauses.push(Prisma.sql`a.criado_em>=(${localDayStart(filters.from)})`);
     if (filters.to)
       clauses.push(
-        Prisma.sql`a.criado_em < (${localDayStart(filters.to, true)})`,
+        Prisma.sql`a.criado_em<(${localDayStart(filters.to, true)})`,
       );
-
     const items = [];
-    // Validate changes before counting them toward the page. Older or malformed
-    // events with only protected fields never affect the visible page size.
     do {
-      const cursorFilter = after
-        ? Prisma.sql`AND (a.criado_em, a.auditoria_id) < (${after.createdAt.toISOString().slice(0, -1)}::timestamp, ${after.id}::uuid)`
-        : Prisma.empty;
       const rows = await this.query(
-        Prisma.sql`${Prisma.join(clauses, " AND ")} ${cursorFilter}`,
+        Prisma.sql`${Prisma.join(clauses, " AND ")} ${cursorClause(after)}`,
         batchSize,
         source,
       );
       for (const row of rows) {
-        const fields = displayRegistrationHistoryChanges(row.config, row).map(
-          ({ label }) => label,
-        );
-        if (!fields.length) continue;
+        const changes = displayRegistrationHistoryChanges(row.config, row);
+        if (!changes.length) continue;
+        const metadata = registrationHistoryMetadata(row, changes);
+        if (filters.type && !metadata.types.includes(filters.type)) continue;
         items.push({
           id: row.id,
           registrationId: row.registrationId,
           participantName: row.participantName,
           protocol: row.protocol,
-          actorName:
-            row.actorName?.trim().slice(0, 150) || "Conta da organização",
+          actorName: registrationHistoryActor(row).name,
           createdAt: row.createdAt,
-          fields,
-          kind: row.kind,
-          ...(row.kind === "DATA_CORRECTION"
-            ? {}
-            : { receiptName: row.receiptName! }),
+          fields: changes.map(({ label }) => label),
+          ...metadata,
         });
         if (items.length > pageSize) {
           items.pop();
@@ -194,18 +238,19 @@ export class RegistrationCorrectionFeed {
     } while (after);
     return { items, nextCursor: null };
   }
-
   async detail(
     organizationId: string,
     eventId: string,
-    auditId: string,
+    eventIdOrAuditId: string,
     input: unknown,
   ) {
-    const { campaignId } = campaignQuery.parse(input);
-    const scope = await this.scope(organizationId, eventId, campaignId);
+    const filters = campaignQuery
+      .extend({ source: z.enum(registrationHistorySources).default("AUDIT") })
+      .parse(input);
+    const scope = await this.scope(organizationId, eventId, filters.campaignId);
     const source = await registrationHistorySource(this.db);
     const [row] = await this.query(
-      Prisma.sql`${scope} AND a.auditoria_id = ${auditId}::uuid`,
+      Prisma.sql`${scope} AND a.entry_id=${eventIdOrAuditId}::uuid AND a.source=${filters.source}`,
       1,
       source,
     );
@@ -216,10 +261,51 @@ export class RegistrationCorrectionFeed {
     return {
       id: row.id,
       changes,
-      kind: row.kind,
-      ...(row.kind === "DATA_CORRECTION"
-        ? {}
-        : { receiptName: row.receiptName! }),
+      ...registrationHistoryMetadata(row, changes),
+    };
+  }
+  /** All visible actors in the authorized context, never only the current page. */
+  async actors(organizationId: string, eventId: string, input: unknown) {
+    const filters = actorsQuery.parse(input);
+    const scope = await this.scope(organizationId, eventId, filters.campaignId);
+    const source = await registrationHistorySource(this.db);
+    const registration = filters.registrationId
+      ? Prisma.sql`AND r.inscricao_id=${filters.registrationId}::uuid`
+      : Prisma.empty;
+    const actors = new Map<
+      string,
+      {
+        actorKind: RegistrationHistoryRecord["actorKind"];
+        actorId: string | null;
+        name: string;
+      }
+    >();
+    let after: Position | undefined;
+    do {
+      const rows = await this.query(
+        Prisma.sql`${scope} ${registration} ${cursorClause(after)}`,
+        200,
+        source,
+      );
+      for (const row of rows) {
+        if (!displayRegistrationHistoryChanges(row.config, row).length)
+          continue;
+        const actor = registrationHistoryActor(row);
+        actors.set(`${row.actorKind}:${actor.id ?? ""}`, {
+          actorKind: row.actorKind,
+          actorId: actor.id,
+          name: actor.name,
+        });
+      }
+      after = rows.length === 200 ? rows.at(-1) : undefined;
+    } while (after);
+    return {
+      items: [...actors.values()].sort(
+        (a, b) =>
+          a.name.localeCompare(b.name, "pt-BR") ||
+          a.actorKind.localeCompare(b.actorKind) ||
+          String(a.actorId).localeCompare(String(b.actorId)),
+      ),
     };
   }
 }

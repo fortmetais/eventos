@@ -306,6 +306,10 @@ try {
         actorName: "Secretaria de Teste",
         createdAt: "2026-11-12T15:00:00.000Z",
         fields: ["Nome completo"],
+        source: "AUDIT",
+        actorKind: "USER",
+        actorId: user.id,
+        types: ["DATA"],
       },
       {
         id: "00000000-0000-4000-8000-000000000042",
@@ -315,6 +319,10 @@ try {
         actorName: "Coordenação de Teste",
         createdAt: "2026-11-11T15:00:00.000Z",
         fields: ["Cidade"],
+        source: "AUDIT",
+        actorKind: "USER",
+        actorId: user.id,
+        types: ["DATA"],
       },
     ];
     if (historyOnly) {
@@ -343,11 +351,18 @@ try {
           kind,
           receiptName: name,
           fields: ["Comprovante de pagamento"],
+          source: "AUDIT",
+          actorKind: "USER",
+          actorId: user.id,
+          types: ["RECEIPT"],
         };
         corrections.push(entry);
         rows[index].corrections = [
           {
             id: entry.id,
+            source: entry.source,
+            actorKind: entry.actorKind,
+            actorId: entry.actorId,
             createdAt,
             actor: {
               id: user.id,
@@ -367,6 +382,93 @@ try {
             ],
           },
         ];
+      }
+      const activityFixtures = [
+        {
+          source: "AUDIT",
+          kind: "ASSIGNMENT_CHANGED",
+          types: ["ASSIGNMENT"],
+          actorKind: "USER",
+          actorId: user.id,
+          actorName: "Organizadora de Teste",
+          changes: [
+            {
+              field: "team",
+              label: "Departamento",
+              before: "ANJOS",
+              after: "SECRETARIA",
+            },
+          ],
+        },
+        {
+          source: "STATUS",
+          kind: "DECISION_CHANGED",
+          types: ["DECISION"],
+          actorKind: "SYSTEM",
+          actorId: "3e303ff1-5e1a-557a-8420-5ec1e858278e",
+          actorName: "Sistema FAC",
+          origin: "AUTOMATIC",
+          cause: "PRESENCE_RESPONSE",
+          changes: [
+            {
+              field: "status",
+              label: "Decisão",
+              before: "Aceita",
+              after: "Confirmada",
+            },
+          ],
+        },
+        {
+          source: "PRESENCE",
+          kind: "PRESENCE_RESPONDED",
+          types: ["PRESENCE"],
+          actorKind: "PARTICIPANT_LINK",
+          actorId: null,
+          actorName: "Resposta pelo link pessoal",
+          changes: [
+            {
+              field: "presence",
+              label: "Participação no evento",
+              before: "Não irei",
+              after: "Vou participar",
+            },
+          ],
+        },
+        {
+          source: "SPIRITUALITY",
+          kind: "SPIRITUALITY_RESPONDED",
+          types: ["SPIRITUALITY"],
+          actorKind: "PARTICIPANT_LINK",
+          actorId: null,
+          actorName: "Resposta pelo link pessoal",
+          spiritualityAt: "2026-11-14T17:00:00.000Z",
+          changes: [
+            {
+              field: "spirituality",
+              label: "Espiritualidade",
+              before: null,
+              after: "Sim",
+            },
+          ],
+        },
+      ];
+      for (const [index, fixture] of activityFixtures.entries()) {
+        const entry = {
+          ...fixture,
+          id: `00000000-0000-4000-8000-00000000005${index}`,
+          registrationId: rows[0].id,
+          participantName: people[0],
+          protocol: rows[0].protocol,
+          createdAt: `2026-11-${14 + index}T15:00:00.000Z`,
+          fields: fixture.changes.map(({ label }) => label),
+        };
+        corrections.push(entry);
+        rows[0].corrections ??= [];
+        rows[0].corrections.push({
+          ...entry,
+          reason: "Registro fictício do histórico.",
+          actor: { id: fixture.actorId, name: fixture.actorName, email: null },
+        });
       }
     }
     const previousName = "Ágata da Silva (valor anterior)";
@@ -673,16 +775,50 @@ try {
         const id = url.pathname.slice(historyBase.length + 1);
         historyRequests.push({ id, params });
         if (!specialAccessAllowed) return json(route, {}, 403);
+        if (id === "actors")
+          return json(route, {
+            items: [
+              {
+                actorKind: "USER",
+                actorId: user.id,
+                name: "Organizadora de Teste",
+              },
+              {
+                actorKind: "SYSTEM",
+                actorId: "3e303ff1-5e1a-557a-8420-5ec1e858278e",
+                name: "Sistema FAC",
+              },
+              {
+                actorKind: "PARTICIPANT_LINK",
+                actorId: null,
+                name: "Resposta pelo link pessoal",
+              },
+            ],
+          });
         if (id) {
-          const entry = corrections.find((item) => item.id === id);
+          const entry = corrections.find(
+            (item) =>
+              item.id === id &&
+              item.source === (params.get("source") ?? "AUDIT"),
+          );
           assert(entry, "Registro do histórico deve existir");
           if (entry.kind)
             return json(route, {
               id,
+              source: entry.source,
+              actorKind: entry.actorKind,
+              actorId: entry.actorId,
               kind: entry.kind,
               receiptName: entry.receiptName,
-              changes: rows.find((row) => row.id === entry.registrationId)
-                .corrections[0].changes,
+              origin: entry.origin,
+              cause: entry.cause,
+              spiritualityAt: entry.spiritualityAt,
+              changes: rows
+                .find((row) => row.id === entry.registrationId)
+                .corrections.find(
+                  (record) =>
+                    record.id === id && record.source === entry.source,
+                ).changes,
             });
           return json(route, {
             id,
@@ -700,6 +836,9 @@ try {
         const from = params.get("from");
         const to = params.get("to");
         const registrationId = params.get("registrationId");
+        const type = params.get("type");
+        const actorKind = params.get("actorKind");
+        const actorId = params.get("actorId");
         const items = corrections.filter((entry) => {
           const date = entry.createdAt.slice(0, 10);
           return (
@@ -709,6 +848,9 @@ try {
                 .includes(q)) &&
             (!from || date >= from) &&
             (!to || date <= to) &&
+            (!type || entry.types.includes(type)) &&
+            (!actorKind || entry.actorKind === actorKind) &&
+            (!actorId || entry.actorId === actorId) &&
             (!registrationId || entry.registrationId === registrationId)
           );
         });
@@ -1211,6 +1353,39 @@ try {
         await expect(removedReceipt.locator("time")).toHaveText(
           /13\/11\/2026.*14:30/,
         );
+        const assignmentCard = historyPanel
+          .getByRole("listitem")
+          .filter({ hasText: "Departamento / equipe alterado" });
+        // Locate mixed-source cards by their category, never by a shared UUID alone.
+        const presenceCard = historyPanel
+          .getByRole("listitem")
+          .filter({ hasText: "Resposta de participação" });
+        const spiritualityCard = historyPanel
+          .getByRole("listitem")
+          .filter({ hasText: "Resposta da espiritualidade" });
+        await expect(assignmentCard).toBeVisible();
+        await assignmentCard
+          .getByRole("button", {
+            name: `Ver alterações de ${people[0]}`,
+          })
+          .click();
+        await expect(
+          assignmentCard.getByText("ANJOS", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          assignmentCard.getByText("SECRETARIA", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          presenceCard.getByText("Participante pelo link", { exact: true }),
+        ).toBeVisible();
+        await expect(spiritualityCard).toBeVisible();
+        assert(
+          historyRequests.some(
+            ({ id, params }) =>
+              id === "00000000-0000-4000-8000-000000000050" &&
+              params.get("source") === "AUDIT",
+          ),
+        );
         for (const [card, participant, label] of [
           [addedReceipt, people[2], "Comprovante adicionado"],
           [removedReceipt, people[3], "Comprovante removido"],
@@ -1364,6 +1539,74 @@ try {
             ),
           )
           .toBe(true);
+        await page.goto(`${registrationsUrl}&aba=historico`);
+        await historyPanel
+          .getByLabel("Tipo", { exact: true })
+          .selectOption("SPIRITUALITY");
+        await historyPanel
+          .getByLabel("Responsável", { exact: true })
+          .selectOption("PARTICIPANT_LINK");
+        await historyPanel
+          .getByRole("button", { name: "Filtrar", exact: true })
+          .click();
+        await expect(page).toHaveURL(
+          (url) =>
+            url.searchParams.get("historicoTipo") === "SPIRITUALITY" &&
+            url.searchParams.get("historicoResponsavel") === "PARTICIPANT_LINK",
+        );
+        await expect(spiritualityCard).toBeVisible();
+        await expect(presenceCard).toHaveCount(0);
+        await expect(addedReceipt).toHaveCount(0);
+        assert(
+          historyRequests.some(
+            ({ id, params }) =>
+              !id &&
+              params.get("type") === "SPIRITUALITY" &&
+              params.get("actorKind") === "PARTICIPANT_LINK",
+          ),
+        );
+        await page.reload();
+        await expect(
+          historyPanel.getByLabel("Tipo", { exact: true }),
+        ).toHaveValue("SPIRITUALITY");
+        await expect(
+          historyPanel.getByLabel("Responsável", { exact: true }),
+        ).toHaveValue("PARTICIPANT_LINK");
+        const unsavedSearch = historyPanel.getByLabel("Nome ou protocolo", {
+          exact: true,
+        });
+        if (browserEngine === "webkit") await unsavedSearch.tap();
+        await unsavedSearch.fill("Busca ainda não aplicada");
+        corrections.unshift({
+          ...corrections.find((entry) => entry.source === "SPIRITUALITY"),
+          id: "00000000-0000-4000-8000-000000000099",
+          createdAt: "2026-11-18T15:00:00.000Z",
+        });
+        await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+        await expect(
+          historyPanel.getByText(
+            "Há novas alterações. Atualize para exibi-las.",
+          ),
+        ).toBeVisible();
+        await expect(unsavedSearch).toHaveValue("Busca ainda não aplicada");
+        await expect(historyPanel.getByRole("listitem")).toHaveCount(1);
+        await historyPanel
+          .getByRole("button", { name: "Atualizar histórico", exact: true })
+          .click();
+        await expect(
+          historyPanel.getByText(
+            "Há novas alterações. Atualize para exibi-las.",
+          ),
+        ).toHaveCount(0);
+        await expect(unsavedSearch).toHaveValue("Busca ainda não aplicada");
+        await historyPanel
+          .getByRole("button", { name: "Carregar mais", exact: true })
+          .click();
+        await expect(historyPanel.getByRole("listitem")).toHaveCount(2);
+        await page.screenshot({
+          path: `.local/screenshots/review-operational-history-${screenshotLabel}.png`,
+          fullPage: true,
+        });
         specialAccessAllowed = false;
         const permittedReadCount = historyRequests.length;
         await page.goto(`${registrationsUrl}&aba=historico`);

@@ -355,6 +355,20 @@ const url = process.env.TEST_DEPARTMENT_DATABASE_URL;
           where: { teamId, status: { in: ["APPROVED", "CONFIRMED"] } },
         }),
       ).toBe(1);
+      const assignments = await db.auditLog.findMany({
+        where: { entityId: candidates[0], action: "DEPARTMENT_ASSIGNED" },
+      });
+      expect(assignments).toHaveLength(1);
+      expect(assignments[0].details).toMatchObject({
+        version: 1,
+        assignment: {
+          kind: "DEPARTMENT",
+          before: { id: null, name: null },
+          after: { id: teamId, name: expect.any(String) },
+          beforeMode: "NONE",
+          afterMode: "ALLOCATED",
+        },
+      });
     });
     it("indica antes de aceitar sem reservar, preserva ao analisar e disputa a vaga somente no aceite", async () => {
       const team = await db.team.create({
@@ -429,6 +443,27 @@ const url = process.env.TEST_DEPARTMENT_DATABASE_URL;
         (await db.registration.findUniqueOrThrow({ where: { id: winner } }))
           .teamId,
       ).toBeNull();
+      const rejection = await db.statusHistory.findFirstOrThrow({
+        where: { registrationId: winner, toStatus: "REJECTED" },
+      });
+      expect(
+        (
+          await db.auditLog.findFirstOrThrow({
+            where: { entityId: winner, action: "REGISTRATION_REJECTED" },
+          })
+        ).details,
+      ).toMatchObject({
+        historyId: rejection.id,
+        origin: "MANUAL",
+        cause: "ADMIN_DECISION",
+        assignment: {
+          kind: "DEPARTMENT",
+          before: { id: team.id, name: "PRÉVIA" },
+          after: { id: null, name: null },
+          beforeMode: "ALLOCATED",
+          afterMode: "NONE",
+        },
+      });
       await request(app)
         .patch(`${registrationPath(loser)}/status`)
         .set(auth())

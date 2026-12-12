@@ -91,6 +91,20 @@ export function registrationsRoutes(
     );
   });
   r.get(
+    `${correctionHistory}/actors`,
+    auth,
+    readCorrections,
+    async (req, res) => {
+      res.json(
+        await correctionFeed.actors(
+          param(req, "organizationId"),
+          param(req, "eventId"),
+          req.query,
+        ),
+      );
+    },
+  );
+  r.get(
     `${correctionHistory}/:auditId`,
     auth,
     readCorrections,
