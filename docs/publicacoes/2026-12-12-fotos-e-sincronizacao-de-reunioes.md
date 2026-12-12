@@ -16,6 +16,7 @@
 - Trocas dentro de uma reunião conjunta preservam a mesma linha, presença e observação. Saídas da composição vigente são arquivadas com evidências e auditoria; a presença não é copiada para outra reunião.
 - A conclusão sincroniza e congela a composição na mesma transação. Reuniões concluídas ou canceladas não acompanham alocações posteriores. Reabrir retoma a sincronização.
 - Reuniões de coordenadores mantêm a escolha explícita de participantes.
+- Salvar uma observação logo após marcar presença usa a revisão atual quando o texto-base não mudou. Alterações reais de texto por outro gestor continuam exigindo revisão explícita; o rascunho não é sobrescrito silenciosamente.
 
 ## Antes de publicar na produção
 
@@ -46,7 +47,7 @@ Instalações novas por Prisma usam a migration `202612120001_open_meeting_roste
 ## Validações locais
 
 - Banco PostgreSQL descartável: instalação por migrations, SQL manual e reaplicação; 868 testes da API aprovados. Nenhuma base existente foi utilizada.
-- Interface: 776 testes na verificação geral, mais a verificação final de 34 casos focados, incluindo edição desfeita de observação, atualização automática e proteção de texto pendente.
+- Interface: 777 testes na verificação completa, incluindo edição desfeita de observação, atualização automática e proteção de texto pendente. Os 31 casos focados de reuniões também conferem revisão atual após presença e conflito preservado quando outro gestor altera a observação.
 - Tipos, compilação, dependências e inicialização pelo carregador da Hostinger aprovados.
 - Navegador Chromium com serviços fictícios: computador e telas de 320, 390 e 430 pixels; fotos, troca de seção ao retornar, presença preservada, impressão, filtros e rolagem.
 - Safari/iPhone e Android físicos não foram utilizados nesta validação.
@@ -57,7 +58,7 @@ Instalações novas por Prisma usam a migration `202612120001_open_meeting_roste
 - Tag: `rollback-sincronizacao-reunioes-20261212`.
 - Implantação atual preservada: `01a26ab7-a20d-78f1-aea7-28fe6c30c63c`.
 
-Se houver necessidade de retorno depois da publicação, restaurar a implantação acima ou publicar uma reversão da atualização, conferindo antes alterações posteriores; não usar envio forçado ou descartar o trabalho de outras pessoas. A tag `release-fotos-sincronizacao-reunioes-20261212` identifica a publicação inicial; `release-fotos-sincronizacao-reunioes-20261212-validada` inclui os ajustes de espera dos testes de interface.
+Se houver necessidade de retorno depois da publicação, restaurar a implantação acima ou publicar uma reversão da atualização, conferindo antes alterações posteriores; não usar envio forçado ou descartar o trabalho de outras pessoas. A tag `release-fotos-sincronizacao-reunioes-20261212` identifica a publicação inicial; `release-fotos-sincronizacao-reunioes-20261212-validada` inclui os ajustes de espera dos testes e a prevenção de falso conflito nas observações.
 
 Com a árvore de trabalho limpa e após conferir que não há atualizações posteriores que devam permanecer, o retorno integral desta entrega pode ser preparado sem apagar o histórico:
 

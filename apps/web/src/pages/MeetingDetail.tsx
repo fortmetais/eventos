@@ -145,6 +145,16 @@ function attendanceDepartmentScope(data: MeetingData) {
   return data.meeting.departments?.map(({ id }) => id).join(",");
 }
 
+type NoteDraft = { value: string; baseValue: string; revision: number };
+
+function noteRevision(person: MeetingAttendee, draft?: NoteDraft) {
+  // A presence update can advance the revision before the draft effect runs.
+  // Only reuse it when the server still has the exact text the editor started from.
+  return draft && draft.baseValue !== person.notes
+    ? draft.revision
+    : person.revision;
+}
+
 function AttendanceCounts({
   counts,
 }: {
@@ -183,9 +193,7 @@ function MeetingWorkspace({
     values: metadata(data),
     revision: data.meeting.revision,
   }));
-  const [noteDrafts, setNoteDrafts] = useState<
-    Record<string, { value: string; baseValue: string; revision: number }>
-  >({});
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, NoteDraft>>({});
   const [review, setReview] = useState<"metadata" | string | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -459,7 +467,7 @@ function MeetingWorkspace({
       {
         revision:
           body.notes !== undefined
-            ? (noteDrafts[person.id]?.revision ?? person.revision)
+            ? noteRevision(person, noteDrafts[person.id])
             : person.revision,
         ...body,
       },
@@ -561,7 +569,7 @@ function MeetingWorkspace({
         conflict={Boolean(
           note &&
           note.value !== note.baseValue &&
-          note.revision !== person.revision,
+          noteRevision(person, note) !== person.revision,
         )}
         onReview={() => setReview(person.id)}
         onNote={(value) =>

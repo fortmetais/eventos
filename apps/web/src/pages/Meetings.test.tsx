@@ -834,6 +834,9 @@ describe("Gestão de reuniões", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Presente" }));
     await screen.findByText("Presença de Álice Souza salva.");
     expect(note).toHaveValue("Avisou que chegará depois");
+    expect(
+      within(row).queryByRole("button", { name: "Revisar observação atual" }),
+    ).not.toBeInTheDocument();
     expect(mocks.api).toHaveBeenCalledWith(
       `${path}/attendees/alice?attendance=summary`,
       expect.objectContaining({
