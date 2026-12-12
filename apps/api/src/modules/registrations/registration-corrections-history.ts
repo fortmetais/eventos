@@ -45,6 +45,7 @@ export function displayCorrectionChanges(
   input: unknown,
 ): RegistrationCorrectionHistory["changes"] {
   const labels = new Map(Object.entries(correctionBaseLabels));
+  labels.set("photo", "Foto do participante");
   const reserved = new Set([
     "aceite_formacao",
     "aceite_regras",

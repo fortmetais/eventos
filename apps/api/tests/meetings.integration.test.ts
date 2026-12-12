@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
 import express from "express";
 import request from "supertest";
 import { PrismaClient } from "@prisma/client";
@@ -7,6 +8,8 @@ import { authentication } from "../src/core/auth.js";
 import { errorHandler } from "../src/core/errors.js";
 import { readMeetingAttendancePage } from "../src/modules/meetings/meetings.attendance.js";
 import { meetingsRoutes } from "../src/modules/meetings/meetings.routes.js";
+import { MediaService } from "../src/modules/media/media.service.js";
+import { MediaRepository } from "../src/modules/media/media.repository.js";
 
 const url = process.env.TEST_MEETINGS_DATABASE_URL;
 (url ? describe : describe.skip)("Reuniões: API e banco descartável", () => {
@@ -36,6 +39,13 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     ]),
   );
   const app = express();
+  const storage = {
+    upload: vi.fn(async (_key: string, _buffer: Buffer) => {}),
+    signedUrl: vi.fn(
+      async (key: string) => `https://photos.example.test/${key}?token=private`,
+    ),
+    remove: vi.fn(async (_key: string) => {}),
+  };
   app.use(express.json());
   const auth = authentication(db, async (token) => users[token] ?? null);
   app.use(
@@ -46,6 +56,7 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       (_req, _res, next) => next(),
       { enabled: true },
       true,
+      storage,
     ),
   );
   app.use(errorHandler);
@@ -136,6 +147,13 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     });
   }
   beforeEach(async () => {
+    storage.upload.mockReset().mockResolvedValue(undefined);
+    storage.signedUrl
+      .mockReset()
+      .mockImplementation(
+        async (key) => `https://photos.example.test/${key}?token=private`,
+      );
+    storage.remove.mockReset().mockResolvedValue(undefined);
     for (const [key, user] of Object.entries(users)) {
       user.id = randomUUID();
       user.email = `${key}-${randomUUID()}@meetings.test`;
@@ -320,6 +338,257 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         })
         .expect(201)
     ).body;
+
+  async function image() {
+    return sharp({
+      create: { width: 40, height: 40, channels: 3, background: "#7451c9" },
+    })
+      .png()
+      .toBuffer();
+  }
+  const photoPath = (meetingId: string, attendeeId: string) =>
+    `${base()}/${meetingId}/attendees/${attendeeId}/photo`;
+
+  it("adiciona e substitui a foto da ficha importada pela coordenação, preservando presença e auditoria", async () => {
+    const data = await create();
+    const person = data.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    const endpoint = photoPath(data.meeting.id, person.id);
+    expect(person.photo).toEqual({
+      available: false,
+      editable: true,
+      version: "none",
+    });
+    await request(app)
+      .patch(`${base()}/${data.meeting.id}/attendees/${person.id}`)
+      .set(as("department"))
+      .send({
+        revision: person.revision,
+        presence: "PRESENT",
+        notes: "Observação preservada.",
+      })
+      .expect(200);
+    const before = await db.registration.findUniqueOrThrow({
+      where: { id: imported },
+    });
+    const upload = await request(app)
+      .post(`${endpoint}?version=none`)
+      .set(as("department"))
+      .attach("photo", await image(), {
+        filename: "foto.png",
+        contentType: "image/png",
+      })
+      .expect(201);
+    const saved = await db.registration.findUniqueOrThrow({
+      where: { id: imported },
+    });
+    expect(saved.snapshot).toEqual({
+      ...(before.snapshot as object),
+      photoAssetId: upload.body.id,
+    });
+    expect(saved).toMatchObject({
+      status: before.status,
+      teamId: before.teamId,
+      accountId: before.accountId,
+      personId: before.personId,
+    });
+    expect(saved.updatedAt.getTime()).toBeGreaterThan(
+      before.updatedAt.getTime(),
+    );
+    const photo = await request(app)
+      .get(endpoint)
+      .set(as("department"))
+      .expect(200);
+    expect(photo.body.url).toContain(upload.body.id);
+    const media = new MediaService(new MediaRepository(db), storage);
+    expect(
+      (await media.registrationPhoto(imported, { organizationId: org })).url,
+    ).toContain(upload.body.id);
+    const replacement = await request(app)
+      .post(`${endpoint}?version=${upload.body.id}`)
+      .set(as("general"))
+      .attach("photo", await image(), {
+        filename: "nova.png",
+        contentType: "image/png",
+      })
+      .expect(201);
+    const list = await request(app)
+      .get(`${base()}/${data.meeting.id}/attendees`)
+      .set(as("department"))
+      .expect(200);
+    expect(list.body.items).toContainEqual(
+      expect.objectContaining({
+        id: person.id,
+        presence: "PRESENT",
+        notes: "Observação preservada.",
+        photo: {
+          available: true,
+          editable: true,
+          version: replacement.body.id,
+        },
+      }),
+    );
+    expect(JSON.stringify(list.body)).not.toMatch(
+      /token=private|photoAssetId|objectKey/,
+    );
+    const print = await request(app)
+      .get(`${base()}/${data.meeting.id}`)
+      .set(as("department"))
+      .expect(200);
+    expect(print.body.attendees).toContainEqual(
+      expect.objectContaining({
+        id: person.id,
+        photo: expect.objectContaining({ version: replacement.body.id }),
+      }),
+    );
+    expect(
+      await db.auditLog.count({
+        where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+      }),
+    ).toBe(2);
+    expect(
+      await db.statusHistory.count({
+        where: {
+          registrationId: imported,
+          fromStatus: "APPROVED",
+          toStatus: "APPROVED",
+        },
+      }),
+    ).toBe(2);
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it("não permite trocar foto de outro departamento, evento, organização ou por coordenação de equipe", async () => {
+    const data = await create("DEPARTMENT", "organizer", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const angel = data.attendees.find(
+      (row: { name: string }) => row.name === "Anjo",
+    );
+    const endpoint = photoPath(data.meeting.id, angel.id);
+    for (const user of ["department", "other", "health", "camper", "secretary"])
+      expect([403, 404]).toContain(
+        (
+          await request(app)
+            .post(`${endpoint}?version=none`)
+            .set(as(user))
+            .attach("photo", await image(), {
+              filename: "foto.png",
+              contentType: "image/png",
+            })
+        ).status,
+      );
+    const scoped = await request(app)
+      .get(`${base()}/${data.meeting.id}/attendees`)
+      .set(as("department"))
+      .expect(200);
+    expect(
+      scoped.body.items.some((row: { id: string }) => row.id === angel.id),
+    ).toBe(false);
+    const team = await create("CAMPER_TEAM");
+    const camper = team.attendees[0];
+    expect(
+      (
+        await request(app)
+          .post(`${photoPath(team.meeting.id, camper.id)}?version=none`)
+          .set(as("angel"))
+          .attach("photo", await image(), {
+            filename: "foto.png",
+            contentType: "image/png",
+          })
+      ).status,
+    ).toBe(403);
+    await request(app)
+      .get(
+        `${root(secondEvent)}/meetings/${data.meeting.id}/attendees/${angel.id}/photo`,
+      )
+      .set(as())
+      .expect(404);
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it("revalida a permissão após o upload e remove o arquivo se a coordenação foi revogada", async () => {
+    const data = await create();
+    const person = data.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    storage.upload.mockImplementationOnce(async () => {
+      await db.eventAccessGrant.updateMany({
+        where: { accountId: users.department.id, eventId: event },
+        data: { status: "REVOKED", revokedAt: new Date() },
+      });
+    });
+    const result = await request(app)
+      .post(`${photoPath(data.meeting.id, person.id)}?version=none`)
+      .set(as("department"))
+      .attach("photo", await image(), {
+        filename: "foto.png",
+        contentType: "image/png",
+      });
+    expect([403, 404]).toContain(result.status);
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+    expect(
+      (await db.registration.findUniqueOrThrow({ where: { id: imported } }))
+        .snapshot,
+    ).not.toHaveProperty("photoAssetId");
+    expect(
+      await db.auditLog.count({
+        where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+      }),
+    ).toBe(0);
+  });
+
+  it("impede substituição concorrente e rejeita arquivos inválidos sem alterar a ficha", async () => {
+    const data = await create();
+    const person = data.attendees.find(
+      (row: { name: string }) => row.name === "Pessoa importada",
+    );
+    const endpoint = `${photoPath(data.meeting.id, person.id)}?version=none`;
+    await request(app)
+      .post(endpoint)
+      .set(as("general"))
+      .attach("photo", Buffer.from("não é imagem"), {
+        filename: "foto.png",
+        contentType: "image/png",
+      })
+      .expect(422);
+    expect(storage.upload).not.toHaveBeenCalled();
+    const buffer = await image();
+    let releaseUploads: () => void;
+    const uploadsReady = new Promise<void>((resolve) => {
+      releaseUploads = resolve;
+    });
+    let uploads = 0;
+    storage.upload.mockImplementation(async () => {
+      uploads += 1;
+      if (uploads === 2) releaseUploads();
+      await uploadsReady;
+    });
+    const results = await Promise.all(
+      ["department", "general"].map((user) =>
+        request(app).post(endpoint).set(as(user)).attach("photo", buffer, {
+          filename: "foto.png",
+          contentType: "image/png",
+        }),
+      ),
+    );
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    const saved = await db.registration.findUniqueOrThrow({
+      where: { id: imported },
+    });
+    expect(saved.snapshot).toHaveProperty(
+      "photoAssetId",
+      results.find((result) => result.status === 201)!.body.id,
+    );
+    expect(
+      await db.auditLog.count({
+        where: { entityId: imported, action: "REGISTRATION_DATA_CORRECTED" },
+      }),
+    ).toBe(1);
+    expect(storage.remove).toHaveBeenCalledTimes(1);
+  });
 
   it("permite criação pelo coordenador e inclui aceitos/confirmados importados sem conta, sem dados privados", async () => {
     const data = await create("DEPARTMENT", "department");

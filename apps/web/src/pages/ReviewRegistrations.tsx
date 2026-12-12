@@ -39,6 +39,7 @@ import {
 } from "../components/EventCoordination";
 import { Modal } from "../components/Modal";
 import { LoadMore } from "../components/LoadMore";
+import { ParticipantPhoto } from "../components/ParticipantPhoto";
 import { RegistrationAccountInvitation } from "../components/RegistrationAccountInvitation";
 import {
   RegistrationCorrectionsHistory,
@@ -802,6 +803,15 @@ export function ReviewRegistrations() {
       >
         <td role={cellRole} className="review-person" data-label="Participante">
           <div className="review-person-heading">
+            <ParticipantPhoto
+              name={registration.person.name}
+              endpoint={
+                registration.photo?.available
+                  ? `/organizations/${organizationId}/registrations/${registration.id}/photo`
+                  : undefined
+              }
+              version={registration.photo?.version}
+            />
             <strong>{registration.person.name}</strong>
             {pendingInformation.length > 0 && (
               <button
@@ -1048,6 +1058,7 @@ export function ReviewRegistrations() {
       >
         <td role={cellRole} className="review-person" data-label="Participante">
           <div className="review-person-heading">
+            <ParticipantPhoto name={invitation.name} />
             <strong>{invitation.name}</strong>
           </div>
           <small className="review-person-campaign">

@@ -254,6 +254,7 @@ export interface RegistrationDecisionSummary {
   };
 }
 export interface Registration {
+  photo?: { available: boolean; version: string };
   departmentCoordination?: DepartmentCoordinationSummary;
   corrections?: {
     id: string;

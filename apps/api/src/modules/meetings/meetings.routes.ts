@@ -5,6 +5,14 @@ import { param } from "../../core/security.js";
 import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { MeetingsService } from "./meetings.service.js";
 import { meetingDetailQuery } from "./meetings.validation.js";
+import multer from "multer";
+import { privateStorage, type PrivateStorage } from "../../core/supabase.js";
+import { MeetingPhotosService } from "./meeting-photos.service.js";
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 1000 },
+});
 
 export function meetingsRoutes(
   db: PrismaClient,
@@ -12,9 +20,11 @@ export function meetingsRoutes(
   limit: RequestHandler,
   accessOptions: ScopedAccessOptions,
   enabled: boolean,
+  storage: PrivateStorage = privateStorage,
 ) {
   const router = Router();
   const service = new MeetingsService(db, accessOptions, enabled);
+  const photos = new MeetingPhotosService(db, service, storage);
   const event = "/organizations/:organizationId/events/:eventId";
   const base = `${event}/meetings`;
   const args = (req: Parameters<RequestHandler>[0]) =>
@@ -25,6 +35,30 @@ export function meetingsRoutes(
     ] as const;
   const detailMode = (req: Parameters<RequestHandler>[0]) =>
     meetingDetailQuery.parse(req.query).attendance;
+  const photoTarget = (req: Parameters<RequestHandler>[0]) =>
+    [...args(req), param(req, "meetingId"), param(req, "attendeeId")] as const;
+  router.get(
+    `${base}/:meetingId/attendees/:attendeeId/photo`,
+    auth,
+    async (req, res) => res.json(await photos.get(...photoTarget(req))),
+  );
+  router.post(
+    `${base}/:meetingId/attendees/:attendeeId/photo`,
+    auth,
+    limit,
+    upload.single("photo"),
+    async (req, res) =>
+      res
+        .status(201)
+        .json(
+          await photos.upload(
+            [...photoTarget(req)],
+            req.query.version,
+            req.file,
+            req.body.crop,
+          ),
+        ),
+  );
   router.get(`${event}/meeting-options`, auth, async (req, res) =>
     res.json(await service.options(...args(req))),
   );

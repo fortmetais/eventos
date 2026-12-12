@@ -9,6 +9,7 @@ import {
   effectiveGrantInclude,
   resolveOrganizationAuthorization,
   canAction,
+  registrationWhere,
   type AccessDatabase,
   type OrganizationAuthorization,
   type ScopedAccessOptions,
@@ -18,6 +19,7 @@ import { json } from "../../core/security.js";
 import {
   meetingAttendeeInclude,
   meetingAttendeeName,
+  meetingAttendeeRegistration,
   meetingAttendeeScope,
   readMeetingAttendancePage,
   type MeetingAttendeeRow,
@@ -47,6 +49,23 @@ import {
   type MeetingDetailMode,
   type MeetingGroup,
 } from "./meetings.validation.js";
+import {
+  registrationPhotoFields,
+  registrationPhotoId,
+} from "../media/registration-photo.js";
+
+function canEditParticipantPhoto(
+  auth: OrganizationAuthorization,
+  eventId: string,
+  teamId: string | null,
+) {
+  return (
+    hasMeetingEventScope(auth, eventId) ||
+    auth.departmentScopes.some(
+      (scope) => scope.eventId === eventId && scope.id === teamId,
+    )
+  );
+}
 
 const meetingScopeInclude = {
   department: { select: { name: true } },
@@ -747,6 +766,7 @@ export class MeetingsService {
 
   private async displayAttendees(
     db: AccessDatabase,
+    auth: OrganizationAuthorization,
     meeting: ScopedMeeting,
     rows: MeetingAttendeeRow[],
     visibleDepartmentIds: string[] | null,
@@ -771,15 +791,35 @@ export class MeetingsService {
     );
     if (meeting.departmentId && meeting.department)
       names.set(meeting.departmentId, meeting.department.name);
-    return rows.map((row) =>
-      this.attendee(
+    return rows.map((row) => {
+      const participant = this.attendee(
         row,
         current,
         redactGroupLabel
           ? (names.get(row.departmentId ?? "") ?? null)
           : row.groupLabelSnapshot,
-      ),
-    );
+      );
+      const registration = meetingAttendeeRegistration(row);
+      const mayView = Boolean(
+        registration &&
+        (hasMeetingEventScope(auth, meeting.eventId) ||
+          !participant.outsideGroup),
+      );
+      const photoId =
+        registration && mayView ? registrationPhotoId(registration) : null;
+      return {
+        ...participant,
+        photo: {
+          available: Boolean(photoId),
+          editable: Boolean(
+            registration &&
+            mayView &&
+            canEditParticipantPhoto(auth, meeting.eventId, registration.teamId),
+          ),
+          version: photoId ?? "none",
+        },
+      };
+    });
   }
 
   async attendance(
@@ -805,7 +845,7 @@ export class MeetingsService {
       input,
     );
     return {
-      items: await this.displayAttendees(this.db, meeting, rows, visible),
+      items: await this.displayAttendees(this.db, auth, meeting, rows, visible),
       total,
       page: input.page,
       pageSize: input.pageSize,
@@ -950,6 +990,7 @@ export class MeetingsService {
       meeting: summary,
       attendees: await this.displayAttendees(
         db,
+        auth,
         meeting,
         rows,
         visibleDepartmentIds,
@@ -999,6 +1040,64 @@ export class MeetingsService {
       await this.meeting(this.db, auth, eventId, meetingId),
       mode,
     );
+  }
+
+  async photoRegistration(
+    db: AccessDatabase,
+    actorId: string,
+    organizationId: string,
+    eventId: string,
+    meetingId: string,
+    attendeeId: string,
+    editing = false,
+  ) {
+    const auth = await this.authorize(db, actorId, organizationId, eventId);
+    const meeting = await this.meeting(db, auth, eventId, meetingId);
+    const row = await db.meetingAttendee.findFirst({
+      where: {
+        ...meetingAttendeeScope(
+          meeting.id,
+          visibleMeetingDepartmentIds(auth, eventId, meeting),
+        ),
+        id: attendeeId,
+        excludedAt: null,
+      },
+      include: meetingAttendeeInclude,
+    });
+    const registrationId = row && meetingAttendeeRegistration(row)?.id;
+    assert(
+      registrationId,
+      404,
+      "A foto estará disponível quando a ficha do participante for concluída.",
+    );
+    const registration = await db.registration.findFirst({
+      where: {
+        AND: [
+          registrationWhere(auth),
+          {
+            id: registrationId,
+            campaign: { eventId, event: { organizationId } },
+          },
+        ],
+      },
+      select: {
+        ...registrationPhotoFields,
+        campaignId: true,
+        personId: true,
+        origin: true,
+        status: true,
+        teamId: true,
+        importData: true,
+      },
+    });
+    assert(registration, 404, "Participante indisponível para o seu acesso.");
+    if (editing)
+      assert(
+        canEditParticipantPhoto(auth, eventId, registration.teamId),
+        403,
+        "Somente a coordenação geral ou do departamento pode alterar esta foto.",
+      );
+    return { registration, auth };
   }
 
   private async audit(

@@ -11,10 +11,12 @@ export function SignedPhoto({
   endpoint,
   draftToken,
   alt,
+  compact = false,
 }: {
   endpoint: string;
   draftToken?: string;
   alt: string;
+  compact?: boolean;
 }) {
   const [photo, setPhoto] = useState({
     endpoint,
@@ -138,6 +140,22 @@ export function SignedPhoto({
         onLoad={() => controls.current.loaded(url)}
         onError={() => controls.current.failed(url)}
       />
+    );
+  if (compact)
+    return (
+      <span
+        className="signed-photo-status"
+        role="img"
+        aria-label={
+          matching && photo.error ? "Foto indisponível" : "Carregando foto"
+        }
+      >
+        {matching && photo.error ? (
+          <ImageOff size={20} aria-hidden="true" />
+        ) : (
+          <LoaderCircle className="spin" size={20} aria-hidden="true" />
+        )}
+      </span>
     );
   return (
     <span

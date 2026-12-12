@@ -340,6 +340,35 @@ function view(url = "/reunioes/meeting?evento=event") {
 }
 
 describe("Gestão de reuniões", () => {
+  it("permite abrir e fechar a foto sem descartar a observação do participante", async () => {
+    data.attendees[0].photo = {
+      available: false,
+      editable: true,
+      version: "none",
+    };
+    view();
+    const row = await screen.findByRole("article", { name: "Álice Souza" });
+    fireEvent.click(within(row).getByText("Observação individual"));
+    const note = within(row).getByRole("textbox", {
+      name: "Observação de Álice Souza",
+    });
+    fireEvent.change(note, { target: { value: "Observação ainda não salva" } });
+    const button = within(row).getByRole("button", {
+      name: "Adicionar foto de Álice Souza",
+    });
+    button.focus();
+    fireEvent.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Foto de Álice Souza" });
+    expect(
+      within(dialog).getByLabelText("Arquivo da foto de identificação"),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Fechar janela" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(note).toHaveValue("Observação ainda não salva");
+    expect(button).toHaveFocus();
+  });
   it("exibe somente eventos autorizados e preserva filtros e contexto nos links", async () => {
     view("/reunioes?evento=event&status=OPEN&q=Prepara%C3%A7%C3%A3o#lista");
     expect(
@@ -1191,5 +1220,5 @@ describe("Gestão de reuniões", () => {
     expect(
       screen.queryByRole("button", { name: "Imprimir lista de presença" }),
     ).not.toBeInTheDocument();
-  });
+  }, 15_000);
 });

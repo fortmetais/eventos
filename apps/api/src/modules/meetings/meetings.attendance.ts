@@ -9,22 +9,34 @@ import {
   type MeetingScopeGroup,
 } from "./meetings.policy.js";
 import type { MeetingAttendanceFilters } from "./meetings.validation.js";
+import { registrationPhotoFields } from "../media/registration-photo.js";
+
+const attendeeRegistration = {
+  ...registrationPhotoFields,
+  origin: true,
+  teamId: true,
+  person: { select: { name: true } },
+} satisfies Prisma.RegistrationSelect;
 
 export const meetingAttendeeInclude = {
   registrationInvitation: {
     select: {
       registrationId: true,
-      registration: { select: { person: { select: { name: true } } } },
+      registration: { select: attendeeRegistration },
     },
   },
   registration: {
-    select: { origin: true, person: { select: { name: true } } },
+    select: attendeeRegistration,
   },
 } satisfies Prisma.MeetingAttendeeInclude;
 
 export type MeetingAttendeeRow = Prisma.MeetingAttendeeGetPayload<{
   include: typeof meetingAttendeeInclude;
 }>;
+
+export function meetingAttendeeRegistration(row: MeetingAttendeeRow) {
+  return row.registrationInvitation?.registration ?? row.registration;
+}
 
 export function meetingAttendeeName(row: MeetingAttendeeRow) {
   return (

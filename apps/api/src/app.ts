@@ -358,7 +358,14 @@ export function createApp(
   );
   app.use(
     "/api/v1",
-    meetingsRoutes(db, auth, limit, accessOptions, meetingsEnabled),
+    meetingsRoutes(
+      db,
+      auth,
+      limit,
+      accessOptions,
+      meetingsEnabled,
+      dependencies.storage ?? privateStorage,
+    ),
   );
   app.get(
     "/api/v1/organizations/:organizationId/authorization-context",

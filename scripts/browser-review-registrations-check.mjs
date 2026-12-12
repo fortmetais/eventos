@@ -256,6 +256,10 @@ try {
         answers: {},
       },
       history: [],
+      photo: {
+        available: index === 0,
+        version: index === 0 ? "fixture-photo" : "none",
+      },
       campaign: {
         ...event.campaigns[0],
         event: {
@@ -805,6 +809,8 @@ try {
           ].find((item) => item.id === match[1]),
           suffix = match[2];
         if (!row) return json(route, {}, 404);
+        if (suffix === "/photo")
+          return json(route, { url: `${target}/fixture-participant.svg` });
         if (!suffix) {
           detailReads++;
           return json(route, { ...row, decisionSummary: summary(row) });
@@ -899,6 +905,11 @@ try {
         return route.fulfill({
           contentType: "image/svg+xml",
           body: '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="300"><rect width="800" height="300" fill="#10285d"/><text x="40" y="180" fill="#f4c158" font-size="70">FAC 2028</text></svg>',
+        });
+      if (url.pathname === "/fixture-participant.svg")
+        return route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#e3def7"/><circle cx="50" cy="35" r="21" fill="#7564bb"/><path d="M10 100V85a40 30 0 0 1 80 0v15" fill="#7564bb"/></svg>',
         });
       if (url.hostname === "wa.me")
         return route.fulfill({
@@ -1319,6 +1330,17 @@ try {
       const displayMode = page.getByRole("group", {
         name: "Modo de exibição",
         exact: true,
+      });
+      await page
+        .getByText(people[0], { exact: true })
+        .first()
+        .scrollIntoViewIfNeeded();
+      await expect(
+        page.getByRole("img", { name: `Foto de ${people[0]}` }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: `.local/screenshots/review-photos-${screenLabel}.png`,
+        fullPage: true,
       });
       if (mobile) {
         await expect(displayMode).toHaveCount(0);

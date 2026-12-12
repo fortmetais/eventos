@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
+import sharp from "sharp";
 
 // Somente serviços fictícios: nunca envia presença, cargos ou reuniões à produção.
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
 const origin = new URL(target).origin;
+const photoImage = await sharp(
+  Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#d5d1ed"/><circle cx="100" cy="75" r="40" fill="#7564bb"/><path d="M20 200v-30a80 65 0 0 1 160 0v30" fill="#7564bb"/></svg>',
+  ),
+)
+  .png()
+  .toBuffer();
+const photoPreview = "https://photos.meetings.invalid/participant.png";
 assert(["127.0.0.1", "localhost"].includes(new URL(target).hostname));
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const orgId = id(1),
@@ -279,6 +288,11 @@ try {
       markedAt: null,
       excludedAt: null,
       outsideGroup: false,
+      photo: {
+        available: candidate.name === candidates[0].name,
+        editable: true,
+        version: candidate.name === candidates[0].name ? id(999) : "none",
+      },
     });
     const json = (route, value, status = 200, headers = {}) =>
       route.fulfill({
@@ -291,6 +305,8 @@ try {
       const request = route.request(),
         url = new URL(request.url()),
         method = request.method();
+      if (request.url() === photoPreview)
+        return route.fulfill({ contentType: "image/png", body: photoImage });
       if (url.hostname === authHost) {
         const headers = {
           "access-control-allow-origin": "*",
@@ -433,12 +449,38 @@ try {
         return json(route, attendanceSummary(detail), 201);
       }
       if (url.pathname.startsWith(`${base}/meetings/`)) {
-        const [meetingId, operation, attendeeId] = url.pathname
+        const [meetingId, operation, attendeeId, resource] = url.pathname
           .slice(`${base}/meetings/`.length)
           .split("/");
         const detail = state.meetings.find((d) => d.meeting.id === meetingId);
         assert(detail, `Reunião fictícia reconhecida: ${meetingId}`);
         const summary = url.searchParams.get("attendance") === "summary";
+        if (resource === "photo") {
+          const person = detail.attendees.find(
+            (person) => person.id === attendeeId,
+          );
+          assert(person);
+          assert(
+            !state.limitedDepartment ||
+              person.departmentId === state.limitedDepartment,
+          );
+          if (method === "GET") return json(route, { url: photoPreview });
+          assert(
+            request.headers()["content-type"].startsWith("multipart/form-data"),
+          );
+          assert.equal(url.searchParams.get("version"), person.photo.version);
+          person.photo = {
+            available: true,
+            editable: true,
+            version: id(++state.sequence),
+          };
+          state.changes.push("photo");
+          return json(
+            route,
+            { id: person.photo.version, url: photoPreview },
+            201,
+          );
+        }
         if (method === "GET" && operation === "attendees") {
           const visible = visibleDetail(detail);
           const departments = visible.meeting.departments ?? [];
@@ -694,6 +736,39 @@ try {
       name: candidates[1].name,
       exact: true,
     });
+    await julia.scrollIntoViewIfNeeded();
+    await expect(
+      julia.getByRole("img", { name: `Foto de ${candidates[0].name}` }),
+    ).toBeVisible();
+    await fabio
+      .getByRole("button", { name: `Adicionar foto de ${candidates[1].name}` })
+      .click();
+    const photoDialog = page.getByRole("dialog", {
+      name: `Foto de ${candidates[1].name}`,
+    });
+    await photoDialog
+      .getByLabel("Arquivo da foto de identificação")
+      .setInputFiles({
+        name: "pessoa-ficticia.png",
+        mimeType: "image/png",
+        buffer: photoImage,
+      });
+    await expect(
+      photoDialog.getByRole("button", { name: "Usar esta foto" }),
+    ).toBeEnabled();
+    await capture("foto-modal");
+    await photoDialog.getByRole("button", { name: "Usar esta foto" }).click();
+    await expect(photoDialog).toBeHidden();
+    await fabio.scrollIntoViewIfNeeded();
+    await expect(
+      fabio.getByRole("img", { name: `Foto de ${candidates[1].name}` }),
+    ).toBeVisible();
+    await expect(
+      fabio.getByRole("button", {
+        name: `Trocar foto de ${candidates[1].name}`,
+      }),
+    ).toBeVisible();
+    await capture("fotos-presenca");
     const departmentFilter = page.getByRole("combobox", {
       name: "Departamento",
       exact: true,
@@ -988,6 +1063,11 @@ try {
         }),
       ),
     );
+    await expect(page.locator(".meeting-attendees")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await page.waitForLoadState("networkidle");
     const beforePages = state.attendanceRequests.length;
     const beforeFullRoster = state.fullRosterRequests;
     await page.reload();

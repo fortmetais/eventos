@@ -189,6 +189,57 @@ function Location() {
 }
 
 describe("Entrada de inscrições avulsas", () => {
+  it.each(["lista", "cards", "celular"])(
+    "mostra a foto antes do nome em %s preservando ficha e decisões",
+    async (mode) => {
+      vi.stubGlobal("IntersectionObserver", undefined);
+      mobileViewport = mode === "celular";
+      wideLandscapeViewport = mode === "cards";
+      items[0].photo = { available: true, version: "photo" };
+      const implementation = mocks.api.getMockImplementation()!;
+      mocks.api.mockImplementation(async (path, options) =>
+        path.endsWith("/photo")
+          ? { url: "https://photos.example.test/private-photo.webp" }
+          : implementation(path, options),
+      );
+      show(
+        mode === "cards"
+          ? "/organizacao/org/inscricoes?evento=event&campaign=campaign&exibicao=cards"
+          : undefined,
+      );
+      const image = await screen.findByRole("img", {
+        name: "Foto de Maria Teste",
+      });
+      const name = screen.getByText("Maria Teste", { exact: true });
+      expect(
+        image.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(image).toHaveAttribute(
+        "src",
+        "https://photos.example.test/private-photo.webp",
+      );
+      expect(
+        screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
+      ).toBeEnabled();
+      expect(
+        screen.queryByRole("button", { name: /Trocar foto|Adicionar foto/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("mantém o ícone e evita buscar imagens quando a inscrição não tem foto", async () => {
+    show();
+    await ready();
+    expect(
+      screen.getByLabelText("Sem foto de Maria Teste"),
+    ).toBeInTheDocument();
+    expect(
+      mocks.api.mock.calls.some(([path]) => String(path).endsWith("/photo")),
+    ).toBe(false);
+  });
   it("mostra avulsas incompletas no resultado ordenado sem ações de candidatura", async () => {
     pendingInvitationPage = {
       pendingInvitations: [

@@ -39,6 +39,10 @@ import { Modal } from "../components/Modal";
 import { LoadMore } from "../components/LoadMore";
 import { MeetingAttendancePrintSheet } from "../components/MeetingAttendancePrintSheet";
 import {
+  MeetingParticipantPhoto,
+  MeetingPhotoEditor,
+} from "../components/MeetingParticipantPhoto";
+import {
   meetingBase,
   meetingDateFields,
   meetingDateTime,
@@ -169,6 +173,7 @@ function MeetingWorkspace({
   setData: (data: MeetingAttendanceDetail) => void;
 }) {
   const [editingMetadata, setEditingMetadata] = useState(false);
+  const [photoEditor, setPhotoEditor] = useState<MeetingAttendee | null>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const restoreEditFocus = useRef(false);
@@ -555,6 +560,8 @@ function MeetingWorkspace({
           })
         }
         onSave={(body) => void savePerson(person, body)}
+        photoEndpoint={`${path}/attendees/${person.id}/photo`}
+        onPhoto={() => setPhotoEditor(person)}
       />
     );
   };
@@ -753,6 +760,36 @@ function MeetingWorkspace({
             )}
           </div>
         </div>
+        {photoEditor && (
+          <MeetingPhotoEditor
+            person={photoEditor}
+            endpoint={`${path}/attendees/${photoEditor.id}/photo`}
+            onClose={() => setPhotoEditor(null)}
+            onSaved={(id) => {
+              const person = photoEditor;
+              setPhotoEditor(null);
+              setSuccess(`Foto de ${person.name} salva.`);
+              attendance.setPages((pages) =>
+                pages.map((page) => ({
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === person.id
+                      ? {
+                          ...item,
+                          photo: {
+                            available: true,
+                            editable: true,
+                            version: id,
+                          },
+                        }
+                      : item,
+                  ),
+                })),
+              );
+              attendance.refreshInBackground();
+            }}
+          />
+        )}
         {sheet && (
           <MeetingAttendancePrintSheet
             meeting={sheet.meeting}
@@ -1121,6 +1158,8 @@ function AttendeeRow({
   onReview,
   onNote,
   onSave,
+  photoEndpoint,
+  onPhoto,
 }: {
   person: MeetingAttendee;
   draft: string;
@@ -1131,28 +1170,38 @@ function AttendeeRow({
   onReview: () => void;
   onNote: (notes: string) => void;
   onSave: (body: { presence?: MeetingPresence; notes?: string }) => void;
+  photoEndpoint: string;
+  onPhoto: () => void;
 }) {
   return (
     <article className="meeting-attendee" aria-label={person.name}>
       <div className="meeting-attendee-main">
-        <div className="meeting-attendee-name">
-          <strong>{person.name}</strong>
-          <small>
-            {[
-              person.protocol,
-              person.groupLabel,
-              person.invitationPending
-                ? "Avulsa · Aguardando preenchimento"
-                : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
-          {person.outsideGroup && (
-            <small className="meeting-outside">
-              Fora do grupo atual · registro preservado
+        <div className="meeting-attendee-identity">
+          <MeetingParticipantPhoto
+            person={person}
+            endpoint={photoEndpoint}
+            disabled={busy}
+            onEdit={onPhoto}
+          />
+          <div className="meeting-attendee-name">
+            <strong>{person.name}</strong>
+            <small>
+              {[
+                person.protocol,
+                person.groupLabel,
+                person.invitationPending
+                  ? "Avulsa · Aguardando preenchimento"
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </small>
-          )}
+            {person.outsideGroup && (
+              <small className="meeting-outside">
+                Fora do grupo atual · registro preservado
+              </small>
+            )}
+          </div>
         </div>
         <div
           className="meeting-presence-buttons"

@@ -265,6 +265,50 @@ const operations: Operation[] = [
           : "Aplicar atualização explícita da lista preservando evidências",
   })),
   {
+    method: "get",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}/photo",
+    security: "account",
+    summary:
+      "Obter endereço temporário da foto privada de um participante dentro do alcance autorizado da reunião e da inscrição.",
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}/photo",
+    security: "account",
+    summary:
+      "Adicionar ou substituir a foto da ficha pela administração, organização, coordenação geral do evento ou coordenação do departamento atual. Registra auditoria e preserva a chamada.",
+    query: ["version"],
+    requiredQuery: ["version"],
+    multipart: true,
+    multipartSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        photo: {
+          type: "string",
+          format: "binary",
+          description: "JPEG, PNG ou WebP estático, até 10 MB.",
+        },
+        crop: {
+          type: "string",
+          description:
+            "JSON opcional com left, top e size normalizados entre 0 e 1.",
+        },
+      },
+      required: ["photo"],
+    },
+    success: {
+      "201": {
+        description:
+          "Foto salva na ficha, com identificador e endereço privado temporário para prévia.",
+      },
+    },
+    errors: {
+      "409":
+        "A foto ou o vínculo foi alterado em outra tela; atualizar antes de salvar.",
+    },
+  },
+  {
     method: "put",
     path: "/organizations/{organizationId}/registrations/{registrationId}/department-coordination",
     security: "account",
@@ -760,7 +804,8 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/registrations",
-    summary: "Listar fichas sem saúde",
+    summary:
+      "Listar fichas sem saúde, com disponibilidade e versão da foto. Perfis consultados em lote somente para a página autorizada; endereços privados das imagens são obtidos separadamente.",
     security: "account",
     query: [
       "eventId",
@@ -1083,6 +1128,18 @@ const meetingAttendanceItem = object(
     excludedAt: { ...dateTime, nullable: true },
     outsideGroup: boolean,
     invitationPending: boolean,
+    photo: object(
+      {
+        available: boolean,
+        editable: boolean,
+        version: {
+          ...string,
+          description:
+            "Identificador da foto atual ou none; usado para evitar substituição concorrente.",
+        },
+      },
+      ["available", "editable", "version"],
+    ),
   },
   [
     "id",

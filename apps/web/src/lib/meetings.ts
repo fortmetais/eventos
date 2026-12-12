@@ -40,6 +40,7 @@ export interface MeetingSummary {
 }
 export interface MeetingAttendee extends MeetingCandidate {
   id: string;
+  photo?: { available: boolean; editable: boolean; version: string };
   invitationPending?: boolean;
   departmentId?: string | null;
   presence: MeetingPresence;

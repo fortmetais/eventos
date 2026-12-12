@@ -12,6 +12,10 @@ import {
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { fieldVisible } from "@fac/form-layout";
+import {
+  registrationPhotoAssetWhere,
+  registrationPhotoId,
+} from "./registration-photo.js";
 import type { FormConfig } from "../events/events.validation.js";
 const cropSchema = z
   .object({
@@ -227,14 +231,18 @@ export class MediaService {
           ? { campaign: { event: { organizationId: scope.organizationId } } }
           : { accountId: scope.accountId }),
       },
+      include: {
+        account: { select: { profile: true } },
+        campaign: { select: { event: { select: { organizationId: true } } } },
+      },
     });
     assert(registration, 404, "Inscrição não encontrada.");
-    const assetId = (registration.snapshot as Record<string, unknown>)
-      .photoAssetId;
-    assert(registration.draftId, 404, "Foto indisponível.");
-    assert(typeof assetId === "string", 404, "Foto indisponível.");
+    assert(registrationPhotoId(registration), 404, "Foto indisponível.");
     const asset = await this.repo.db.mediaAsset.findFirst({
-      where: { id: assetId, draftId: registration.draftId },
+      where: registrationPhotoAssetWhere(
+        registration,
+        registration.campaign.event.organizationId,
+      ),
     });
     assert(asset, 404, "Foto indisponível.");
     return { url: await this.storage.signedUrl(asset.objectKey) };

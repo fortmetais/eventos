@@ -50,6 +50,7 @@ import { sanitizeHidden } from "@fac/form-layout";
 import { readRegistrationCorrections } from "./registration-corrections-history.js";
 import { EventRegistrationSummaryService } from "./event-registration-summary.service.js";
 import { CamperTeamsRepository } from "./camper-teams.repository.js";
+import { registrationPhotoSummaries } from "../media/registration-photo.js";
 import {
   hasFullRegistrationRead,
   scopedRegistrationView,
@@ -633,27 +634,33 @@ export class RegistrationsService {
             authorization,
           )
         : await this.repo.list(where, (page - 1) * pageSize, pageSize);
-    const [summaries, itemsWithPendingInformation, departmentCoordinations] =
-      await Promise.all([
-        this.notices
-          ? this.notices.summaries(
-              organizationId,
-              items.map((item) => item.id),
-            )
-          : Promise.resolve(new Map()),
-        this.withPendingInformation(items),
-        this.accessManagement
-          ? this.accessManagement.departmentCoordinationSummaries(
-              organizationId,
-              items,
-              authorization,
-            )
-          : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
-      ]);
+    const [
+      summaries,
+      itemsWithPendingInformation,
+      departmentCoordinations,
+      photos,
+    ] = await Promise.all([
+      this.notices
+        ? this.notices.summaries(
+            organizationId,
+            items.map((item) => item.id),
+          )
+        : Promise.resolve(new Map()),
+      this.withPendingInformation(items),
+      this.accessManagement
+        ? this.accessManagement.departmentCoordinationSummaries(
+            organizationId,
+            items,
+            authorization,
+          )
+        : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
+      registrationPhotoSummaries(this.repo.db, items),
+    ]);
     return {
       items: itemsWithPendingInformation.map((item) =>
         scopedRegistrationView(authorization, {
           ...normalizeRegistrationTeam(item),
+          photo: photos.get(item.id),
           decisionSummary: summaries.get(item.id) ?? {
             ready: false,
             notice: null,
@@ -685,7 +692,7 @@ export class RegistrationsService {
       404,
       "Inscrição indisponível.",
     );
-    const [items, summaries, corrections, departmentCoordinations] =
+    const [items, summaries, corrections, departmentCoordinations, photos] =
       await Promise.all([
         this.withPendingInformation([result]),
         this.notices
@@ -706,9 +713,11 @@ export class RegistrationsService {
               authorization,
             )
           : Promise.resolve(new Map<string, DepartmentCoordinationSummary>()),
+        registrationPhotoSummaries(this.repo.db, [result]),
       ]);
     const detail = {
       ...normalizeRegistrationTeam(items[0]),
+      photo: photos.get(registrationId),
       corrections,
       decisionSummary: summaries.get(registrationId) ?? {
         ready: false,

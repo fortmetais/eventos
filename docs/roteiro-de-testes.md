@@ -551,4 +551,19 @@ Os guias anteriores ainda contêm instruções para a instalação gradual local
 
 - **AV12 — Nome após a conclusão:** criar avulsa com nome provisório, marcar presença em reunião e concluir a ficha com outro nome. Conferir listagens de avulsas, inscrições e presença, impressão e pesquisa pelo nome atual. Presença e observações devem permanecer na mesma linha, inclusive nas inscrições e reuniões anteriores à correção.
 
+### Fotos na lista de presença
+
+- Conferir a miniatura antes do nome no computador e em telas de 320, 390 e 430 pixels. Sem foto, mostrar o ícone de pessoa; a pequena câmera permite adicionar ou substituir para os gestores autorizados.
+- Testar uma ficha nativa, uma importada sem rascunho e uma avulsa concluída. Avulsas ainda sem ficha mostram somente o ícone. A foto é salva no cadastro e aparece nas demais reuniões sem alterar a presença, as observações ou a decisão.
+- Administradores, organizadores e coordenadores gerais podem alterar fotos no próprio alcance; coordenadores de departamento somente dos inscritos atualmente alocados em seus departamentos. Coordenação de equipe pode consultar a foto dos seus campistas, mas não alterar.
+- Testar foto de outro departamento, organização, evento, participante retirado e vínculo revogado durante o envio. O servidor deve bloquear; nenhum arquivo pode ficar associado após falha de autorização ou auditoria.
+- Testar câmera/galeria, enquadramento, cancelamento com foto não salva, formato inválido, arquivo acima de 10 MB, falha no armazenamento e duas substituições simultâneas. A segunda versão desatualizada deve exigir atualização.
+- Conferir a alteração no histórico de correções da ficha. Listagens não expõem endereço privado do armazenamento, saúde, respostas ou credenciais. A impressão para assinatura mantém o formato atual sem fotos.
+
+### Fotos na lista e nos cards de inscrições
+
+- Conferir miniatura antes do nome na lista do computador, cards do computador e cards do celular, mantendo ficha, decisões, compartilhamento, coordenação e botões nas posições atuais.
+- Usar foto da ficha; sem ela, usar a foto de perfil da conta vinculada quando disponível. Inscrição sem imagem ou avulsa pendente mostra ícone de pessoa. Nenhum botão de edição de foto é acrescentado à listagem.
+- Conferir rolagem de 50 em 50, busca, filtros, troca de campanha e atualização após decisão ou alocação. As miniaturas carregam ao se aproximarem da tela; a API mantém os endereços privados fora da listagem e consulta os perfis em lote apenas para os inscritos autorizados da página.
+
 Esses casos complementam o roteiro anterior. Executar automação local com serviços fictícios e banco descartável; registrar aparelhos físicos separadamente.

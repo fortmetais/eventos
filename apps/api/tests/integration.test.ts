@@ -489,15 +489,25 @@ integration(
         .expect(403);
     });
     it("isola fotos por organização e por credencial de rascunho", async () => {
+      const asset = await db.mediaAsset.findFirstOrThrow({
+        where: { draftId: first.id },
+      });
+      const page = await request(app)
+        .get(`/api/v1/organizations/${orgA}/registrations`)
+        .set(auth("organizer"))
+        .expect(200);
+      const item = page.body.items.find(
+        (row: { id: string }) => row.id === first.registrationId,
+      );
+      expect(item.photo).toEqual({ available: true, version: asset.id });
+      expect(item).not.toHaveProperty("account");
+      expect(JSON.stringify(page.body)).not.toContain("private.example.test");
       await request(app)
         .get(
           `/api/v1/organizations/${orgB}/registrations/${first.registrationId}/photo`,
         )
         .set(auth("other"))
         .expect(404);
-      const asset = await db.mediaAsset.findFirstOrThrow({
-        where: { draftId: first.id },
-      });
       const another = await request(app)
         .post(`/api/v1/public/campaigns/${camper}/drafts`)
         .expect(201);
