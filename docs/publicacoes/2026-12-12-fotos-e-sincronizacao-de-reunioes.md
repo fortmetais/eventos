@@ -1,11 +1,13 @@
 # Fotos editáveis e sincronização das reuniões
 
-## Código publicado para revisão
+## Publicação
 
 - Branch: `codex/fotos-inscricoes-sincronizacao-reunioes-20261212`.
 - Conteúdo: todas as alterações locais das fotos e da composição das reuniões, incluindo API, interface, testes, documentação, SQL manual e migration.
-- A branch `main` possui publicação automática na Hostinger. Esta entrega permanece em uma branch separada até a conferência do SQL 30.
-- Nenhuma configuração da Hostinger nem dado do Supabase de produção foi alterado nesta publicação do código.
+- A execução do SQL 30 no Supabase foi confirmada pelo responsável em 12/12/2026. O código foi integrado à `main`, que possui publicação automática na Hostinger.
+- Primeira implantação desta entrega: `01a26b5a-7771-7872-986c-4e2c69c3b2f3`, commit `e010b65d9957ebfedc0b25b2959d2a20c37b51fe`.
+- A verificação publicada confirmou saúde HTTP 200, `meetingsEnabled:true`, `meetingsReady:true`, o editor de fotos e a sincronização nos arquivos da interface. Os endpoints de alteração recusaram solicitações sem conta com HTTP 401, usando identificadores fictícios.
+- As variáveis de ambiente e os dados reais foram preservados. O SQL de produção foi aplicado pelo responsável; o agente não executou alterações no Supabase.
 
 ## Funcionalidades
 
@@ -55,6 +57,18 @@ Instalações novas por Prisma usam a migration `202612120001_open_meeting_roste
 - Tag: `rollback-sincronizacao-reunioes-20261212`.
 - Implantação atual preservada: `01a26ab7-a20d-78f1-aea7-28fe6c30c63c`.
 
-Até a mesclagem, a produção continua nessa versão. Se houver necessidade de retorno depois da publicação, restaurar a implantação acima ou publicar uma reversão da atualização, conferindo antes alterações posteriores; não usar envio forçado ou descartar o trabalho de outras pessoas.
+Se houver necessidade de retorno depois da publicação, restaurar a implantação acima ou publicar uma reversão da atualização, conferindo antes alterações posteriores; não usar envio forçado ou descartar o trabalho de outras pessoas. A tag `release-fotos-sincronizacao-reunioes-20261212` identifica a publicação inicial; `release-fotos-sincronizacao-reunioes-20261212-validada` inclui os ajustes de espera dos testes de interface.
+
+Com a árvore de trabalho limpa e após conferir que não há atualizações posteriores que devam permanecer, o retorno integral desta entrega pode ser preparado sem apagar o histórico:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git revert --no-commit rollback-sincronizacao-reunioes-20261212..release-fotos-sincronizacao-reunioes-20261212-validada
+git commit -m "Reverter fotos editaveis e sincronizacao das reunioes"
+git push origin main
+```
+
+Se houver conflito, revisar antes de continuar. Aguardar a nova implantação e conferir saúde, prontidão e as telas após o retorno.
 
 Manter o SQL 30, fotos, presenças, observações e auditoria no banco. O código anterior continua compatível com a estrutura, mas volta à atualização explícita da chamada e não oferece edição de foto pela lista de inscrições. O retorno de código não recupera automaticamente a composição anterior de uma reunião aberta já sincronizada.

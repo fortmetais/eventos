@@ -1053,7 +1053,7 @@ describe("Gestão de reuniões", () => {
       name: "Observação geral",
     });
     fireEvent.change(notes, { target: { value: "Meu texto geral" } });
-    const row = screen.getByRole("article", { name: "Álice Souza" });
+    const row = await screen.findByRole("article", { name: "Álice Souza" });
     fireEvent.click(within(row).getByText("Observação individual"));
     const individual = within(row).getByRole("textbox", {
       name: "Observação de Álice Souza",

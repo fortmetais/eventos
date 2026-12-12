@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
 import { RegistrationInvitations } from "./RegistrationInvitations";
 import { UnsavedChangesProvider } from "../lib/unsaved-changes";
 import type { RegistrationInvitation } from "../lib/registration-invitations";
@@ -284,7 +285,10 @@ describe("Inscrições avulsas administrativas", () => {
   it("prepara WhatsApp e exige toque no link final, sem abrir aba em branco", async () => {
     const open = vi.spyOn(window, "open");
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "WhatsApp" }));
+    // A sequência de ponteiro/foco assenta os efeitos da linha antes do clique.
+    await userEvent.click(
+      await screen.findByRole("button", { name: "WhatsApp" }),
+    );
     const link = await screen.findByRole("link", { name: "Abrir WhatsApp" });
     expect(link).toHaveAttribute(
       "href",
@@ -297,11 +301,13 @@ describe("Inscrições avulsas administrativas", () => {
   it("prepara compartilhamento sem telefone e permite copiar link por ação explícita", async () => {
     items[0].phone = null;
     show();
-    fireEvent.click(await screen.findByRole("button", { name: "WhatsApp" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "WhatsApp" }),
+    );
     expect(
       await screen.findByRole("link", { name: "Abrir WhatsApp" }),
     ).toHaveAttribute("href", expect.stringContaining("https://wa.me/?text="));
-    fireEvent.click(screen.getByRole("button", { name: "Copiar link" }));
+    await userEvent.click(screen.getByRole("button", { name: "Copiar link" }));
     await screen.findByText("Link copiado.");
     expect(writeText).toHaveBeenCalledWith(
       "https://fac.example/completar-inscricao/invite#token=segredo",
