@@ -17,6 +17,7 @@ import { grantIneligibilityReason } from "../access-management/access-grant-elig
 import { json } from "../../core/security.js";
 import {
   meetingAttendeeInclude,
+  meetingAttendeeName,
   meetingAttendeeScope,
   readMeetingAttendancePage,
   type MeetingAttendeeRow,
@@ -720,7 +721,7 @@ export class MeetingsService {
     return {
       id: row.id,
       identityKey: row.identityKey,
-      name: row.nameSnapshot,
+      name: meetingAttendeeName(row),
       protocol:
         row.protocolSnapshot ??
         (row.registrationInvitationId ? participant?.protocol : null) ??
@@ -825,7 +826,7 @@ export class MeetingsService {
       }),
       db.meetingAttendee.findMany({
         where: { ...scope, excludedAt: { not: null } },
-        select: { id: true, nameSnapshot: true },
+        include: meetingAttendeeInclude,
         orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }],
       }),
     ]);
@@ -846,9 +847,9 @@ export class MeetingsService {
     return {
       counts,
       attendanceDepartmentCounts,
-      excludedAttendees: excluded.map(({ id, nameSnapshot }) => ({
-        id,
-        name: nameSnapshot,
+      excludedAttendees: excluded.map((row) => ({
+        id: row.id,
+        name: meetingAttendeeName(row),
       })),
     };
   }

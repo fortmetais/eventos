@@ -345,7 +345,8 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       const invitation = await create();
       const credential = await open(invitation);
       await submit(credential).expect(422);
-      await fill(credential);
+      const participantName = "Nome completo informado na ficha";
+      await fill(credential, { name: participantName });
       const result = (await submit(credential).expect(200)).body;
       expect(result).toMatchObject({
         status: "APPROVED",
@@ -372,9 +373,24 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         /tokenHash|hash_token|guardian|allergies|#token=/,
       );
       expect(
-        list.items.find((item: { id: string }) => item.id === invitation.id)
-          .status,
-      ).toBe("COMPLETED");
+        list.items.find((item: { id: string }) => item.id === invitation.id),
+      ).toMatchObject({ status: "COMPLETED", name: participantName });
+      const byName = await request(app)
+        .get(base())
+        .query({ q: participantName.toUpperCase() })
+        .set(auth())
+        .expect(200);
+      expect(byName.body.items).toContainEqual(
+        expect.objectContaining({ id: invitation.id, name: participantName }),
+      );
+      const byOriginalName = await request(app)
+        .get(base())
+        .query({ q: invitation.name })
+        .set(auth())
+        .expect(200);
+      expect(byOriginalName.body.items).not.toContainEqual(
+        expect.objectContaining({ id: invitation.id }),
+      );
       const filtered = await request(app)
         .get(
           `/api/v1/organizations/${organizationId}/registrations?campaignId=${volunteerCampaign}&origin=ADMIN_INVITE&completeness=COMPLETE`,
@@ -382,6 +398,12 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         .set(auth())
         .expect(200);
       expect(JSON.stringify(filtered.body)).toContain(result.id);
+      expect(filtered.body.items).toContainEqual(
+        expect.objectContaining({
+          id: result.id,
+          person: expect.objectContaining({ name: participantName }),
+        }),
+      );
       expect(send).not.toHaveBeenCalled();
     });
     it("abre convite no modo atual de preparação, com eventos públicos desabilitados", async () => {
@@ -795,7 +817,8 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       });
 
       const credential = await open(first);
-      await fill(credential);
+      const participantName = "Nome completo na ficha da avulsa";
+      await fill(credential, { name: participantName });
       const completed = (await submit(credential).expect(200)).body;
       const final = await request(app)
         .get(`${meetings}/${meeting.id}`)
@@ -804,6 +827,7 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
       expect(final.body.attendees).toContainEqual(
         expect.objectContaining({
           id: selected.id,
+          name: participantName,
           identityKey: pendingKeys[0],
           invitationPending: false,
           protocol: completed.protocol,
@@ -827,12 +851,28 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         items: [
           {
             id: selected.id,
+            name: participantName,
             protocol: completed.protocol,
             invitationPending: false,
             outsideGroup: false,
           },
         ],
       });
+      const searchByName = await request(app)
+        .get(attendancePath)
+        .query({ q: participantName.toUpperCase(), presence: "PRESENT" })
+        .set(auth())
+        .expect(200);
+      expect(searchByName.body).toMatchObject({
+        total: 1,
+        items: [{ id: selected.id, name: participantName }],
+      });
+      const searchByOriginalName = await request(app)
+        .get(attendancePath)
+        .query({ q: name, presence: "PRESENT" })
+        .set(auth())
+        .expect(200);
+      expect(searchByOriginalName.body).toMatchObject({ total: 0, items: [] });
       const changes = await request(app)
         .post(`${meetings}/${meeting.id}/roster-preview`)
         .set(auth())

@@ -11,12 +11,29 @@ import {
 import type { MeetingAttendanceFilters } from "./meetings.validation.js";
 
 export const meetingAttendeeInclude = {
-  registrationInvitation: { select: { registrationId: true } },
+  registrationInvitation: {
+    select: {
+      registrationId: true,
+      registration: { select: { person: { select: { name: true } } } },
+    },
+  },
+  registration: {
+    select: { origin: true, person: { select: { name: true } } },
+  },
 } satisfies Prisma.MeetingAttendeeInclude;
 
 export type MeetingAttendeeRow = Prisma.MeetingAttendeeGetPayload<{
   include: typeof meetingAttendeeInclude;
 }>;
+
+export function meetingAttendeeName(row: MeetingAttendeeRow) {
+  return (
+    row.registrationInvitation?.registration?.person.name ??
+    (row.registration?.origin === "ADMIN_INVITE"
+      ? row.registration.person.name
+      : row.nameSnapshot)
+  );
+}
 
 export function meetingAttendeeScope(
   meetingId: string,
@@ -44,6 +61,7 @@ export async function readMeetingAttendancePage(
   const clauses = [
     Prisma.sql`a.reuniao_id = ${meeting.id}::uuid AND a.retirado_em IS NULL`,
   ];
+  const displayName = Prisma.sql`coalesce(p.nome, a.nome_original)`;
   if (visibleDepartmentIds !== null)
     clauses.push(
       visibleDepartmentIds.length
@@ -53,7 +71,7 @@ export async function readMeetingAttendancePage(
   if (input.presence) clauses.push(Prisma.sql`a.presenca = ${input.presence}`);
   if (input.q)
     clauses.push(
-      Prisma.sql`strpos(${normalizeNameSql(Prisma.sql`a.nome_original`)}, ${normalizeSearch(input.q)}) > 0`,
+      Prisma.sql`strpos(${normalizeNameSql(displayName)}, ${normalizeSearch(input.q)}) > 0`,
     );
   if (input.departmentId === "unassigned") {
     clauses.push(
@@ -72,13 +90,17 @@ export async function readMeetingAttendancePage(
   }
   const [page] = await db.$queryRaw<{ ids: string[]; total: number }[]>`
     WITH matched AS (
-      SELECT a.participante_reuniao_id, a.nome_original, a.departamento_id
+      SELECT a.participante_reuniao_id, ${displayName} AS nome, a.departamento_id
       FROM eventos.participantes_reuniao a
+      LEFT JOIN inscricoes.convites_inscricao i ON i.convite_inscricao_id = a.convite_inscricao_id
+      LEFT JOIN inscricoes.inscricoes r ON r.inscricao_id = coalesce(a.inscricao_id, i.inscricao_id)
+        AND r.origem = 'ADMIN_INVITE'
+      LEFT JOIN pessoas.pessoas p ON p.pessoa_id = r.pessoa_id
       WHERE ${Prisma.join(clauses, " AND ")}
     ) SELECT
       (SELECT count(*)::int FROM matched) AS total,
       ARRAY(SELECT a.participante_reuniao_id FROM matched a
-        ORDER BY ${departmentOrder} a.nome_original ASC, a.participante_reuniao_id ASC
+        ORDER BY ${departmentOrder} a.nome ASC, a.participante_reuniao_id ASC
         LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}) AS ids`;
   const rows = page.ids.length
     ? await db.meetingAttendee.findMany({

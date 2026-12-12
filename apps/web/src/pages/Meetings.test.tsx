@@ -850,7 +850,9 @@ describe("Gestão de reuniões", () => {
     expect(title).not.toHaveAttribute("readonly");
     expect(title).toHaveFocus();
     fireEvent.change(title, { target: { value: "Outro título" } });
-    const attendee = screen.getByRole("article", { name: "Álice Souza" });
+    const attendee = await screen.findByRole("article", {
+      name: "Álice Souza",
+    });
     fireEvent.click(within(attendee).getByText("Observação individual"));
     const note = within(attendee).getByRole("textbox", {
       name: "Observação de Álice Souza",

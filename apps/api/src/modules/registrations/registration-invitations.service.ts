@@ -28,6 +28,7 @@ const invitationInclude = {
       id: true,
       protocol: true,
       status: true,
+      person: { select: { name: true } },
       teamId: true,
       team: { select: { id: true, name: true } },
       camperTeamId: true,
@@ -204,7 +205,7 @@ export class RegistrationInvitationsService {
             : "PENDING";
     return {
       id: invitation.id,
-      name: invitation.name,
+      name: invitation.registration?.person.name ?? invitation.name,
       phone: invitation.phone,
       teamId: invitation.departmentId ?? invitation.camperTeamId,
       team,
@@ -257,7 +258,23 @@ export class RegistrationInvitationsService {
     const where = {
       organizationId,
       campaignId,
-      ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}),
+      ...(q
+        ? {
+            OR: [
+              {
+                registrationId: null,
+                name: { contains: q, mode: "insensitive" as const },
+              },
+              {
+                registration: {
+                  person: {
+                    name: { contains: q, mode: "insensitive" as const },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
     };
     const [items, total] = await this.db.$transaction([
       this.db.registrationInvitation.findMany({
