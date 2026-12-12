@@ -90,14 +90,34 @@ const browser = await (browserEngine === "webkit" ? webkit : chromium).launch({
       }
     : {}),
 });
+function receiptPdfFixture() {
+  const stream = "BT /F1 16 Tf 30 140 Td (Comprovante ficticio) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let document = "%PDF-1.4\n";
+  const offsets = [0];
+  objects.forEach((body, index) => {
+    offsets.push(Buffer.byteLength(document));
+    document += `${index + 1} 0 obj\n${body}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(document);
+  document += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (const offset of offsets.slice(1))
+    document += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  document += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(document);
+}
 const receiptFiles = receiptsOnly
   ? [
       {
         name: "comprovante-inicial.pdf",
         mimeType: "application/pdf",
-        buffer: Buffer.from(
-          "%PDF-1.4\n% Comprovante fictício de teste\n%%EOF\n",
-        ),
+        buffer: receiptPdfFixture(),
       },
       {
         name: "comprovante-adicional.jpg",
@@ -129,11 +149,10 @@ try {
       isMobile: mobile,
       hasTouch: mobile,
     });
-    await context.addInitScript(
-      (value) =>
-        localStorage.setItem("sb-auth-auth-token", JSON.stringify(value)),
-      session,
-    );
+    await context.addInitScript((value) => {
+      if (window.top !== window) return;
+      localStorage.setItem("sb-auth-auth-token", JSON.stringify(value));
+    }, session);
     await context.addInitScript(() => {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -488,6 +507,7 @@ try {
             const metadata = {
               id,
               name: file.name,
+              description: form.get("description")?.trim() || null,
               contentType: file.type,
               size: file.size,
               createdAt: "2026-11-12T15:00:00.000Z",
@@ -510,6 +530,14 @@ try {
     await context.route("**/*", async (route) => {
       const request = route.request(),
         url = new URL(request.url());
+      // O visor de PDF do Chrome usa recursos internos, sem conexão externa.
+      if (
+        receiptsOnly &&
+        ((url.protocol === "chrome:" && url.hostname === "resources") ||
+          (url.protocol === "chrome-extension:" &&
+            url.hostname === "mhjfbmdgcfjbbpaeojofohoefgiehjai"))
+      )
+        return route.continue();
       if (url.hostname === authHost) {
         const headers = {
           "access-control-allow-origin": "*",
@@ -554,7 +582,11 @@ try {
                         : "Coordenação geral",
                       scopedRole: receiptOrganizer ? null : "EVENT_COORDINATOR",
                       permissions: receiptOrganizer
-                        ? ["registration.paymentReceipts.manage"]
+                        ? [
+                            "registration.paymentReceipts.read",
+                            "registration.paymentReceipts.upload",
+                            "registration.paymentReceipts.manage",
+                          ]
                         : [],
                       eventPermissions: {
                         [eventId]: [
@@ -647,14 +679,20 @@ try {
           });
         const [, id, downloadSuffix] = suffix.split("/");
         const receipt = receipts.get(id);
-        if (receipt && method === "GET" && downloadSuffix === "download")
+        if (
+          receipt &&
+          method === "GET" &&
+          ["download", "preview"].includes(downloadSuffix)
+        )
           return route.fulfill({
             status: 200,
             body: receipt.bytes,
             contentType: receipt.metadata.contentType,
             headers: {
-              "Content-Disposition": `attachment; filename="${receipt.metadata.name}"`,
+              "Content-Disposition": `${downloadSuffix === "preview" ? "inline" : "attachment"}; filename="${receipt.metadata.name}"`,
               "Cache-Control": "no-store",
+              "Content-Security-Policy": "sandbox",
+              "X-Content-Type-Options": "nosniff",
             },
           });
         if (receipt && method === "DELETE" && !downloadSuffix) {
@@ -1222,29 +1260,120 @@ try {
         await expect(file).toBeVisible();
         await expect.poll(() => receiptRequests).toEqual(["GET /"]);
 
+        await file.setInputFiles(receiptFiles);
+        await ficha
+          .getByLabel(`Descrição de ${pdf.name} (opcional)`, { exact: true })
+          .fill("Primeira parcela");
+        const attach = ficha.getByRole("button", {
+          name: "Anexar comprovantes",
+          exact: true,
+        });
+        await expect(attach).toBeEnabled();
+        if (browserEngine === "webkit") await attach.press("Enter");
+        else await attach.click();
         for (const upload of receiptFiles) {
-          await file.setInputFiles(upload);
-          const attach = ficha.getByRole("button", {
-            name: "Anexar comprovante",
-            exact: true,
-          });
-          await expect(attach).toBeEnabled();
-          if (browserEngine === "webkit") await attach.press("Enter");
-          else await attach.click();
           await expect(
-            ficha.getByRole("button", { name: `Baixar ${upload.name}` }),
+            ficha.getByRole("button", { name: `Visualizar ${upload.name}` }),
           ).toBeVisible();
         }
         assert.equal(receiptRequestIds.size, 2);
         assert.equal(receipts.size, 2);
+        await expect(
+          ficha.getByText("Primeira parcela", { exact: true }),
+        ).toBeVisible();
+        assert.deepEqual(
+          [...receipts.values()].map(({ metadata }) => metadata.description),
+          ["Primeira parcela", null],
+        );
+
+        const automaticDownloads = [];
+        const trackDownload = (download) => automaticDownloads.push(download);
+        page.on("download", trackDownload);
+        await ficha
+          .getByRole("button", { name: `Visualizar ${image.name}` })
+          .click();
+        const preview = page.getByRole("dialog", {
+          name: "Prévia do comprovante",
+        });
+        await expect(preview).toBeVisible();
+        const previewImage = preview.getByRole("img");
+        await expect(previewImage).toHaveAttribute("src", /^blob:/);
+        await expect
+          .poll(() =>
+            previewImage.evaluate(
+              (element) => element.complete && element.naturalWidth > 0,
+            ),
+          )
+          .toBe(true);
+        await expect(
+          preview.getByRole("button", { name: `Baixar ${image.name}` }),
+        ).toBeEnabled();
+        assert.deepEqual(automaticDownloads, []);
+        await page.screenshot({
+          path: `.local/screenshots/review-receipts-preview-${screenshotLabel}.png`,
+        });
+        assert(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        );
+        await preview.getByRole("button", { name: "Fechar janela" }).click();
+        await expect(preview).toHaveCount(0);
+        await ficha
+          .getByRole("button", { name: `Visualizar ${pdf.name}` })
+          .click();
+        await expect(preview).toBeVisible();
+        await expect(
+          preview.getByRole("link", { name: "Abrir prévia em outra aba" }),
+        ).toHaveAttribute("href", /^blob:/);
+        if (browserEngine === "chromium" && !mobile) {
+          await expect
+            .poll(() =>
+              page
+                .frames()
+                .some((frame) =>
+                  frame
+                    .url()
+                    .startsWith(
+                      "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/",
+                    ),
+                ),
+            )
+            .toBe(true);
+          const viewer = page
+            .frames()
+            .find((frame) =>
+              frame
+                .url()
+                .startsWith(
+                  "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/",
+                ),
+            );
+          await viewer.waitForLoadState("load");
+          await expect(viewer.locator("pdf-viewer")).toBeVisible();
+          await expect
+            .poll(() =>
+              viewer
+                .locator("pdf-viewer")
+                .evaluate((element) => element.getLoadSucceededForTesting()),
+            )
+            .toBe(true);
+        }
+        await page.screenshot({
+          path: `.local/screenshots/review-receipts-preview-pdf-${screenshotLabel}.png`,
+        });
+        assert.deepEqual(automaticDownloads, []);
+        page.off("download", trackDownload);
 
         const [download] = await Promise.all([
           page.waitForEvent("download"),
-          ficha.getByRole("button", { name: `Baixar ${pdf.name}` }).click(),
+          preview.getByRole("button", { name: `Baixar ${pdf.name}` }).click(),
         ]);
         assert.equal(download.suggestedFilename(), pdf.name);
         assert.match(download.url(), /^blob:/);
         assert.deepEqual(await readFile(await download.path()), pdf.buffer);
+        await preview.getByRole("button", { name: "Fechar janela" }).click();
+        await expect(preview).toHaveCount(0);
 
         const remove = ficha.getByRole("button", {
           name: `Remover ${pdf.name}`,
@@ -1268,7 +1397,7 @@ try {
           .click();
         await expect(remove).toHaveCount(0);
         await expect(
-          ficha.getByRole("button", { name: `Baixar ${image.name}` }),
+          ficha.getByRole("button", { name: `Visualizar ${image.name}` }),
         ).toBeVisible();
         assert.equal(receipts.size, 1);
         await page.screenshot({

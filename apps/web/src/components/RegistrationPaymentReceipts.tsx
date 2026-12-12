@@ -18,6 +18,14 @@ interface ReceiptMetadata {
   size: number;
   createdAt: string;
   authorName: string;
+  description?: string | null;
+}
+
+interface PendingReceipt {
+  file: File;
+  requestId: string;
+  description: string;
+  attempted: boolean;
 }
 
 const maxBytes = 10 * 1024 * 1024;
@@ -25,7 +33,7 @@ const allowedTypes = ["application/pdf", "image/jpeg", "image/png"];
 const numberFormat = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
 });
-type Operation = "upload" | "download" | "remove";
+type Operation = "upload" | "preview" | "download" | "remove";
 
 function validateFile(file: File) {
   if (!file.size) return "Selecione um arquivo com conteúdo.";
@@ -45,8 +53,7 @@ function fileSize(bytes: number) {
   return `${numberFormat.format(bytes / (1024 * 1024))} MB`;
 }
 
-function saveReceipt(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
+function saveReceipt(url: string, name: string) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
@@ -55,12 +62,11 @@ function saveReceipt(blob: Blob, name: string) {
     anchor.click();
   } finally {
     anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 }
 
 function accessDenied(error: unknown) {
-  return error instanceof ApiError && [401, 403].includes(error.status);
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
 
 function messageFor(error: unknown, fallback: string) {
@@ -71,26 +77,55 @@ export function RegistrationPaymentReceipts({
   organizationId,
   registrationId,
   open,
+  canUpload = true,
+  canRemove = true,
+  inlinePdf = true,
 }: {
   organizationId: string;
   registrationId: string;
   open: boolean;
+  canUpload?: boolean;
+  canRemove?: boolean;
+  inlinePdf?: boolean;
 }) {
   const path = `/organizations/${organizationId}/registrations/${registrationId}/payment-receipts`;
-  return <PaymentReceiptPanel key={path} path={path} open={open} />;
+  return (
+    <PaymentReceiptPanel
+      key={path}
+      path={path}
+      open={open}
+      canUpload={canUpload}
+      canRemove={canRemove}
+      inlinePdf={inlinePdf}
+    />
+  );
 }
 
-function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
+function PaymentReceiptPanel({
+  path,
+  open,
+  canUpload,
+  canRemove,
+  inlinePdf,
+}: {
+  path: string;
+  open: boolean;
+  canUpload: boolean;
+  canRemove: boolean;
+  inlinePdf: boolean;
+}) {
   const [items, setItems] = useState<ReceiptMetadata[]>([]);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadedAttempt, setLoadedAttempt] = useState<number | null>(null);
   const [listError, setListError] = useState("");
   const [denied, setDenied] = useState(false);
   const [fileError, setFileError] = useState("");
-  const [selection, setSelection] = useState<{
-    file: File;
-    requestId: string;
+  const [selection, setSelection] = useState<PendingReceipt[]>([]);
+  const [preview, setPreview] = useState<{
+    receipt: ReceiptMetadata;
+    url: string | null;
   } | null>(null);
+  const [previewError, setPreviewError] = useState("");
   const [removing, setRemoving] = useState<ReceiptMetadata | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
@@ -100,15 +135,33 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
   const [busy, setBusy] = useState<Operation | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const operation = useRef<AbortController | null>(null);
+  const blobUrls = useRef(new Set<string>());
+  const previewUrl = useRef<string | null>(null);
+  const clearPreview = useCallback(() => {
+    if (previewUrl.current) {
+      URL.revokeObjectURL(previewUrl.current);
+      blobUrls.current.delete(previewUrl.current);
+      previewUrl.current = null;
+    }
+    setPreview(null);
+    setPreviewError("");
+  }, []);
+  const revokeUrls = useCallback(() => {
+    for (const url of blobUrls.current) URL.revokeObjectURL(url);
+    blobUrls.current.clear();
+    previewUrl.current = null;
+  }, []);
   const loading = loadedAttempt !== loadAttempt;
   const clearAccess = useCallback(() => {
     setItems([]);
     setDenied(true);
     setRemoving(null);
-    setSelection(null);
+    setSelection([]);
     setFeedback(null);
+    clearPreview();
+    revokeUrls();
     if (fileInput.current) fileInput.current.value = "";
-  }, []);
+  }, [clearPreview, revokeUrls]);
 
   useEffect(() => {
     if (!open || !loading || denied) return;
@@ -121,11 +174,7 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
       })
       .catch((error: unknown) => {
         if (request.signal.aborted) return;
-        if (
-          accessDenied(error) ||
-          (error instanceof ApiError && error.status === 404)
-        )
-          clearAccess();
+        if (accessDenied(error)) clearAccess();
         else
           setListError(
             messageFor(error, "Não foi possível carregar os comprovantes."),
@@ -137,7 +186,25 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
     return () => request.abort();
   }, [path, open, loading, loadAttempt, denied, clearAccess]);
 
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(
+    () => () => {
+      operation.current?.abort();
+      revokeUrls();
+    },
+    [revokeUrls],
+  );
+  useEffect(() => {
+    if (open) return;
+    operation.current?.abort();
+    operation.current = null;
+    setBusy(null);
+    clearPreview();
+    revokeUrls();
+  }, [open, clearPreview, revokeUrls]);
+  useEffect(() => {
+    if (!canUpload) setSelection([]);
+    if (!canRemove) setRemoving(null);
+  }, [canUpload, canRemove]);
 
   async function runOperation(
     kind: Operation,
@@ -150,59 +217,122 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
     setBusy(kind);
     setFeedback(null);
     setRemoveError("");
+    if (kind === "preview" || kind === "download") setPreviewError("");
     try {
       await execute(request.signal);
     } catch (error) {
       if (request.signal.aborted) return;
       if (accessDenied(error)) {
         clearAccess();
+      } else if (kind === "preview" || kind === "download") {
+        setPreviewError(messageFor(error, fallback));
       } else if (kind === "remove") {
         setRemoveError(messageFor(error, fallback));
       } else {
         setFeedback({ kind: "error", text: messageFor(error, fallback) });
       }
     } finally {
-      operation.current = null;
+      if (operation.current === request) operation.current = null;
       if (!request.signal.aborted) setBusy(null);
     }
   }
 
-  function selectFile(file: File | undefined) {
+  function selectFiles(files: FileList | null) {
     setFeedback(null);
-    const error = file ? validateFile(file) : "";
-    setFileError(error);
+    const chosen = Array.from(files ?? []);
+    const errors = chosen.flatMap((file) => {
+      const error = validateFile(file);
+      return error
+        ? [chosen.length === 1 ? error : `${file.name}: ${error}`]
+        : [];
+    });
+    setFileError(errors.join(" "));
     setSelection(
-      file && !error ? { file, requestId: crypto.randomUUID() } : null,
+      chosen
+        .filter((file) => !validateFile(file))
+        .map((file) => ({
+          file,
+          requestId: crypto.randomUUID(),
+          description: "",
+          attempted: false,
+        })),
     );
-    if (error && fileInput.current) fileInput.current.value = "";
+    if (fileInput.current) fileInput.current.value = "";
   }
 
   function attach(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selection) return;
-    const body = new FormData();
-    body.append("requestId", selection.requestId);
-    body.append("file", selection.file);
+    if (!canUpload || !selection.length) return;
     void runOperation(
       "upload",
       "Não foi possível anexar o comprovante.",
       async (signal) => {
-        const receipt = await api<ReceiptMetadata>(path, {
-          method: "POST",
-          body,
-          signal,
+        for (const pending of selection) {
+          setSelection((current) =>
+            current.map((item) =>
+              item.requestId === pending.requestId
+                ? { ...item, attempted: true }
+                : item,
+            ),
+          );
+          const body = new FormData();
+          body.append("requestId", pending.requestId);
+          body.append("file", pending.file);
+          body.append("description", pending.description.trim());
+          const receipt = await api<ReceiptMetadata>(path, {
+            method: "POST",
+            body,
+            signal,
+          });
+          if (signal.aborted) return;
+          setItems((current) =>
+            current.some((item) => item.id === receipt.id)
+              ? current
+              : [receipt, ...current],
+          );
+          setSelection((current) =>
+            current.filter((item) => item.requestId !== pending.requestId),
+          );
+        }
+        setFeedback({
+          kind: "success",
+          text:
+            selection.length > 1
+              ? "Comprovantes anexados."
+              : "Comprovante anexado.",
         });
-        if (signal.aborted) return;
-        setItems((current) =>
-          current.some((item) => item.id === receipt.id)
-            ? current
-            : [receipt, ...current],
-        );
-        setSelection(null);
-        setFeedback({ kind: "success", text: "Comprovante anexado." });
         if (fileInput.current) fileInput.current.value = "";
       },
     );
+  }
+
+  function showPreview(receipt: ReceiptMetadata) {
+    clearPreview();
+    setPreview({ receipt, url: null });
+    void runOperation(
+      "preview",
+      "Não foi possível abrir a prévia do comprovante.",
+      async (signal) => {
+        const blob = await apiBlob(`${path}/${receipt.id}/preview`, { signal });
+        if (signal.aborted) return;
+        if (
+          !allowedTypes.includes(receipt.contentType) ||
+          blob.type.split(";", 1)[0] !== receipt.contentType
+        )
+          throw new Error("Formato da prévia incompatível com o comprovante.");
+        const url = URL.createObjectURL(blob);
+        blobUrls.current.add(url);
+        previewUrl.current = url;
+        setPreview({ receipt, url });
+      },
+    );
+  }
+
+  function closePreview() {
+    operation.current?.abort();
+    operation.current = null;
+    setBusy(null);
+    clearPreview();
   }
 
   function download(receipt: ReceiptMetadata) {
@@ -213,12 +343,20 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
         const blob = await apiBlob(`${path}/${receipt.id}/download`, {
           signal,
         });
-        if (!signal.aborted) saveReceipt(blob, receipt.name);
+        if (!signal.aborted) {
+          const url = URL.createObjectURL(blob);
+          blobUrls.current.add(url);
+          saveReceipt(url, receipt.name);
+          window.setTimeout(() => {
+            if (blobUrls.current.delete(url)) URL.revokeObjectURL(url);
+          }, 60_000);
+        }
       },
     );
   }
 
   function remove(receipt: ReceiptMetadata) {
+    if (!canRemove) return;
     void runOperation(
       "remove",
       "Não foi possível remover o comprovante.",
@@ -260,28 +398,86 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
 
   return (
     <div className="payment-receipts">
-      <form className="payment-receipts-upload" onSubmit={attach}>
-        <Field
-          label="Arquivo do comprovante"
-          hint="PDF, JPG ou PNG de até 10 MB."
-          error={fileError || undefined}
-        >
-          <input
-            ref={fileInput}
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-            disabled={Boolean(busy)}
-            onChange={(event) => selectFile(event.currentTarget.files?.[0])}
-          />
-        </Field>
-        <button
-          type="submit"
-          className="button primary"
-          disabled={!selection || Boolean(busy)}
-        >
-          {busy === "upload" ? "Anexando…" : "Anexar comprovante"}
-        </button>
-      </form>
+      {canUpload && (
+        <form className="payment-receipts-upload" onSubmit={attach}>
+          <Field
+            label="Arquivo do comprovante"
+            hint="Selecione um ou mais arquivos PDF, JPG ou PNG de até 10 MB cada."
+            error={fileError || undefined}
+          >
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+              disabled={Boolean(busy)}
+              onChange={(event) => selectFiles(event.currentTarget.files)}
+            />
+          </Field>
+          {selection.length > 0 && (
+            <ul
+              className="payment-receipts-pending"
+              aria-label="Arquivos selecionados"
+            >
+              {selection.map((pending) => (
+                <li key={pending.requestId}>
+                  <strong>{pending.file.name}</strong>
+                  <Field label={`Descrição de ${pending.file.name} (opcional)`}>
+                    <textarea
+                      value={pending.description}
+                      maxLength={500}
+                      rows={2}
+                      disabled={Boolean(busy) || pending.attempted}
+                      onChange={(event) => {
+                        const description = event.target.value;
+                        setSelection((current) =>
+                          current.map((item) =>
+                            item.requestId === pending.requestId
+                              ? { ...item, description }
+                              : item,
+                          ),
+                        );
+                      }}
+                    />
+                  </Field>
+                  {pending.attempted && (
+                    <p className="payment-receipt-preview-hint">
+                      Descrição preservada para repetir este envio com
+                      segurança.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="button text"
+                    disabled={Boolean(busy)}
+                    aria-label={`Retirar ${pending.file.name} da seleção`}
+                    onClick={() =>
+                      setSelection((current) =>
+                        current.filter(
+                          (item) => item.requestId !== pending.requestId,
+                        ),
+                      )
+                    }
+                  >
+                    Retirar da seleção
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="submit"
+            className="button primary"
+            disabled={!selection.length || Boolean(busy)}
+          >
+            {busy === "upload"
+              ? "Anexando…"
+              : selection.length > 1
+                ? "Anexar comprovantes"
+                : "Anexar comprovante"}
+          </button>
+        </form>
+      )}
       {feedback && <Notice kind={feedback.kind}>{feedback.text}</Notice>}
       {items.length ? (
         <ul
@@ -291,7 +487,20 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
           {items.map((receipt) => (
             <li key={receipt.id} className="payment-receipts-item">
               <div className="payment-receipts-description">
-                <strong>{receipt.name}</strong>
+                <button
+                  type="button"
+                  className="payment-receipt-name"
+                  aria-label={`Visualizar ${receipt.name}`}
+                  disabled={Boolean(busy)}
+                  onClick={() => showPreview(receipt)}
+                >
+                  {receipt.name}
+                </button>
+                {receipt.description && (
+                  <p className="payment-receipt-caption">
+                    {receipt.description}
+                  </p>
+                )}
                 <p>
                   {fileSize(receipt.size)} ·{" "}
                   {receipt.authorName || "Conta da organização"}
@@ -302,27 +511,20 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
                 </p>
               </div>
               <div className="payment-receipts-actions">
-                <button
-                  type="button"
-                  className="button outline"
-                  aria-label={`Baixar ${receipt.name}`}
-                  disabled={Boolean(busy)}
-                  onClick={() => download(receipt)}
-                >
-                  Baixar
-                </button>
-                <button
-                  type="button"
-                  className="button outline"
-                  aria-label={`Remover ${receipt.name}`}
-                  disabled={Boolean(busy)}
-                  onClick={() => {
-                    setRemoveError("");
-                    setRemoving(receipt);
-                  }}
-                >
-                  Remover
-                </button>
+                {canRemove && (
+                  <button
+                    type="button"
+                    className="button outline"
+                    aria-label={`Remover ${receipt.name}`}
+                    disabled={Boolean(busy)}
+                    onClick={() => {
+                      setRemoveError("");
+                      setRemoving(receipt);
+                    }}
+                  >
+                    Remover
+                  </button>
+                )}
               </div>
             </li>
           ))}
@@ -330,7 +532,72 @@ function PaymentReceiptPanel({ path, open }: { path: string; open: boolean }) {
       ) : (
         <p>Nenhum comprovante anexado.</p>
       )}
-      {removing && (
+      {preview && (
+        <Modal title="Prévia do comprovante" onClose={closePreview}>
+          <div className="payment-receipt-preview">
+            <h3>{preview.receipt.name}</h3>
+            {preview.receipt.description && (
+              <p className="payment-receipt-caption">
+                {preview.receipt.description}
+              </p>
+            )}
+            {busy === "preview" && <Loading />}
+            {previewError && <Notice>{previewError}</Notice>}
+            {preview.url &&
+              (preview.receipt.contentType === "application/pdf" ? (
+                <>
+                  {/* O leitor nativo de PDF é bloqueado em iframes com sandbox.
+                      A prévia recebe somente o blob autenticado e com MIME conferido. */}
+                  {inlinePdf && navigator.pdfViewerEnabled !== false && (
+                    <iframe
+                      title={`Prévia de ${preview.receipt.name}`}
+                      src={preview.url}
+                      referrerPolicy="no-referrer"
+                      className="payment-receipt-pdf"
+                    />
+                  )}
+                  <p className="payment-receipt-preview-hint">
+                    {inlinePdf
+                      ? "Se o PDF não aparecer, abra a prévia em outra aba ou baixe o arquivo."
+                      : "Abra o PDF em outra aba para visualizar no tamanho da tela."}
+                  </p>
+                  <a
+                    href={preview.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="button outline"
+                  >
+                    Abrir prévia em outra aba
+                  </a>
+                </>
+              ) : (
+                <img
+                  src={preview.url}
+                  alt={`Comprovante ${preview.receipt.name}`}
+                />
+              ))}
+            <div className="payment-receipts-actions">
+              <button
+                type="button"
+                className="button primary"
+                aria-label={`Baixar ${preview.receipt.name}`}
+                disabled={Boolean(busy)}
+                onClick={() => download(preview.receipt)}
+              >
+                {busy === "download" ? "Baixando…" : "Baixar"}
+              </button>
+              <button
+                type="button"
+                className="button outline"
+                onClick={closePreview}
+              >
+                Fechar prévia
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {canRemove && removing && (
         <Modal
           title="Remover comprovante"
           onClose={() => {

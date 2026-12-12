@@ -68,7 +68,18 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
         "postgresql://test@127.0.0.1:1/fac_registration_corrections_tests",
     });
     const users = Object.fromEntries(
-      ["organizer", "secretary", "general", "admin", "outsider"].map((role) => [
+      [
+        "organizer",
+        "secretary",
+        "general",
+        "admin",
+        "outsider",
+        "department",
+        "team",
+        "health",
+        "participant",
+        "secretaryDepartment",
+      ].map((role) => [
         role,
         {
           id: randomUUID(),
@@ -80,6 +91,8 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
     let canStore = true;
     let failAfterPut = false;
     let failRemove = false;
+    let afterGet: (() => Promise<void>) | null = null;
+    let afterPut: (() => Promise<void>) | null = null;
     const storage: PaymentReceiptStorage = {
       bucket: "comprovantes-teste",
       async ready() {
@@ -90,9 +103,11 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
         objects.set(key, body);
         if (failAfterPut)
           throw new AppError(503, "Falha fictícia do armazenamento.");
+        if (afterPut) await afterPut();
         return "created";
       },
       async get(key) {
+        if (afterGet) await afterGet();
         return objects.get(key) ?? null;
       },
       async remove(key) {
@@ -113,6 +128,13 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
       otherOrganizationId: string,
       registrationId: string,
       otherRegistrationId: string;
+    let departmentId: string,
+      otherDepartmentId: string,
+      camperRegistrationId: string,
+      otherCamperRegistrationId: string,
+      outsideRegistrationId: string,
+      teamSourceId: string,
+      departmentGrantId: string;
     const path = (reg = registrationId, org = organizationId) =>
       `/api/v1/organizations/${org}/registrations/${reg}/payment-receipts`;
     const upload = (
@@ -215,7 +237,7 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
               }),
         },
       });
-      return { org, event, registration };
+      return { org, event, registration, campaign, form };
     }
 
     beforeAll(async () => {
@@ -237,6 +259,17 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
           { organizationId, accountId: users.organizer.id, role: "ORGANIZER" },
           { organizationId, accountId: users.secretary.id, role: "SECRETARY" },
           {
+            organizationId,
+            accountId: users.secretaryDepartment.id,
+            role: "SECRETARY",
+          },
+          {
+            organizationId,
+            accountId: users.health.id,
+            role: "HEALTH",
+            healthEventIds: [main.event.id],
+          },
+          {
             organizationId: otherOrganizationId,
             accountId: users.outsider.id,
             role: "ORGANIZER",
@@ -256,6 +289,173 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
           updatedBy: users.organizer.id,
         },
       });
+      const department = await db.team.create({
+        data: {
+          eventId: main.event.id,
+          name: "SECRETARIA",
+          capacity: 50,
+        },
+      });
+      const angels = await db.team.create({
+        data: {
+          eventId: main.event.id,
+          name: "ANJOS",
+          capacity: 50,
+        },
+      });
+      const otherDepartment = await db.team.create({
+        data: {
+          eventId: main.event.id,
+          name: "COZINHA",
+          capacity: 50,
+        },
+      });
+      departmentId = department.id;
+      otherDepartmentId = otherDepartment.id;
+      await db.eventAccessSettings.create({
+        data: {
+          eventId: main.event.id,
+          angelsDepartmentId: angels.id,
+        },
+      });
+      await db.registration.update({
+        where: { id: registrationId },
+        data: {
+          teamId: departmentId,
+        },
+      });
+      const makeRegistration = async (
+        accountId: string | null,
+        teamId: string | null,
+        campaignId = main.campaign.id,
+        formVersionId = main.form.id,
+        camperTeamId: string | null = null,
+      ) => {
+        const person = await db.person.create({
+          data: {
+            organizationId,
+            name: "Pessoa de teste de escopo",
+            phone: "44999999999",
+            birthDate: new Date("2000-01-01"),
+          },
+        });
+        const draft = await db.draft.create({
+          data: {
+            campaignId,
+            formVersionId,
+            tokenHash: randomUUID().replaceAll("-", "").repeat(2),
+            expiresAt: new Date("2027-01-01"),
+            payload: { name: person.name },
+          },
+        });
+        return db.registration.create({
+          data: {
+            protocol: `RECIBO-${randomUUID()}`,
+            draftId: draft.id,
+            personId: person.id,
+            campaignId,
+            formVersionId,
+            accountId,
+            teamId,
+            camperTeamId,
+            snapshot: { name: person.name },
+            status: "APPROVED",
+          },
+        });
+      };
+      const departmentSource = await makeRegistration(
+        users.department.id,
+        departmentId,
+      );
+      const secretarySource = await makeRegistration(
+        users.secretaryDepartment.id,
+        departmentId,
+      );
+      const teamSource = await makeRegistration(users.team.id, angels.id);
+      teamSourceId = teamSource.id;
+      outsideRegistrationId = (
+        await makeRegistration(users.department.id, otherDepartmentId)
+      ).id;
+      await db.registration.update({
+        where: { id: registrationId },
+        data: { accountId: users.participant.id },
+      });
+      const camperCampaign = await db.campaign.create({
+        data: {
+          eventId: main.event.id,
+          kind: "CAMPER",
+          opensAt: new Date("2026-01-01"),
+          closesAt: new Date("2026-02-01"),
+        },
+      });
+      const camperForm = await db.formVersion.create({
+        data: {
+          campaignId: camperCampaign.id,
+          version: 1,
+          config: JSON.parse(JSON.stringify(volunteerTemplate("FAC"))),
+        },
+      });
+      const camperTeams = await Promise.all(
+        ["Equipe A", "Equipe B"].map((name) =>
+          db.camperTeam.create({
+            data: { campaignId: camperCampaign.id, name, capacity: 50 },
+          }),
+        ),
+      );
+      camperRegistrationId = (
+        await makeRegistration(
+          null,
+          null,
+          camperCampaign.id,
+          camperForm.id,
+          camperTeams[0].id,
+        )
+      ).id;
+      otherCamperRegistrationId = (
+        await makeRegistration(
+          null,
+          null,
+          camperCampaign.id,
+          camperForm.id,
+          camperTeams[1].id,
+        )
+      ).id;
+      for (const [who, source] of [
+        ["department", departmentSource],
+        ["secretaryDepartment", secretarySource],
+      ] as const) {
+        const grant = await db.eventAccessGrant.create({
+          data: {
+            organizationId,
+            eventId: main.event.id,
+            accountId: users[who].id,
+            sourceRegistrationId: source.id,
+            role: "DEPARTMENT_COORDINATOR",
+            status: "ACTIVE",
+            departmentId,
+            subjectKey: `account:${users[who].id}`,
+            scopeKey: `DEPARTMENT:${departmentId}`,
+            createdBy: users.organizer.id,
+            updatedBy: users.organizer.id,
+          },
+        });
+        if (who === "department") departmentGrantId = grant.id;
+      }
+      await db.eventAccessGrant.create({
+        data: {
+          organizationId,
+          eventId: main.event.id,
+          accountId: users.team.id,
+          sourceRegistrationId: teamSource.id,
+          role: "TEAM_COORDINATOR",
+          status: "ACTIVE",
+          camperTeamId: camperTeams[0].id,
+          subjectKey: `account:${users.team.id}`,
+          scopeKey: `TEAM:${camperTeams[0].id}`,
+          createdBy: users.organizer.id,
+          updatedBy: users.organizer.id,
+        },
+      });
     });
 
     afterAll(async () => db.$disconnect());
@@ -271,6 +471,7 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
       expect(item).toEqual({
         id: expect.any(String),
         name: "comprovante.pdf",
+        description: null,
         contentType: "application/pdf",
         size: pdf.length,
         createdAt: expect.any(String),
@@ -311,17 +512,18 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
       expect(download.headers["cache-control"]).toBe("no-store");
       expect(download.headers["content-security-policy"]).toBe("sandbox");
       expect(download.body).toEqual(pdf);
-      for (const who of ["secretary", "general", "outsider"]) {
-        await request(app).get(path()).set(auth(who)).expect(403);
+      for (const who of ["secretary", "health", "participant", "outsider"]) {
+        const denied = who === "health" ? 404 : 403;
+        await request(app).get(path()).set(auth(who)).expect(denied);
         await request(app)
           .get(`${path()}/${item.id}/download`)
           .set(auth(who))
-          .expect(403);
+          .expect(denied);
         await request(app)
           .delete(`${path()}/${item.id}`)
           .set(auth(who))
-          .expect(403);
-        await upload(randomUUID(), pdf, who).expect(403);
+          .expect(denied);
+        await upload(randomUUID(), pdf, who).expect(denied);
       }
       await request(app).get(path()).expect(401);
       await request(app)
@@ -349,6 +551,194 @@ const dbUrl = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
         requestId,
         Buffer.from("%PDF-1.4\nOutro comprovante\n%%EOF\n"),
       ).expect(409);
+    });
+
+    it("permite vários anexos com descrição opcional e prévia privada sem iniciar download", async () => {
+      const requestId = randomUUID();
+      const described = await upload(requestId)
+        .field("description", "  Parcela 1  ")
+        .expect(201);
+      expect(described.body.description).toBe("Parcela 1");
+      const retry = await upload(requestId)
+        .field("description", "Parcela 1")
+        .expect(200);
+      expect(retry.body.id).toBe(described.body.id);
+      await upload(requestId).field("description", "Parcela 2").expect(409);
+      await upload(randomUUID()).field("description", " ").expect(201);
+      await upload(randomUUID())
+        .field("description", "a".repeat(501))
+        .expect(422);
+      const list = await request(app).get(path()).set(auth()).expect(200);
+      expect(list.body.items.length).toBeGreaterThan(1);
+      const preview = await request(app)
+        .get(`${path()}/${described.body.id}/preview`)
+        .set(auth())
+        .buffer(true)
+        .parse((response, done) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(preview.headers["content-disposition"]).toBe(
+        'inline; filename="comprovante.pdf"',
+      );
+      expect(preview.headers["content-security-policy"]).toBe("sandbox");
+      expect(preview.headers["cache-control"]).toBe("no-store");
+      expect(preview.headers["x-content-type-options"]).toBe("nosniff");
+      expect(preview.body).toEqual(pdf);
+      await request(app)
+        .get(`${path()}/${described.body.id}/preview`)
+        .expect(401);
+      await expect(
+        db.registrationPaymentReceipt.update({
+          where: { id: described.body.id },
+          data: { description: "a".repeat(501) },
+        }),
+      ).rejects.toThrow();
+      expect(
+        (
+          await db.registrationPaymentReceipt.findUniqueOrThrow({
+            where: { id: described.body.id },
+          })
+        ).description,
+      ).toBe("Parcela 1");
+    });
+
+    it("restringe coordenadores ao departamento/equipe atual e mantém remoção administrativa", async () => {
+      for (const who of ["general", "department", "secretaryDepartment"]) {
+        const item = await upload(randomUUID(), pdf, who)
+          .field("description", `Anexo ${who}`)
+          .expect(201);
+        await request(app).get(path()).set(auth(who)).expect(200);
+        for (const mode of ["preview", "download"])
+          await request(app)
+            .get(`${path()}/${item.body.id}/${mode}`)
+            .set(auth(who))
+            .expect(200);
+        await request(app)
+          .delete(`${path()}/${item.body.id}`)
+          .set(auth(who))
+          .expect(403);
+      }
+      const camperItem = await upload(
+        randomUUID(),
+        pdf,
+        "team",
+        path(camperRegistrationId),
+      ).expect(201);
+      await request(app)
+        .get(`${path(camperRegistrationId)}/${camperItem.body.id}/preview`)
+        .set(auth("team"))
+        .expect(200);
+      await request(app)
+        .delete(`${path(camperRegistrationId)}/${camperItem.body.id}`)
+        .set(auth("team"))
+        .expect(403);
+      for (const [who, reg] of [
+        ["team", otherCamperRegistrationId],
+        ["team", registrationId],
+        ["team", teamSourceId],
+        ["department", camperRegistrationId],
+        ["department", outsideRegistrationId],
+        ["secretaryDepartment", outsideRegistrationId],
+      ]) {
+        await request(app).get(path(reg)).set(auth(who)).expect(404);
+        await upload(randomUUID(), pdf, who, path(reg)).expect(404);
+        await request(app)
+          .get(`${path(reg)}/${camperItem.body.id}/preview`)
+          .set(auth(who))
+          .expect(404);
+      }
+      await request(app)
+        .get(path(otherRegistrationId, otherOrganizationId))
+        .set(auth("general"))
+        .expect(403);
+    });
+
+    it("revalida alocação e concessão depois de obter o arquivo no armazenamento", async () => {
+      const item = await upload(randomUUID()).expect(201);
+      afterGet = async () => {
+        await db.registration.update({
+          where: { id: registrationId },
+          data: { teamId: otherDepartmentId },
+        });
+      };
+      try {
+        await request(app)
+          .get(`${path()}/${item.body.id}/preview`)
+          .set(auth("department"))
+          .expect(404);
+      } finally {
+        afterGet = null;
+        await db.registration.update({
+          where: { id: registrationId },
+          data: { teamId: departmentId },
+        });
+      }
+      afterGet = async () => {
+        await db.eventAccessGrant.update({
+          where: { id: departmentGrantId },
+          data: { status: "REVOKED", revokedAt: new Date() },
+        });
+      };
+      try {
+        await request(app)
+          .get(`${path()}/${item.body.id}/download`)
+          .set(auth("department"))
+          .expect(403);
+      } finally {
+        afterGet = null;
+        await db.eventAccessGrant.update({
+          where: { id: departmentGrantId },
+          data: { status: "ACTIVE", revokedAt: null },
+        });
+      }
+    });
+
+    it("não finaliza um anexo se o participante sair do departamento durante o armazenamento", async () => {
+      const requestId = randomUUID();
+      afterPut = async () => {
+        await db.registration.update({
+          where: { id: registrationId },
+          data: { teamId: otherDepartmentId },
+        });
+      };
+      try {
+        await upload(requestId, pdf, "department").expect(404);
+        const reserved = await db.registrationPaymentReceipt.findFirstOrThrow({
+          where: { registrationId, requestId },
+        });
+        expect(reserved.state).toBe("UPLOADING");
+        expect(
+          await db.auditLog.count({ where: { entityId: reserved.id } }),
+        ).toBe(0);
+      } finally {
+        afterPut = null;
+        await db.registration.update({
+          where: { id: registrationId },
+          data: { teamId: departmentId },
+        });
+      }
+      await upload(requestId, pdf, "department").expect(201);
+    });
+
+    it("orienta atualizar o SQL 31 antes de consultar ou enviar quando a coluna estiver ausente", async () => {
+      await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento RENAME COLUMN descricao TO descricao_indisponivel_teste`;
+      try {
+        const list = await request(app).get(path()).set(auth()).expect(503);
+        expect(list.body.error).toMatchObject({
+          code: "PAYMENT_RECEIPT_SETUP_REQUIRED",
+          message: expect.stringContaining("31"),
+        });
+        await upload(randomUUID()).expect(503);
+        await request(app)
+          .get(`${path()}/${randomUUID()}/preview`)
+          .set(auth())
+          .expect(503);
+      } finally {
+        await db.$executeRaw`ALTER TABLE inscricoes.comprovantes_pagamento RENAME COLUMN descricao_indisponivel_teste TO descricao`;
+      }
     });
 
     it("recupera o armazenamento após falha, e a remoção é imediata e auditada uma só vez", async () => {

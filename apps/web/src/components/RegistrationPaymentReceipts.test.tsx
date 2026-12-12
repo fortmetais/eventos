@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("Comprovantes de pagamento na ficha", () => {
-  it("consulta metadados quando a seção é aberta e baixa sob demanda", async () => {
+  it("abre prévia sob demanda e só baixa pela ação explícita na prévia", async () => {
     mocks.api.mockResolvedValue({ items: [receipt] });
     const { rerender } = render(receipts(false));
     expect(mocks.api).not.toHaveBeenCalled();
@@ -79,7 +79,23 @@ describe("Comprovantes de pagamento na ficha", () => {
       saved(this.href, this.download);
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Baixar pagamento.pdf" }),
+      screen.getByRole("button", { name: "Visualizar pagamento.pdf" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Prévia do comprovante",
+    });
+    await waitFor(() =>
+      expect(
+        within(dialog).getByTitle("Prévia de pagamento.pdf"),
+      ).toHaveAttribute("src", "blob:receipt"),
+    );
+    expect(saved).not.toHaveBeenCalled();
+    expect(mocks.apiBlob).toHaveBeenLastCalledWith(
+      `${path}/file/preview`,
+      expect.anything(),
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Baixar pagamento.pdf" }),
     );
     await waitFor(() =>
       expect(saved).toHaveBeenCalledWith("blob:receipt", receipt.name),
@@ -89,7 +105,77 @@ describe("Comprovantes de pagamento na ficha", () => {
       expect.anything(),
     );
     expect(createObjectURL).toHaveBeenCalledWith(blob);
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Fechar prévia" }),
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:receipt");
+  });
+
+  it("oferece prévia em outra aba no celular sem iniciar o leitor ou baixar automaticamente", async () => {
+    mocks.api.mockResolvedValue({ items: [receipt] });
+    mocks.apiBlob.mockResolvedValue(
+      new Blob(["%PDF-1.4"], { type: "application/pdf" }),
+    );
+    const createObjectURL = vi.fn(() => "blob:mobile-pdf");
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, {
+        createObjectURL,
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    const saved = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+    render(
+      <RegistrationPaymentReceipts
+        organizationId="org"
+        registrationId="registration"
+        open
+        inlinePdf={false}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Visualizar pagamento.pdf" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Prévia do comprovante",
+    });
+    expect(
+      await within(dialog).findByRole("link", {
+        name: "Abrir prévia em outra aba",
+      }),
+    ).toHaveAttribute("href", "blob:mobile-pdf");
+    expect(
+      within(dialog).queryByTitle("Prévia de pagamento.pdf"),
+    ).not.toBeInTheDocument();
+    expect(saved).not.toHaveBeenCalled();
+    expect(mocks.apiBlob).toHaveBeenCalledTimes(1);
+    expect(
+      within(dialog).getByRole("button", { name: "Baixar pagamento.pdf" }),
+    ).toBeEnabled();
+  });
+
+  it("não abre conteúdo HTML recebido no lugar do comprovante", async () => {
+    mocks.api.mockResolvedValue({ items: [receipt] });
+    mocks.apiBlob.mockResolvedValue(
+      new Blob(["<script>conteudo</script>"], { type: "text/html" }),
+    );
+    render(receipts());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Visualizar pagamento.pdf" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Prévia do comprovante",
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Não foi possível abrir a prévia do comprovante.",
+    );
+    expect(
+      within(dialog).queryByTitle("Prévia de pagamento.pdf"),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("link")).not.toBeInTheDocument();
   });
 
   it("valida tipo e limite exato antes de enviar e reutiliza o identificador ao tentar novamente", async () => {
@@ -123,6 +209,9 @@ describe("Comprovantes de pagamento na ficha", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível anexar o comprovante.",
     );
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toBeDisabled();
     fireEvent.click(attach);
     expect(await screen.findByText("Comprovante anexado.")).toBeVisible();
     expect(screen.getByText(receipt.name)).toBeVisible();
@@ -164,12 +253,12 @@ describe("Comprovantes de pagamento na ficha", () => {
     );
   });
 
-  it("retira nomes e botões quando a autorização do download é revogada", async () => {
+  it("retira nomes e botões quando a autorização da prévia é revogada", async () => {
     mocks.api.mockResolvedValue({ items: [receipt] });
     mocks.apiBlob.mockRejectedValue(new ApiError("Sem acesso.", 403));
     render(receipts());
     const download = await screen.findByRole("button", {
-      name: "Baixar pagamento.pdf",
+      name: "Visualizar pagamento.pdf",
     });
     fireEvent.click(download);
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -179,6 +268,165 @@ describe("Comprovantes de pagamento na ficha", () => {
     expect(
       screen.queryByLabelText("Arquivo do comprovante"),
     ).not.toBeInTheDocument();
+  });
+
+  it("envia vários comprovantes com descrição individual e retoma apenas o arquivo que falhou sem trocar seu identificador", async () => {
+    const second = {
+      ...receipt,
+      id: "second",
+      name: "segunda-parcela.png",
+      contentType: "image/png",
+      description: "Segunda parcela",
+    };
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ ...receipt, description: "Primeira parcela" })
+      .mockRejectedValueOnce(new Error("Falha de rede"))
+      .mockResolvedValueOnce(second);
+    render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    fireEvent.change(screen.getByLabelText("Arquivo do comprovante"), {
+      target: {
+        files: [
+          new File(["pdf"], receipt.name, { type: receipt.contentType }),
+          new File(["png"], second.name, { type: second.contentType }),
+        ],
+      },
+    });
+    fireEvent.change(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+      { target: { value: "Primeira parcela" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText(`Descrição de ${second.name} (opcional)`),
+      { target: { value: "Segunda parcela" } },
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Anexar comprovantes" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível anexar o comprovante.",
+    );
+    expect(
+      screen.queryByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByLabelText(`Descrição de ${second.name} (opcional)`),
+    ).toHaveValue("Segunda parcela");
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    await screen.findByText("Comprovante anexado.");
+    expect(screen.getByText("Primeira parcela")).toBeVisible();
+    expect(screen.getByText("Segunda parcela")).toBeVisible();
+    const uploads = mocks.api.mock.calls
+      .filter(([, options]) => options.method === "POST")
+      .map(([, options]) => options.body as FormData);
+    expect(uploads).toHaveLength(3);
+    expect(uploads[0].get("description")).toBe("Primeira parcela");
+    expect(uploads[1].get("description")).toBe("Segunda parcela");
+    expect(uploads[1].get("requestId")).toBe(uploads[2].get("requestId"));
+    expect(uploads[0].get("requestId")).not.toBe(uploads[1].get("requestId"));
+    expect(
+      screen.queryByRole("list", { name: "Arquivos selecionados" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("exibe foto na prévia e revoga o blob ao trocar de ficha sem permitir remoção para coordenadores", async () => {
+    const image = {
+      ...receipt,
+      name: "parcela.jpg",
+      contentType: "image/jpeg",
+    };
+    mocks.api.mockResolvedValue({ items: [image] });
+    mocks.apiBlob.mockResolvedValue(
+      new Blob(["jpeg"], { type: image.contentType }),
+    );
+    const createObjectURL = vi.fn(() => "blob:image");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }),
+    );
+    const { rerender } = render(
+      <RegistrationPaymentReceipts
+        organizationId="org"
+        registrationId="registration"
+        open
+        canRemove={false}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Visualizar ${image.name}` }),
+    );
+    expect(
+      await screen.findByRole("img", { name: `Comprovante ${image.name}` }),
+    ).toHaveAttribute("src", "blob:image");
+    expect(
+      screen.queryByRole("button", { name: `Remover ${image.name}` }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <RegistrationPaymentReceipts
+        organizationId="org"
+        registrationId="another"
+        open
+        canRemove={false}
+      />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:image");
+  });
+
+  it("oculta anexação quando a permissão de envio é retirada", async () => {
+    mocks.api.mockResolvedValue({ items: [] });
+    const { rerender } = render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    selectFile(new File(["pdf"], receipt.name, { type: receipt.contentType }));
+    rerender(
+      <RegistrationPaymentReceipts
+        organizationId="org"
+        registrationId="registration"
+        open
+        canUpload={false}
+        canRemove={false}
+      />,
+    );
+    expect(
+      screen.queryByLabelText("Arquivo do comprovante"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("list", { name: "Arquivos selecionados" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("fecha a prévia e libera sua URL quando o download informa que a ficha saiu do escopo", async () => {
+    mocks.api.mockResolvedValue({ items: [receipt] });
+    mocks.apiBlob
+      .mockResolvedValueOnce(new Blob(["pdf"], { type: receipt.contentType }))
+      .mockRejectedValueOnce(new ApiError("Inscrição não encontrada.", 404));
+    const createObjectURL = vi.fn(() => "blob:private-receipt");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL }),
+    );
+    render(receipts());
+    fireEvent.click(
+      await screen.findByRole("button", { name: `Visualizar ${receipt.name}` }),
+    );
+    await waitFor(() =>
+      expect(screen.getByTitle(`Prévia de ${receipt.name}`)).toHaveAttribute(
+        "src",
+        "blob:private-receipt",
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: `Baixar ${receipt.name}` }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Você não tem acesso aos comprovantes desta ficha.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:private-receipt");
+    expect(screen.queryByText(receipt.name)).not.toBeInTheDocument();
   });
 
   it("descarta metadados do contexto anterior ao trocar de ficha", async () => {

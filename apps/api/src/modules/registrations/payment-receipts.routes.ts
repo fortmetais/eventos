@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { Router, type Request, type RequestHandler } from "express";
 import multer from "multer";
+import { z } from "zod";
 import { account, organizationAccess } from "../../core/auth.js";
 import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { AppError } from "../../core/errors.js";
@@ -20,9 +21,9 @@ const file = multer({
   limits: {
     fileSize: paymentReceiptFileLimit + 1,
     files: 1,
-    fields: 1,
-    fieldSize: 80,
-    parts: 3,
+    fields: 2,
+    fieldSize: 2_000,
+    parts: 4,
   },
 }).single("file");
 
@@ -51,6 +52,7 @@ function scope(req: Request) {
   return {
     organizationId: param(req, "organizationId"),
     registrationId: param(req, "registrationId"),
+    authorization: req.authorization,
   };
 }
 
@@ -67,6 +69,20 @@ export function paymentReceiptRoutes(
     db,
     ["ORGANIZER"],
     true,
+    "registration.paymentReceipts.read",
+    accessOptions,
+  );
+  const authorizeUpload = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "registration.paymentReceipts.upload",
+    accessOptions,
+  );
+  const authorizeRemoval = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
     "registration.paymentReceipts.manage",
     accessOptions,
   );
@@ -79,38 +95,55 @@ export function paymentReceiptRoutes(
   router.post(
     base,
     auth,
-    authorize,
+    authorizeUpload,
     limit,
     readFile,
-    authorize,
+    authorizeUpload,
     async (req, res) => {
       const requestId = id.parse(req.body?.requestId);
+      const description =
+        z.string().trim().max(500).optional().parse(req.body?.description) ||
+        null;
       const data = await service.upload(
         scope(req),
         account(req).id,
         requestId,
         await validatePaymentReceipt(req.file),
+        description,
       );
       res.status(data.created ? 201 : 200).json(data.item);
     },
   );
-  router.get(
-    `${base}/:receiptId/download`,
-    auth,
-    authorize,
-    limit,
-    async (req, res) => {
-      const data = await service.download(scope(req), param(req, "receiptId"));
-      res.setHeader("Cache-Control", "no-store");
-      res.setHeader("Content-Security-Policy", "sandbox");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      res.attachment(data.name).type(data.contentType).send(data.body);
-    },
-  );
+  for (const disposition of ["download", "preview"] as const)
+    router.get(
+      `${base}/:receiptId/${disposition}`,
+      auth,
+      authorize,
+      limit,
+      async (req, res) => {
+        const data = await service.download(
+          scope(req),
+          param(req, "receiptId"),
+        );
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Security-Policy", "sandbox");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.attachment(data.name);
+        if (disposition === "preview")
+          res.setHeader(
+            "Content-Disposition",
+            String(res.getHeader("Content-Disposition")).replace(
+              /^attachment/,
+              "inline",
+            ),
+          );
+        res.type(data.contentType).send(data.body);
+      },
+    );
   router.delete(
     `${base}/:receiptId`,
     auth,
-    authorize,
+    authorizeRemoval,
     limit,
     async (req, res) => {
       res.json(

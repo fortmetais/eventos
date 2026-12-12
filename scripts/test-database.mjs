@@ -442,6 +442,7 @@ try {
       "28_comprovantes_pagamento.sql",
       "29_enderecos_organizacoes.sql",
       "30_composicao_atual_reunioes_abertas.sql",
+      "31_descricao_comprovantes_pagamento.sql",
     ])
       run(binary("psql"), [
         "-h",
@@ -507,6 +508,7 @@ try {
       "28_comprovantes_pagamento.sql",
       "29_enderecos_organizacoes.sql",
       "30_composicao_atual_reunioes_abertas.sql",
+      "31_descricao_comprovantes_pagamento.sql",
     ])
       run(binary("psql"), [
         "-h",

@@ -319,6 +319,95 @@ describe("Ficha completa extraída", () => {
     },
   );
 
+  it.each([
+    ["VOLUNTEER", "DEPARTMENT_COORDINATOR", "departmentIds"],
+    ["CAMPER", "TEAM_COORDINATOR", "camperTeamIds"],
+  ] as const)(
+    "libera envio de comprovantes para %s somente no grupo atribuído",
+    async (kind, role, group) => {
+      mocks.kind = kind;
+      mocks.team = { id: "team", name: "Grupo atribuído" };
+      mocks.api.mockResolvedValue({ items: [] });
+      mocks.authorization = {
+        roleLabel: "Coordenação",
+        scopedRole: role,
+        permissions: [],
+        eventPermissions: {
+          event: [
+            "registration.read",
+            "registration.paymentReceipts.read",
+            "registration.paymentReceipts.upload",
+          ],
+        },
+        visibleEventIds: ["event"],
+        departmentIds: [],
+        camperTeamIds: [],
+        canManageAccess: false,
+        [group]: ["team"],
+      };
+      const { rerender } = render(
+        <RegistrationDetail
+          organizationId="org"
+          registrationId="candidate"
+          onChanged={vi.fn()}
+        />,
+      );
+      expand("Comprovantes de pagamento");
+      expect(
+        await screen.findByLabelText("Arquivo do comprovante"),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: /Remover comprovante/ }),
+      ).not.toBeInTheDocument();
+      mocks.team = { id: "another-team", name: "Outro grupo" };
+      rerender(
+        <RegistrationDetail
+          organizationId="org"
+          registrationId="candidate"
+          onChanged={vi.fn()}
+        />,
+      );
+      expect(
+        screen.queryByRole("button", { name: "Comprovantes de pagamento" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText("Arquivo do comprovante"),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("permite comprovantes da coordenação geral no evento, sem depender da alocação da ficha", async () => {
+    mocks.api.mockResolvedValue({ items: [] });
+    mocks.authorization = {
+      roleLabel: "Coordenação geral",
+      scopedRole: "GENERAL_COORDINATOR",
+      permissions: [],
+      eventPermissions: {
+        event: [
+          "registration.read",
+          "registration.correct",
+          "registration.paymentReceipts.read",
+          "registration.paymentReceipts.upload",
+        ],
+      },
+      visibleEventIds: ["event"],
+      departmentIds: [],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    render(
+      <RegistrationDetail
+        organizationId="org"
+        registrationId="candidate"
+        onChanged={vi.fn()}
+      />,
+    );
+    expand("Comprovantes de pagamento");
+    expect(
+      await screen.findByLabelText("Arquivo do comprovante"),
+    ).toBeVisible();
+  });
+
   it("consulta a ficha sem ações privilegiadas ou APIs de envio para coordenação de equipe somente leitura", () => {
     mocks.authorization = {
       roleLabel: "Coordenação de equipe",

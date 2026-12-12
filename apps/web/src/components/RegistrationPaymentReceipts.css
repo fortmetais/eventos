@@ -16,9 +16,7 @@
 }
 
 .payment-receipts-upload {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
+  display: grid;
   gap: 0.75rem;
 }
 
@@ -32,7 +30,88 @@
 }
 
 .payment-receipts-upload > button {
-  margin-top: 1.5rem;
+  justify-self: start;
+}
+
+.payment-receipts-pending {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.payment-receipts-pending > li {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  overflow-wrap: anywhere;
+}
+
+.payment-receipts-pending .field {
+  margin: 0.5rem 0;
+}
+
+.payment-receipt-name {
+  display: inline-block;
+  min-height: 2.75rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.payment-receipts-description .payment-receipt-caption,
+.payment-receipt-caption {
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.payment-receipt-preview {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.payment-receipt-preview h3,
+.payment-receipt-preview p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.payment-receipt-preview img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 65vh;
+  object-fit: contain;
+  justify-self: center;
+}
+
+.payment-receipt-pdf {
+  width: 100%;
+  height: 60vh;
+  min-height: 18rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+
+.payment-receipt-preview > a {
+  justify-self: start;
+}
+
+.payment-receipt-preview-hint {
+  color: #626b7f;
+  font-size: 0.875em;
 }
 
 .payment-receipts-list {

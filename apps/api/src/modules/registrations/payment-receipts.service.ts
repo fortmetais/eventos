@@ -3,6 +3,12 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
 import { logOperationalEvent } from "../../core/operational-log.js";
 import {
+  reauthorize,
+  type AccessDatabase,
+  type OrganizationAuthorization,
+  type ScopedAction,
+} from "../../core/access-policy.js";
+import {
   paymentReceiptHash,
   type validatePaymentReceipt,
 } from "./payment-receipt-file.js";
@@ -17,7 +23,11 @@ type Receipt = Prisma.RegistrationPaymentReceiptGetPayload<{
   include: typeof receiptInclude;
 }>;
 type FileInput = Awaited<ReturnType<typeof validatePaymentReceipt>>;
-type ReceiptScope = { organizationId: string; registrationId: string };
+type ReceiptScope = {
+  organizationId: string;
+  registrationId: string;
+  authorization?: OrganizationAuthorization;
+};
 
 function metadata(receipt: Receipt) {
   const profile = receipt.createdBy.profile;
@@ -28,6 +38,7 @@ function metadata(receipt: Receipt) {
   return {
     id: receipt.id,
     name: receipt.name,
+    description: receipt.description,
     contentType: receipt.asset.mimeType,
     size: receipt.asset.size,
     createdAt: receipt.createdAt,
@@ -45,13 +56,17 @@ export class PaymentReceiptsService {
     private volunteersOnly = false,
   ) {}
 
-  private async requireSchema() {
-    const [result] = await this.db.$queryRaw<{ ready: boolean }[]>`
-      SELECT to_regclass('inscricoes.comprovantes_pagamento') IS NOT NULL AS ready`;
+  private async requireSchema(db: AccessDatabase = this.db) {
+    const [result] = await db.$queryRaw<{ ready: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = to_regclass('inscricoes.comprovantes_pagamento')
+          AND attname = 'descricao' AND NOT attisdropped
+      ) AS ready`;
     assert(
       result?.ready,
       503,
-      "Os comprovantes aguardam a atualização 28 do banco.",
+      "Os comprovantes aguardam a atualização 31 do banco.",
       "PAYMENT_RECEIPT_SETUP_REQUIRED",
     );
   }
@@ -65,8 +80,15 @@ export class PaymentReceiptsService {
     );
   }
 
-  private async requireScope(scope: ReceiptScope) {
-    const registration = await this.db.registration.findFirst({
+  private async requireScope(
+    scope: ReceiptScope,
+    db: AccessDatabase = this.db,
+    action: ScopedAction = "registration.paymentReceipts.read",
+  ) {
+    const auth = scope.authorization
+      ? await reauthorize(db, scope.authorization, action)
+      : undefined;
+    const registration = await db.registration.findFirst({
       where: {
         id: scope.registrationId,
         campaign: {
@@ -77,10 +99,36 @@ export class PaymentReceiptsService {
           ...(this.volunteersOnly ? { kind: "VOLUNTEER" } : {}),
         },
       },
-      select: { id: true },
+      select: {
+        id: true,
+        teamId: true,
+        camperTeamId: true,
+        campaign: { select: { eventId: true, kind: true } },
+      },
     });
     assert(registration, 404, "Inscrição não encontrada.");
-    await this.requireSchema();
+    if (auth) {
+      const eventId = registration.campaign.eventId;
+      assert(
+        auth.platformAdmin ||
+          auth.organizer ||
+          auth.generalEventIds.includes(eventId) ||
+          (registration.campaign.kind === "VOLUNTEER" &&
+            auth.departmentScopes.some(
+              (scope) =>
+                scope.eventId === eventId && scope.id === registration.teamId,
+            )) ||
+          (registration.campaign.kind === "CAMPER" &&
+            auth.camperTeamScopes.some(
+              (scope) =>
+                scope.eventId === eventId &&
+                scope.id === registration.camperTeamId,
+            )),
+        404,
+        "Inscrição não encontrada.",
+      );
+    }
+    await this.requireSchema(db);
   }
 
   private receiptScope(scope: ReceiptScope) {
@@ -106,6 +154,7 @@ export class PaymentReceiptsService {
       include: receiptInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
+    await this.requireScope(scope);
     return { items: rows.map(metadata) };
   }
 
@@ -114,6 +163,7 @@ export class PaymentReceiptsService {
     actorId: string,
     requestId: string,
     file: FileInput,
+    description: string | null,
   ) {
     const find = () =>
       this.db.registrationPaymentReceipt.findFirst({
@@ -126,6 +176,11 @@ export class PaymentReceiptsService {
     const objectKey = `organizations/${scope.organizationId}/registrations/${scope.registrationId}/${id}.${file.extension}`;
     try {
       return await this.db.$transaction(async (tx) => {
+        await this.requireScope(
+          scope,
+          tx,
+          "registration.paymentReceipts.upload",
+        );
         const asset = await tx.mediaAsset.create({
           data: {
             organizationId: scope.organizationId,
@@ -144,6 +199,7 @@ export class PaymentReceiptsService {
             assetId: asset.id,
             requestId,
             name: file.name,
+            description,
             sha256: file.sha256,
             createdById: actorId,
           },
@@ -167,14 +223,36 @@ export class PaymentReceiptsService {
     actorId: string,
     requestId: string,
     file: FileInput,
+    description: string | null = null,
   ) {
-    await this.requireScope(scope);
-    const reservation = await this.reserve(scope, actorId, requestId, file);
+    const normalizedDescription = description?.trim() || null;
+    assert(
+      !normalizedDescription || normalizedDescription.length <= 500,
+      422,
+      "A descrição deve ter até 500 caracteres.",
+    );
+    await this.requireScope(
+      scope,
+      this.db,
+      "registration.paymentReceipts.upload",
+    );
+    const reservation = await this.reserve(
+      scope,
+      actorId,
+      requestId,
+      file,
+      normalizedDescription,
+    );
 
     // Serialize byte upload/finalization with retries for this receipt only.
     // A lost storage response leaves the durable reservation recoverable.
     return this.db.$transaction(
       async (tx) => {
+        await this.requireScope(
+          scope,
+          tx,
+          "registration.paymentReceipts.upload",
+        );
         await tx.$queryRaw`SELECT comprovante_id FROM inscricoes.comprovantes_pagamento
         WHERE comprovante_id=${reservation.id}::uuid FOR UPDATE`;
         const receipt = await tx.registrationPaymentReceipt.findFirst({
@@ -183,9 +261,10 @@ export class PaymentReceiptsService {
         });
         assert(receipt, 404, "Comprovante não encontrado.");
         assert(
-          receipt.sha256 === file.sha256,
+          receipt.sha256 === file.sha256 &&
+            receipt.description === normalizedDescription,
           409,
-          "Este envio já foi iniciado com outro arquivo.",
+          "Este envio já foi iniciado com outro arquivo ou descrição.",
           "PAYMENT_RECEIPT_REQUEST_CONFLICT",
         );
         assert(
@@ -210,6 +289,11 @@ export class PaymentReceiptsService {
             "PAYMENT_RECEIPT_STORAGE_UNAVAILABLE",
           );
         }
+        await this.requireScope(
+          scope,
+          tx,
+          "registration.paymentReceipts.upload",
+        );
         const available = await tx.registrationPaymentReceipt.update({
           where: { id: receipt.id },
           data: { state: "AVAILABLE" },
@@ -245,6 +329,7 @@ export class PaymentReceiptsService {
       "Não foi possível verificar o arquivo armazenado.",
       "PAYMENT_RECEIPT_STORAGE_UNAVAILABLE",
     );
+    await this.requireScope(scope);
     const current = await this.db.registrationPaymentReceipt.findFirst({
       where: { ...this.receiptScope(scope), id: receiptId, state: "AVAILABLE" },
       select: { id: true },
@@ -254,8 +339,13 @@ export class PaymentReceiptsService {
   }
 
   async remove(scope: ReceiptScope, actorId: string, receiptId: string) {
-    await this.requireScope(scope);
+    await this.requireScope(
+      scope,
+      this.db,
+      "registration.paymentReceipts.manage",
+    );
     const receipt = await this.db.$transaction(async (tx) => {
+      await this.requireScope(scope, tx, "registration.paymentReceipts.manage");
       const where = { ...this.receiptScope(scope), id: receiptId };
       const current = await tx.registrationPaymentReceipt.findFirst({
         where,

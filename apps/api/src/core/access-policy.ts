@@ -11,6 +11,8 @@ export const scopedActions = [
   "registration.decide",
   "registration.correct",
   "registration.correctionHistory.read",
+  "registration.paymentReceipts.read",
+  "registration.paymentReceipts.upload",
   "registration.paymentReceipts.manage",
   "registration.assign",
   "team.manage",
@@ -257,6 +259,13 @@ export function canAction(
         ? auth.grantEventIds.includes(eventId)
         : auth.grantEventIds.length > 0)
     );
+  if (
+    action === "registration.paymentReceipts.read" ||
+    action === "registration.paymentReceipts.upload"
+  )
+    return eventId
+      ? auth.grantEventIds.includes(eventId)
+      : auth.grantEventIds.length > 0;
   if (
     action === "registration.decide" &&
     secretary &&

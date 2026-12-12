@@ -9,6 +9,7 @@ type DocumentResponse = {
   headers?: DocumentObject;
 };
 type DocumentOperation = {
+  security?: Record<string, string[]>[];
   requestBody?: { required: boolean; content: Record<string, MediaType> };
   responses: Record<string, DocumentResponse>;
 };
@@ -214,7 +215,10 @@ describe("OpenAPI document", () => {
     const uploads = operation(receiptPath, "post").requestBody?.content;
     expect(uploads?.["multipart/form-data"].schema).toMatchObject({
       required: ["file", "requestId"],
-      properties: { file: { type: "string", format: "binary" } },
+      properties: {
+        file: { type: "string", format: "binary" },
+        description: { type: "string", maxLength: 500 },
+      },
     });
     const download = operation(`${receiptPath}/{receiptId}/download`, "get")
       .responses["200"];
@@ -234,5 +238,34 @@ describe("OpenAPI document", () => {
       required: ["data"],
       properties: { banner: { type: "string", format: "binary" } },
     });
+  });
+
+  it("documents authenticated inline previews and nullable descriptions without changing downloads", () => {
+    const preview = operation(`${receiptPath}/{receiptId}/preview`, "get");
+    expect(preview.security).toEqual(
+      operation(`${receiptPath}/{receiptId}/download`, "get").security,
+    );
+    expect(preview.security).not.toEqual([]);
+    const response = preview.responses["200"];
+    expect(response.headers).toMatchObject({
+      "Content-Disposition": { schema: { pattern: "^inline(?:;|$)" } },
+      "Cache-Control": { schema: { enum: ["no-store"] } },
+      "Content-Security-Policy": { schema: { enum: ["sandbox"] } },
+      "X-Content-Type-Options": { schema: { enum: ["nosniff"] } },
+    });
+    expect(Object.keys(response.content ?? {})).toEqual([
+      "application/pdf",
+      "image/jpeg",
+      "image/png",
+    ]);
+    for (const media of Object.values(response.content ?? {}))
+      expect(media.schema).toEqual({ type: "string", format: "binary" });
+    const receipt = openapi.components.schemas.RegistrationPaymentReceipt;
+    expect(receipt.properties.description).toMatchObject({
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    });
+    expect(receipt.required).toContain("description");
   });
 });

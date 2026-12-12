@@ -114,6 +114,39 @@ export function RegistrationDetail({
     "registration.paymentReceipts.manage",
     registrationEventId,
   );
+  const paymentScope =
+    canManagePaymentReceipts ||
+    canOrganizationAction(
+      organizationContext,
+      "registration.correct",
+      registrationEventId,
+    ) ||
+    Boolean(
+      registration?.team &&
+      (registration.campaign.kind === "CAMPER"
+        ? organizationContext.authorization?.camperTeamIds.includes(
+            registration.team.id,
+          )
+        : organizationContext.authorization?.departmentIds.includes(
+            registration.team.id,
+          )),
+    );
+  const canReadPaymentReceipts =
+    paymentScope &&
+    (canManagePaymentReceipts ||
+      canOrganizationAction(
+        organizationContext,
+        "registration.paymentReceipts.read",
+        registrationEventId,
+      ));
+  const canUploadPaymentReceipts =
+    paymentScope &&
+    (canManagePaymentReceipts ||
+      canOrganizationAction(
+        organizationContext,
+        "registration.paymentReceipts.upload",
+        registrationEventId,
+      ));
   const canInvite = canOrganizationAction(
     organizationContext,
     "notice.manage",
@@ -1070,15 +1103,18 @@ export function RegistrationDetail({
                 </DetailSection>
               )}
 
-              {canManagePaymentReceipts && (
+              {canReadPaymentReceipts && (
                 <DetailSection
                   title="Comprovantes de pagamento"
                   {...sectionProps("payment")}
                 >
                   <RegistrationPaymentReceipts
+                    inlinePdf={!mobileActions}
                     organizationId={organizationId}
                     registrationId={registration.id}
                     open={!editing && isSectionOpen("payment")}
+                    canUpload={canUploadPaymentReceipts}
+                    canRemove={canManagePaymentReceipts}
                   />
                 </DetailSection>
               )}

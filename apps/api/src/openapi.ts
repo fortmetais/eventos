@@ -19,6 +19,7 @@ type Operation = {
   createdResponse?: SchemaName;
   success?: Partial<Record<"200" | "201" | "202" | "204", SuccessResponse>>;
   download?: string[];
+  inline?: boolean;
   errors?: Record<string, string>;
 };
 const paymentReceiptsPath =
@@ -870,7 +871,7 @@ const operations: Operation[] = [
     method: "get",
     path: paymentReceiptsPath,
     summary:
-      "Listar metadados dos comprovantes privados da inscrição. Acesso de administrador ou organizador da organização.",
+      "Listar metadados dos comprovantes privados da inscrição. Administradores, organizadores e coordenadores gerais, de departamento ou equipe acessam somente seus escopos autorizados.",
     security: "account",
     response: "RegistrationPaymentReceipts",
     errors: { "503": paymentReceiptSetupError },
@@ -879,7 +880,7 @@ const operations: Operation[] = [
     method: "post",
     path: paymentReceiptsPath,
     summary:
-      "Anexar um comprovante. Repetir o mesmo arquivo com o mesmo identificador de envio reutiliza o comprovante.",
+      "Anexar um comprovante com descrição opcional no escopo autorizado do gestor. Para vários arquivos, enviar uma solicitação por arquivo. Repetir o mesmo arquivo e descrição com o mesmo identificador de envio reutiliza o comprovante.",
     security: "account",
     multipart: true,
     multipartSchema: {
@@ -897,6 +898,12 @@ const operations: Operation[] = [
           description:
             "Identificador estável da tentativa de enviar este arquivo.",
         },
+        description: {
+          type: "string",
+          maxLength: 500,
+          description:
+            "Descrição opcional deste anexo. Espaços nas extremidades são removidos; texto vazio é armazenado como null.",
+        },
       },
       required: ["file", "requestId"],
     },
@@ -904,10 +911,20 @@ const operations: Operation[] = [
     createdResponse: "RegistrationPaymentReceipt",
     errors: {
       "409":
-        "Identificador já utilizado com outro arquivo ou comprovante removido.",
+        "Identificador já utilizado com outro arquivo ou descrição, ou comprovante removido.",
       "413": "Arquivo excede o limite de 10 MB.",
       "503": paymentReceiptSetupError,
     },
+  },
+  {
+    method: "get",
+    path: `${paymentReceiptsPath}/{receiptId}/preview`,
+    summary:
+      "Visualizar um comprovante privado inline, com autenticação e escopo vigente, sem cache ou link público. A prévia não registra download automático.",
+    security: "account",
+    download: paymentReceiptContentTypes,
+    inline: true,
+    errors: { "503": paymentReceiptSetupError },
   },
   {
     method: "get",
@@ -922,7 +939,7 @@ const operations: Operation[] = [
     method: "delete",
     path: `${paymentReceiptsPath}/{receiptId}`,
     summary:
-      "Retirar o acesso ao comprovante. A resposta indica se a exclusão física do arquivo precisa ser repetida.",
+      "Retirar o acesso ao comprovante, somente para administradores ou organizadores da organização. A resposta indica se a exclusão física do arquivo precisa ser repetida.",
     security: "account",
     response: "RegistrationPaymentReceiptRemoval",
     errors: { "503": paymentReceiptSetupError },
@@ -1561,12 +1578,21 @@ const schemas = {
     {
       id: uuid,
       name: string,
+      description: { ...string, maxLength: 500, nullable: true },
       contentType: { ...string, enum: paymentReceiptContentTypes },
       size: { type: "integer", minimum: 1, maximum: 10 * 1024 * 1024 },
       createdAt: { ...string, format: "date-time" },
       authorName: string,
     },
-    ["id", "name", "contentType", "size", "createdAt", "authorName"],
+    [
+      "id",
+      "name",
+      "description",
+      "contentType",
+      "size",
+      "createdAt",
+      "authorName",
+    ],
   ),
   RegistrationPaymentReceipts: object(
     {
@@ -2156,10 +2182,24 @@ function successResponses(operation: Operation) {
         ? {
             headers: {
               "Content-Disposition": {
-                schema: string,
-                description: "Anexo com nome de arquivo apresentado na ficha.",
+                schema: operation.inline
+                  ? { ...string, pattern: "^inline(?:;|$)" }
+                  : string,
+                description: operation.inline
+                  ? "Prévia inline com nome de arquivo apresentado na ficha."
+                  : "Anexo com nome de arquivo apresentado na ficha.",
               },
               "Cache-Control": { schema: { ...string, enum: ["no-store"] } },
+              ...(operation.inline
+                ? {
+                    "Content-Security-Policy": {
+                      schema: { ...string, enum: ["sandbox"] },
+                    },
+                    "X-Content-Type-Options": {
+                      schema: { ...string, enum: ["nosniff"] },
+                    },
+                  }
+                : {}),
             },
             content: Object.fromEntries(
               operation.download.map((mime) => [

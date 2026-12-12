@@ -121,6 +121,8 @@ describe("Matriz de permissões por vínculo", () => {
     for (const action of [
       "registration.correct",
       "registration.correctionHistory.read",
+      "registration.paymentReceipts.read",
+      "registration.paymentReceipts.upload",
       "registration.assign",
       "team.manage",
       "notice.manage",
@@ -143,6 +145,8 @@ describe("Matriz de permissões por vínculo", () => {
     const allowed: ScopedAction[] = [
       "event.read",
       "registration.read",
+      "registration.paymentReceipts.read",
+      "registration.paymentReceipts.upload",
       "registration.decide",
       "registration.correct",
       "registration.correctionHistory.read",
@@ -169,7 +173,7 @@ describe("Matriz de permissões por vínculo", () => {
     expect(() => assertEventAccess(auth, otherEvent)).toThrow();
   });
 
-  it("coordenadores de departamento e equipe têm apenas leitura, inclusive sem poderes globais de organização", () => {
+  it("coordenadores de departamento e equipe podem ler e anexar comprovantes sem poderes globais de organização", () => {
     const eventId = randomUUID(),
       departmentId = randomUUID(),
       teamId = randomUUID();
@@ -189,9 +193,17 @@ describe("Matriz de permissões por vínculo", () => {
     ]) {
       expect(canAction(auth, "registration.read", eventId)).toBe(true);
       for (const action of [
+        "registration.paymentReceipts.read",
+        "registration.paymentReceipts.upload",
+      ] as ScopedAction[]) {
+        expect(canAction(auth, action, eventId)).toBe(true);
+        expect(canAction(auth, action, randomUUID())).toBe(false);
+      }
+      for (const action of [
         "registration.decide",
         "registration.correct",
         "registration.correctionHistory.read",
+        "registration.paymentReceipts.manage",
         "registration.assign",
         "team.manage",
         "notice.manage",
@@ -227,6 +239,12 @@ describe("Matriz de permissões por vínculo", () => {
       ),
     ).toBe(false);
     expect(canAction(secretary, "guardian.manage", otherEvent)).toBe(true);
+    for (const action of [
+      "registration.paymentReceipts.read",
+      "registration.paymentReceipts.upload",
+      "registration.paymentReceipts.manage",
+    ] as ScopedAction[])
+      expect(canAction(secretary, action, otherEvent), action).toBe(false);
     expect(
       canAction(secretary, "registration.correctionHistory.read", otherEvent),
     ).toBe(false);

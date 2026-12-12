@@ -255,6 +255,14 @@ Conferir meetingsReady:true após a publicação. Para voltar ao código anterio
 manter o SQL e as evidências; a versão anterior conserva atualização explícita
 da chamada. Não reaplicar o SQL 26 isoladamente sobre esta versão.
 
+DESCRIÇÃO DOS COMPROVANTES — ETAPA 31
+
+Executar inteiro 31_descricao_comprovantes_pagamento.sql após a etapa 28,
+antes da publicação da versão que aceita descrições. Acrescenta somente
+a coluna opcional descricao e seu limite de 500 caracteres, preservando
+comprovantes, arquivos privados, vínculos e políticas de acesso.
+Não é necessário criar outro bucket. Manter a coluna ao voltar de versão.
+
 https://www.postgresql.org/docs/current/ddl-schemas.html
 https://www.prisma.io/docs/orm/v6/prisma-schema/data-model/multi-schema
 https://supabase.com/docs/guides/auth/managing-user-data
