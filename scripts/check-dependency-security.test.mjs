@@ -62,6 +62,9 @@ test("aceita todas as versões corrigidas, incluindo cópias aninhadas", () => {
 for (const [name, version] of [
   ["react-router", "7.18.4"],
   ["react-router-dom", "7.18.4"],
+  ["vite", "8.3.3"],
+  ["vite", "8.3.6"],
+  ["rolldown", "1.2.16"],
   ["express-rate-limit", "8.7.1"],
   ["express-rate-limit", "8.7.4"],
   ["form-data", "4.0.6"],
@@ -88,6 +91,8 @@ for (const [name, version] of [
 for (const [name, version] of [
   ["react-router", "7.18.4"],
   ["react-router-dom", "7.18.4"],
+  ["vite", "8.3.6"],
+  ["rolldown", "1.2.16"],
   ["express-rate-limit", "8.7.1"],
   ["form-data", "4.0.6"],
   ["glob", "7.2.3"],
@@ -234,6 +239,21 @@ test("bloqueia cópia instalada aninhada antiga com lockfile e pacote principal 
     /apps\/api\/node_modules\/exceljs\/node_modules\/unzipper instalado contém versão vulnerável/,
   );
 });
+
+for (const [name, version] of [
+  ["vite", "8.3.6"],
+  ["rolldown", "1.2.16"],
+])
+  test(`bloqueia cópia física vulnerável de ${name} mesmo com lockfile corrigido`, () => {
+    const data = installedFixture();
+    const path = `apps/web/node_modules/vitest/node_modules/${name}`;
+    data.lock.packages[path] = { version: securityFloors[name] };
+    writePackage(join(data.local, path), name, version);
+    assert.throws(
+      () => verifyInstalledDependencyCopies(data.lock, data.root),
+      new RegExp(`${name} instalado contém versão vulnerável`),
+    );
+  });
 
 test("bloqueia cópia aninhada instalada segura que diverge do lockfile", () => {
   const data = installedFixture();

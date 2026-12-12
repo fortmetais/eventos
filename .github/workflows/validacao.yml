@@ -45,6 +45,9 @@ jobs:
       - name: Conferir tipos
         run: npm run typecheck
 
+      - name: Validar proteções contra dependências vulneráveis
+        run: node --test scripts/check-dependency-security.test.mjs
+
       - name: Testar API e documentação OpenAPI
         run: npm run test -w @fac/api -- --maxWorkers=3
 

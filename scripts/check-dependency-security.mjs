@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Advisories reviewed on 2026-12-10. npm audit can lag behind
+// Advisories reviewed on 2026-12-12. npm audit can lag behind
 // maintainers' advisories, so these checks also run without the registry.
 export const securityFloors = Object.freeze({
   "body-parser": "2.4.0",
@@ -16,7 +16,9 @@ export const securityFloors = Object.freeze({
   nodemailer: "10.6.5",
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
+  rolldown: "1.2.18",
   unzipper: "0.12.5",
+  vite: "8.3.7",
   ws: "8.23.2",
   zod: "4.6.6",
 });
@@ -167,6 +169,9 @@ export function checkDependencySecurity() {
     supertestRequire.resolve("superagent"),
   );
   const jsdomRequire = createRequire(webRequire.resolve("jsdom"));
+  const viteRequire = createRequire(webRequire.resolve("vite"));
+  const webVitestRequire = createRequire(webRequire.resolve("vitest"));
+  const apiVitestRequire = createRequire(apiRequire.resolve("vitest"));
   const consumers = {
     "body-parser": [expressRequire],
     "form-data": [superagentRequire],
@@ -177,7 +182,9 @@ export function checkDependencySecurity() {
     "ip-address": [limiterRequire],
     "react-router": [routerRequire],
     "react-router-dom": [webRequire],
+    rolldown: [viteRequire],
     unzipper: [excelRequire],
+    vite: [webRequire, webVitestRequire, apiVitestRequire],
     ws: [jsdomRequire],
   };
   const installedPackages = Object.fromEntries(
@@ -226,7 +233,7 @@ export function checkDependencySecurity() {
     `UUID ${installed} conferido: limites de buffer e compatibilidade com ExcelJS.`,
   );
   console.info(
-    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, unzipper, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
+    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, Rolldown, unzipper, Vite, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
   );
 }
 
