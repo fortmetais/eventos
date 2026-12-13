@@ -158,6 +158,44 @@ const correctedOperations = [
 ])[];
 
 describe("OpenAPI document", () => {
+  it("documents strict audited department renaming while preserving the capacity endpoint", () => {
+    const path =
+      "/organizations/{organizationId}/events/{eventId}/teams/{teamId}";
+    const rename = operation(path, "patch");
+    expect(rename.security).toEqual([{ BearerAuth: [] }]);
+    expect(rename.requestBody).toMatchObject({
+      required: true,
+      content: {
+        "application/json": {
+          schema: { $ref: "#/components/schemas/DepartmentRename" },
+        },
+      },
+    });
+    const body = openapi.components.schemas.DepartmentRename;
+    expect(body.additionalProperties).toBe(false);
+    expect(body.required).toEqual(["name", "expectedName"]);
+    expect(body.properties.name).toMatchObject({
+      type: "string",
+      minLength: 2,
+      maxLength: 100,
+    });
+    expect(body.properties.expectedName).toMatchObject({
+      type: "string",
+      minLength: 1,
+      maxLength: 100,
+    });
+    expect(
+      rename.responses["200"].content?.["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/Department" });
+    expect(rename.responses).toHaveProperty("409");
+    expect(
+      operation(path, "put").requestBody?.content["application/json"].schema,
+    ).toEqual({ $ref: "#/components/schemas/DepartmentCapacity" });
+    expect(
+      openapi.components.schemas.Department.properties.capacity,
+    ).toMatchObject({ nullable: true });
+  });
+
   it("resolves every reference across paths and components", () => {
     const publishedReferences = references(openapi);
     expect(publishedReferences.length).toBeGreaterThan(0);

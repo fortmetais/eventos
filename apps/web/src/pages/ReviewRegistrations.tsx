@@ -1676,12 +1676,21 @@ export function ReviewRegistrations() {
                     <div className="department-capacity-list">
                       {teams.data.map((team) => (
                         <DepartmentCapacity
-                          key={`${team.id}:${team.capacity}:${team.occupied}`}
+                          key={team.id}
                           team={team}
                           organizationId={organizationId}
                           campaignId={campaignId}
                           kind={campaign!.kind}
                           editable={editable && !eventClosed}
+                          renameable={
+                            !camper &&
+                            canOrganizationAction(
+                              organizationContext,
+                              "organization.manage",
+                              eventId,
+                            ) &&
+                            !eventClosed
+                          }
                           refresh={refresh}
                         >
                           {camper && canManageEventAccess && (

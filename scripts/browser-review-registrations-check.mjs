@@ -11,6 +11,7 @@ const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
 const historyOnly = process.argv.includes("--history");
 const receiptsOnly = process.argv.includes("--receipts");
 const infiniteScrollOnly = process.argv.includes("--infinite-scroll");
+const departmentsOnly = process.argv.includes("--departments");
 const scopedFixture = historyOnly || receiptsOnly;
 const photoImage = await sharp({
   create: { width: 200, height: 200, channels: 3, background: "#7564bb" },
@@ -19,7 +20,11 @@ const photoImage = await sharp({
   .toBuffer();
 const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
 const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
-if ([historyOnly, receiptsOnly, infiniteScrollOnly].filter(Boolean).length > 1)
+if (
+  [historyOnly, receiptsOnly, infiniteScrollOnly, departmentsOnly].filter(
+    Boolean,
+  ).length > 1
+)
   throw new Error("Execute um cenário específico por vez.");
 if (!["chromium", "webkit"].includes(browserEngine))
   throw new Error("BROWSER_ENGINE deve ser chromium ou webkit.");
@@ -177,6 +182,8 @@ try {
     const receipts = new Map();
     const receiptRequestIds = new Set();
     let specialAccessAllowed = true;
+    let failDepartmentRename = true;
+    const departmentRenames = [];
     let failNextScrollBatch = infiniteScrollOnly;
     let emails = 0,
       detailReads = 0,
@@ -944,6 +951,33 @@ try {
         request.method() === "GET"
       )
         return json(route, camperTeams);
+      if (
+        url.pathname === `${base}/events/${eventId}/teams/${teamId}` &&
+        request.method() === "PATCH"
+      ) {
+        const body = request.postDataJSON();
+        departmentRenames.push(body);
+        assert.deepEqual(Object.keys(body).sort(), ["expectedName", "name"]);
+        assert.equal(body.expectedName, event.teams[0].name);
+        if (failDepartmentRename) {
+          failDepartmentRename = false;
+          return json(
+            route,
+            {
+              error: {
+                message: "Conflito fictício ao editar o nome. Tente novamente.",
+              },
+            },
+            409,
+          );
+        }
+        event.teams[0].name = body.name
+          .normalize("NFC")
+          .trim()
+          .replace(/\s+/g, " ")
+          .toLocaleUpperCase("pt-BR");
+        return json(route, event.teams[0]);
+      }
       if (url.pathname === `${base}/registrations`) {
         const requestedCampaign = url.searchParams.get("campaignId");
         assert(
@@ -2482,7 +2516,12 @@ try {
         name: "Novo departamento",
         exact: true,
       });
-      await createDepartment.click();
+      // WebKit does not focus buttons on touch; exercise keyboard focus restoration.
+      if (browserEngine === "webkit") {
+        await createDepartment.focus();
+        await expect(createDepartment).toBeFocused();
+        await createDepartment.press("Enter");
+      } else await createDepartment.click();
       const departmentDialog = page.getByRole("dialog", {
         name: "Novo departamento",
         exact: true,
@@ -2497,6 +2536,104 @@ try {
       await expect(
         page.getByRole("button", { name: /Salvar vagas de SECRETARIA/ }),
       ).toBeVisible();
+      const editDepartment = page.getByRole("button", {
+        name: "Editar nome do departamento SECRETARIA",
+        exact: true,
+      });
+      if (browserEngine === "webkit") {
+        await editDepartment.focus();
+        await expect(editDepartment).toBeFocused();
+        await editDepartment.press("Enter");
+      } else await editDepartment.click();
+      const editDepartmentDialog = page.getByRole("dialog", {
+        name: "Editar departamento",
+        exact: true,
+      });
+      const departmentNameInput = editDepartmentDialog.getByLabel(
+        "Nome do departamento",
+        { exact: true },
+      );
+      await expect(departmentNameInput).toHaveValue("SECRETARIA");
+      await expect(
+        editDepartmentDialog.getByRole("button", {
+          name: "Salvar nome",
+          exact: true,
+        }),
+      ).toBeDisabled();
+      await page.keyboard.press("Escape");
+      await expect(editDepartmentDialog).toBeHidden();
+      await expect(editDepartment).toBeFocused();
+      assert.equal(
+        departmentRenames.length,
+        0,
+        "Cancelar não pode editar o departamento.",
+      );
+      await editDepartment.click();
+      if (browserEngine === "webkit") await departmentNameInput.tap();
+      await departmentNameInput.fill("Secretaria de apoio");
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("alertdialog")).toHaveText(
+        /Descartar alterações não salvas/,
+      );
+      await page
+        .getByRole("button", { name: "Continuar editando", exact: true })
+        .click();
+      const saveDepartmentName = editDepartmentDialog.getByRole("button", {
+        name: "Salvar nome",
+        exact: true,
+      });
+      await saveDepartmentName.click();
+      await expect(editDepartmentDialog.getByRole("alert")).toHaveText(
+        /Conflito fictício/,
+      );
+      await expect(departmentNameInput).toHaveValue("Secretaria de apoio");
+      assert.equal(event.teams[0].name, "SECRETARIA");
+      await saveDepartmentName.click();
+      await expect(editDepartmentDialog).toBeHidden();
+      await expect(
+        page.locator(".department-capacity-summary strong"),
+      ).toHaveText("SECRETARIA DE APOIO");
+      assert.equal(event.teams[0].id, teamId);
+      assert.equal(event.teams[0].capacity, 5);
+      assert.deepEqual(departmentRenames, [
+        { name: "Secretaria de apoio", expectedName: "SECRETARIA" },
+        { name: "Secretaria de apoio", expectedName: "SECRETARIA" },
+      ]);
+      await page.screenshot({
+        path: `.local/screenshots/review-renamed-department-${screenLabel}.png`,
+        fullPage: !mobile,
+      });
+      await page.getByRole("tab", { name: "Inscrições", exact: true }).click();
+      await expect(
+        page.getByRole("combobox", {
+          name: "Departamento de Bruno Souza",
+          exact: true,
+        }),
+      ).toHaveValue(teamId);
+      await expect(
+        page
+          .getByRole("combobox", {
+            name: "Departamento de Bruno Souza",
+            exact: true,
+          })
+          .locator("option:checked"),
+      ).toContainText("SECRETARIA DE APOIO");
+      await page
+        .getByRole("tab", { name: "Departamentos e vagas", exact: true })
+        .click();
+      await page
+        .getByRole("button", {
+          name: "Editar nome do departamento SECRETARIA DE APOIO",
+          exact: true,
+        })
+        .click();
+      if (browserEngine === "webkit") await departmentNameInput.tap();
+      await departmentNameInput.fill("SECRETARIA");
+      await saveDepartmentName.click();
+      await expect(editDepartmentDialog).toBeHidden();
+      await expect(
+        page.locator(".department-capacity-summary strong"),
+      ).toHaveText("SECRETARIA");
       if (mobile)
         assert(
           await page.evaluate(
@@ -2504,6 +2641,13 @@ try {
           ),
           "A gestão dos departamentos deve caber na largura do celular.",
         );
+      if (departmentsOnly) {
+        assert.deepEqual(errors, []);
+        console.log(
+          `Edição de departamentos: cancelamento, conflito, preservação de alocação e atualização validados em ${screenshotLabel}.`,
+        );
+        continue;
+      }
       await page.getByRole("tab", { name: "Inscrições", exact: true }).click();
       const search = page.getByRole("searchbox", { name: /pesquis|busc/i });
       await expect(

@@ -126,6 +126,17 @@ export class RegistrationsController {
       ),
     );
   };
+  renameDepartment = async (req: Request, res: Response) => {
+    res.json(
+      await this.service.renameDepartment(
+        param(req, "organizationId"),
+        param(req, "eventId"),
+        param(req, "teamId"),
+        account(req).id,
+        req.body,
+      ),
+    );
+  };
   deleteDepartment = async (req: Request, res: Response) => {
     res.json(
       await this.service.deleteDepartment(

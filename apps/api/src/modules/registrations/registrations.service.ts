@@ -40,7 +40,10 @@ import {
   allocatedStatuses,
   departmentName,
 } from "../events/departments.repository.js";
-import { departmentCapacitySchema } from "../events/departments.validation.js";
+import {
+  departmentCapacitySchema,
+  departmentRenameSchema,
+} from "../events/departments.validation.js";
 import type { GuardianService } from "./guardian.service.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { assertNoAccessResourceReferences } from "../access-management/access-resource-integrity.js";
@@ -956,6 +959,74 @@ export class RegistrationsService {
       return team;
     });
   }
+  async renameDepartment(
+    organizationId: string,
+    eventId: string,
+    teamId: string,
+    actorId: string,
+    input: unknown,
+  ) {
+    const data = departmentRenameSchema.parse(input);
+    await new DepartmentsRepository(this.repo.db).requireReady();
+    return this.repo.db.$transaction(async (tx) => {
+      // Recheck the organization-level role under the same lock used by revocation.
+      // A general coordinator's team.manage grant must never authorize this write.
+      await requireOrganizationManager(tx, organizationId, actorId);
+      await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id=${eventId}::uuid AND organizacao_id=${organizationId}::uuid FOR UPDATE`;
+      const event = await tx.event.findFirst({
+        where: { id: eventId, organizationId },
+        select: { id: true, status: true },
+      });
+      assert(event, 404, "Evento não encontrado.");
+      await tx.$queryRaw`SELECT equipe_id FROM eventos.equipes WHERE equipe_id=${teamId}::uuid AND evento_id=${event.id}::uuid FOR UPDATE`;
+      const team = await tx.team.findFirst({
+        where: { id: teamId, eventId: event.id, event: { organizationId } },
+      });
+      assert(team, 404, "Departamento não encontrado.");
+      assert(
+        ["DRAFT", "PUBLISHED"].includes(event.status),
+        409,
+        "Este evento não aceita alteração do nome dos departamentos.",
+        "DEPARTMENT_RENAME_UNAVAILABLE",
+      );
+      assert(
+        team.name === data.expectedName,
+        409,
+        "O nome deste departamento foi alterado. Atualize a página e confira antes de salvar.",
+        "DEPARTMENT_NAME_STALE",
+      );
+      if (team.name === data.name) return team;
+      const otherTeams = await tx.team.findMany({
+        where: { eventId: event.id, id: { not: team.id } },
+        select: { name: true },
+      });
+      assert(
+        !otherTeams.some((other) => departmentName(other.name) === data.name),
+        409,
+        "Já existe um departamento com este nome neste evento.",
+        "DEPARTMENT_NAME_CONFLICT",
+      );
+      const updated = await tx.team.update({
+        where: { id: team.id },
+        data: { name: data.name },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityId: team.id,
+          action: "DEPARTMENT_RENAMED",
+          details: {
+            version: 1,
+            eventId: event.id,
+            before: { name: team.name },
+            after: { name: updated.name },
+          },
+        },
+      });
+      return updated;
+    });
+  }
   async deleteDepartment(
     organizationId: string,
     eventId: string,
@@ -993,14 +1064,42 @@ export class RegistrationsService {
         where: { campaign: { eventId }, publishedAt: { not: null } },
         select: { config: true },
       });
+      const referencedNames = new Set([departmentName(team.name)]);
+      const [auditSchema] = await tx.$queryRaw<{ ready: boolean }[]>`
+        SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='organizacoes'
+          AND table_name='auditoria' AND column_name='detalhes') AS ready`;
+      if (auditSchema?.ready) {
+        const renames = await tx.auditLog.findMany({
+          where: {
+            organizationId,
+            entityId: team.id,
+            action: "DEPARTMENT_RENAMED",
+            AND: [
+              { details: { path: ["version"], equals: 1 } },
+              { details: { path: ["eventId"], equals: eventId } },
+            ],
+          },
+          select: { details: true },
+        });
+        for (const { details } of renames) {
+          if (!details || typeof details !== "object" || Array.isArray(details))
+            continue;
+          for (const point of [details.before, details.after]) {
+            if (!point || typeof point !== "object" || Array.isArray(point))
+              continue;
+            const name = point.name;
+            if (typeof name === "string" && name.trim() && name.length <= 100)
+              referencedNames.add(departmentName(name));
+          }
+        }
+      }
       assert(
         !forms.some((form) =>
           (form.config as unknown as FormConfig).questions.some(
             (question) =>
               question.id === "equipes_preferencia" &&
-              question.options.some(
-                (option) =>
-                  departmentName(option) === departmentName(team.name),
+              question.options.some((option) =>
+                referencedNames.has(departmentName(option)),
               ),
           ),
         ),

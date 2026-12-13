@@ -1013,6 +1013,20 @@ const operations: Operation[] = [
     body: "Team",
   },
   {
+    method: "patch",
+    path: "/organizations/{organizationId}/events/{eventId}/teams/{teamId}",
+    summary:
+      "Renomear um departamento de servos, somente para administrador ou organizador da organização. Mantém o identificador, vagas, vínculos e versões de fichas publicadas. Não altera equipes de campistas. Eventos publicados ou em preparação permitem renomear mesmo com participantes alocados; operação auditada sem enviar mensagens.",
+    security: "account",
+    body: "DepartmentRename",
+    response: "Department",
+    errors: {
+      "409":
+        "Nome atual diferente de expectedName (DEPARTMENT_NAME_STALE), nome normalizado já utilizado no evento (DEPARTMENT_NAME_CONFLICT) ou evento encerrado/cancelado (DEPARTMENT_RENAME_UNAVAILABLE).",
+      "422": "Nome inválido, expectedName ausente ou propriedades adicionais.",
+    },
+  },
+  {
     method: "put",
     path: "/organizations/{organizationId}/events/{eventId}/teams/{teamId}",
     summary: "Alterar vagas do departamento sem reduzir abaixo dos alocados",
@@ -2337,6 +2351,39 @@ const schemas = {
   DepartmentCapacity: object(
     { capacity: { type: "integer", minimum: 0, maximum: 100000 } },
     ["capacity"],
+  ),
+  DepartmentRename: object(
+    {
+      name: {
+        ...string,
+        minLength: 2,
+        maxLength: 100,
+        description:
+          "Novo nome. O servidor remove espaços nas extremidades, reduz espaços repetidos, normaliza Unicode NFC e converte para maiúsculas em pt-BR; valida o tamanho antes e depois da normalização.",
+      },
+      expectedName: {
+        ...string,
+        minLength: 1,
+        maxLength: 100,
+        description:
+          "Nome exatamente como recebido da API. Não normalizar ou aparar este valor; sua comparação exata impede sobrescrever uma edição concorrente.",
+      },
+    },
+    ["name", "expectedName"],
+  ),
+  Department: object(
+    {
+      id: uuid,
+      eventId: uuid,
+      name: string,
+      capacity: {
+        type: "integer",
+        minimum: 0,
+        maximum: 100000,
+        nullable: true,
+      },
+    },
+    ["id", "eventId", "name", "capacity"],
   ),
   Assignment: object({ teamId: uuid }, ["teamId"]),
   ManualLink: object(

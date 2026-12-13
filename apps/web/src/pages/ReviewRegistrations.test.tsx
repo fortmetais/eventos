@@ -642,6 +642,84 @@ function show(
 async function ready() {
   return screen.findByRole("combobox", { name: "Decisão de Maria Teste" });
 }
+
+describe("Permissão para renomear departamentos", () => {
+  it("oferece a edição de nome ao organizador dentro de Departamentos e vagas", async () => {
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=departamentos",
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Editar nome do departamento SECRETARIA",
+      }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Editar nome do departamento SECRETARIA",
+      }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Editar departamento" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Nome do departamento")).toHaveValue(
+      "SECRETARIA",
+    );
+  });
+
+  it("mantém gestão de vagas da coordenação geral sem liberar alteração de nome", async () => {
+    mocks.authorization = {
+      roleLabel: "Coordenação geral",
+      scopedRole: "GENERAL_COORDINATOR",
+      permissions: [],
+      eventPermissions: {
+        event: ["event.read", "registration.read", "team.manage"],
+      },
+      visibleEventIds: ["event"],
+      departmentIds: [],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    show(
+      "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=departamentos",
+    );
+    expect(
+      await screen.findByRole("button", { name: "Salvar vagas de SECRETARIA" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: /Editar nome do departamento/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(["COMPLETED", "CANCELLED"] as const)(
+    "não oferece edição de nomes em evento %s",
+    async (status) => {
+      events[0].status = status;
+      show(
+        "/organizacao/org/inscricoes?evento=event&campaign=campaign&aba=departamentos",
+      );
+      await screen.findByText("SECRETARIA", { selector: "strong" });
+      expect(
+        screen.queryByRole("button", { name: /Editar nome do departamento/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("preserva a gestão de equipes de campistas sem oferecer edição de nome nesta entrega", async () => {
+    const campaign = configureCampers();
+    show(
+      `/organizacao/org/inscricoes?evento=event&campaign=${campaign.id}&aba=departamentos`,
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Salvar vagas de EQUIPE AZUL",
+      }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: /Editar nome/ }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 function queries() {
   return mocks.api.mock.calls.filter(([path]) =>
     String(path).includes("/registrations?"),

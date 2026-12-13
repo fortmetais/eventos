@@ -28,3 +28,15 @@ export const departmentsSchema = z
 export const departmentCapacitySchema = z
   .object({ capacity: z.number().int().min(0).max(100000) })
   .strict();
+export const departmentRenameSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2)
+      .max(100)
+      .transform(departmentName)
+      .pipe(z.string().min(2).max(100)),
+    expectedName: z.string().min(1).max(100),
+  })
+  .strict();

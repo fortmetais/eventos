@@ -70,6 +70,13 @@ export function registrationsRoutes(
     "organization.manage",
     accessOptions,
   );
+  const renameOrganizer = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "organization.manage",
+    accessOptions,
+  );
   const corrections = new RegistrationCorrectionsService(db, volunteersOnly);
   const correctionFeed = new RegistrationCorrectionFeed(db, volunteersOnly);
   r.use(campaignTeamsRoutes(db, auth, limit, volunteersOnly, accessOptions));
@@ -160,6 +167,13 @@ export function registrationsRoutes(
     auth,
     teams,
     c.departmentCapacity,
+  );
+  r.patch(
+    "/organizations/:organizationId/events/:eventId/teams/:teamId",
+    auth,
+    renameOrganizer,
+    limit,
+    c.renameDepartment,
   );
   r.delete(
     "/organizations/:organizationId/events/:eventId/teams/:teamId",

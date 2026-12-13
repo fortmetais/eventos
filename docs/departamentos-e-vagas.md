@@ -17,15 +17,29 @@ O índice impede nomes repetidos por evento, ignorando maiúsculas e espaços re
 ## Utilização
 
 1. **Organização → Eventos → Novo evento:** informe os dados, períodos e os departamentos, com nome e vagas. Use **Adicionar departamento** para incluir mais linhas e **Remover** para apagar uma linha e suas vagas, inclusive a última linha lançada por engano. É obrigatório pelo menos um departamento para salvar o evento; máximo de 30. Zero vagas bloqueia novas alocações naquele departamento.
-2. Salve o evento. Em preparação, a edição dos departamentos preserva seus identificadores. Não se permite excluir um departamento com inscrições nem renomear/remover departamentos de fichas publicadas.
+2. Salve o evento. Em preparação, a edição dos departamentos preserva seus identificadores. A edição em lote do evento continua bloqueando a alteração ou remoção de departamentos presentes em fichas publicadas. Para corrigir somente o nome de um departamento salvo, use a ação individual **Editar departamento** descrita abaixo. A exclusão continua bloqueada quando há inscrições ou referência em ficha publicada.
 3. Abra **Ficha de servos**. As preferências são obtidas dos departamentos do evento. O candidato pode escolher até três; a escolha não reserva vaga.
 4. Em **Inscrições**, abra o card do evento. Na aba de inscrições, o departamento pode ser escolhido diretamente na linha antes ou depois da aprovação. Para candidaturas recebidas, em análise ou em espera, a escolha é uma indicação **sem reserva**. Ao aceitar, a aplicação confere a capacidade e passa a ocupar uma vaga. Se não houver vaga, a candidatura mantém a situação anterior. Limpar a indicação é permitido antes da confirmação final.
 5. Na aba **Departamentos e vagas** do evento, consulte as vagas totais, ocupadas e disponíveis e ajuste os limites. Diminuir abaixo do número de servos alocados é bloqueado. Ao adicionar outro departamento após publicar a ficha, publique uma nova versão para oferecer a opção aos novos candidatos.
 6. Confirme a participação conforme o fluxo de presença já existente. Um servo aprovado e alocado, ao ser confirmado, continua ocupando a mesma vaga. Recusa e cancelamento removem o departamento e liberam a vaga. A entrada em lista de espera libera a vaga, preservando a indicação do departamento sem reserva. Trocar um servo alocado de departamento exige espaço no destino.
 
-Para excluir um departamento já salvo, abra **Candidaturas de servos → selecione o evento → Departamentos e vagas → Excluir departamento** e confirme. Somente um organizador ativo da própria organização pode excluir. O departamento e suas vagas são removidos juntos; o evento e seus períodos são preservados. A API bloqueia participantes vinculados e preferências de fichas publicadas, incluindo versões anteriores. Um departamento criado depois da publicação, ainda ausente de todas as fichas e sem vínculos, pode ser excluído. Eventos concluídos ou cancelados não aceitam essa exclusão. A operação é auditada como `DEPARTMENT_DELETED` e não exige atualização SQL.
+Para excluir um departamento já salvo, abra **Candidaturas de servos → selecione o evento → Departamentos e vagas → Excluir departamento** e confirme. Somente um organizador ativo da própria organização pode excluir. O departamento e suas vagas são removidos juntos; o evento e seus períodos são preservados. A API bloqueia participantes vinculados e preferências de fichas publicadas, incluindo versões anteriores. A proteção considera também os nomes anteriores registrados pela renomeação auditada desse departamento; corrigir o nome não contorna o bloqueio de exclusão. Um departamento criado depois da publicação, ainda ausente de todas as fichas e sem vínculos, pode ser excluído. Eventos concluídos ou cancelados não aceitam essa exclusão. A operação é auditada como `DEPARTMENT_DELETED` e não exige atualização SQL.
 
 As capacidades dos departamentos são independentes da capacidade de campistas. Quando houver capacidade geral para a campanha de servos, a confirmação também respeita esse limite. Não são enviados avisos nem aceitas candidaturas automaticamente ao cadastrar um departamento.
+
+## Editar o nome de um departamento
+
+Em **Inscrições → Servos → Departamentos e vagas**, administradores e organizadores da própria organização podem usar **Editar departamento**. O modal permite corrigir o nome sem recriar o cadastro, inclusive em evento publicado e com servos alocados. A coordenação geral e os coordenadores de departamento ou equipe não recebem essa permissão por seus cargos. Eventos concluídos ou cancelados não permitem a alteração.
+
+O nome deve ter de 2 a 100 caracteres. O servidor remove espaços nas extremidades, reduz espaços repetidos, normaliza Unicode NFC e converte para maiúsculas em português. Não é permitido repetir o nome normalizado de outro departamento do mesmo evento. Nomes de outros eventos não impedem a correção.
+
+A operação preserva identificador, capacidade, alocações, inscrições, contas, cargos e vínculos de reuniões. A configuração do departamento responsável por **ANJOS** e a elegibilidade de seus coordenadores continuam vinculadas ao mesmo identificador, mesmo quando seu nome é corrigido. Equipes de campistas possuem gestão própria e não são alteradas por este atalho.
+
+As versões de fichas já publicadas, as preferências respondidas e os nomes gravados nas evidências históricas permanecem intactos. Para oferecer o nome corrigido nas preferências dos novos candidatos, prepare e publique uma nova versão da ficha. Renomear não envia mensagens, modifica decisões ou redistribui participantes.
+
+`PATCH /organizations/:organizationId/events/:eventId/teams/:teamId` recebe estritamente `{ name, expectedName }` e retorna o departamento atualizado, com `id`, `eventId`, `name` e `capacity`. `expectedName` deve ser o texto exato recebido na consulta, sem normalização; se outra pessoa tiver alterado o nome, a API devolve **409** para revisão. Nome duplicado e evento encerrado também devolvem **409**; contexto incorreto devolve **404** e dados inválidos devolvem **422**. O `PUT` existente de capacidade permanece separado e compatível.
+
+A alteração efetiva registra `DEPARTMENT_RENAMED` com responsável, evento e nomes anterior e novo, na mesma transação. Repetir o nome já salvo não cria outra auditoria. Não há novo SQL, migração ou alteração de bucket nesta funcionalidade.
 
 ## Roteiro de validação
 
@@ -39,6 +53,9 @@ As capacidades dos departamentos são independentes da capacidade de campistas. 
 8. Confira que mudar a capacidade não altera a preferência registrada nem a versão de fichas anteriores.
 9. Antes de salvar o evento, remova inclusive a última linha incorreta; adicione um departamento correto e confira o total de vagas. Em um evento salvo em preparação, exclua um departamento sem vínculos e confira que desaparece após atualizar a página. Cancele a confirmação de outro departamento: nada deve ser removido.
 10. Tente excluir um departamento com participantes vinculados ou presente em uma ficha publicada: a exclusão deve ser bloqueada, preservando os dados. Repita a exclusão com Secretaria, membro suspenso e organizador de outra organização: não devem ter permissão.
+11. Como organizador ou administrador, renomeie um departamento publicado e ocupado e confira os mesmos identificadores, vagas, inscrições, configuração de ANJOS e vínculos de coordenação. Confira que a versão publicada, as respostas e os nomes históricos permanecem intactos.
+12. Tente renomear com coordenação geral, departamento, equipe ou outra organização: a operação deve ser negada. Tente um nome já usado, um evento concluído/cancelado e duas edições simultâneas do mesmo nome: não deve ocorrer sobrescrita silenciosa. Repetir o nome atual não deve criar nova auditoria.
+13. Renomeie mais de uma vez um departamento sem participantes, mas presente numa versão publicada. A exclusão deve continuar bloqueada pelos nomes históricos legítimos; auditorias de outra organização, evento ou departamento não devem interferir nessa verificação.
 
 ## Verificação técnica
 

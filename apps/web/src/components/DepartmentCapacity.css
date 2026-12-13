@@ -94,6 +94,10 @@
   min-width: 0;
 }
 
+.department-capacity-actions:has(.department-capacity-rename) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 .department-capacity-form .field {
   display: grid;
   grid-template-columns: auto minmax(0, 84px);
@@ -112,10 +116,40 @@
   padding: 8px 12px;
 }
 
-.department-capacity-actions .department-capacity-delete {
+.department-capacity-actions .department-capacity-delete,
+.department-capacity-actions .department-capacity-rename {
   width: 44px;
   padding: 0;
+}
+
+.department-capacity-actions .department-capacity-delete {
   color: #a33748;
+}
+
+.department-rename-form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.department-rename-form .field,
+.department-rename-form > p {
+  margin: 0;
+}
+
+.department-rename-form > p {
+  color: #626b7f;
+  font-size: 0.875em;
+}
+
+.department-rename-form .notice .text-button {
+  display: block;
+  min-height: 44px;
+}
+
+@media (min-width: 801px) {
+  .review-modal:has(.department-rename-form) {
+    max-width: 540px;
+  }
 }
 
 .department-capacity-confirmation,
@@ -162,5 +196,21 @@
 
   .department-capacity-form input {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .department-capacity-actions:has(.department-capacity-rename)
+    .department-capacity-form {
+    grid-column: 1 / -1;
+  }
+
+  .department-capacity-actions .department-capacity-rename {
+    grid-column: 2;
+  }
+
+  .department-capacity-actions:has(.department-capacity-rename)
+    .department-capacity-delete {
+    grid-column: 3;
   }
 }

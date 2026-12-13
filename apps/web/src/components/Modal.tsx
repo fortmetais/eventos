@@ -102,7 +102,7 @@ export function Modal({
           aria-labelledby={confirmationId}
         >
           <h3 id={confirmationId}>Descartar alterações não salvas?</h3>
-          <p>Os dados que você ainda não salvou nesta ficha serão perdidos.</p>
+          <p>As alterações que você ainda não salvou serão perdidas.</p>
           <div className="review-modal-footer button-row">
             <button
               ref={keepEditing}
