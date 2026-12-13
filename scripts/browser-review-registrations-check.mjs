@@ -19,6 +19,9 @@ const photoImage = await sharp({
   .png()
   .toBuffer();
 const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
+const mobilePlatform = process.env.BROWSER_MOBILE_PLATFORM;
+if (mobilePlatform && mobilePlatform !== "android")
+  throw new Error("BROWSER_MOBILE_PLATFORM deve ser android quando informado.");
 const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
 if (
   [historyOnly, receiptsOnly, infiniteScrollOnly, departmentsOnly].filter(
@@ -148,11 +151,20 @@ try {
         : `mobile-${viewport.width}`
       : "desktop";
     const screenshotLabel =
-      browserEngine === "webkit" ? `${screenLabel}-webkit` : screenLabel;
+      browserEngine === "webkit"
+        ? `${screenLabel}-webkit`
+        : mobile && mobilePlatform === "android"
+          ? `${screenLabel}-android`
+          : screenLabel;
     const context = await browser.newContext({
       viewport,
       isMobile: mobile,
       hasTouch: mobile,
+      ...(mobile && mobilePlatform === "android"
+        ? {
+            userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Mobile Safari/537.36`,
+          }
+        : {}),
     });
     await context.addInitScript((value) => {
       if (window.top !== window) return;

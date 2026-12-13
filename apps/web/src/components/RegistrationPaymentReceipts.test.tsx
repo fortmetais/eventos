@@ -43,6 +43,30 @@ function selectFile(file: File) {
   });
 }
 
+function pickerValue() {
+  const input = screen.getByLabelText(
+    "Arquivo do comprovante",
+  ) as HTMLInputElement;
+  let value = "C:\\fakepath\\pagamento.pdf";
+  Object.defineProperty(input, "value", {
+    configurable: true,
+    get: () => value,
+    set: (next: string) => {
+      value = next;
+    },
+  });
+  return input;
+}
+
+function bytesOf(blob: Blob) {
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
 beforeEach(() => {
   mocks.api.mockReset();
   mocks.apiBlob.mockReset();
@@ -54,6 +78,300 @@ afterEach(() => {
 });
 
 describe("Comprovantes de pagamento na ficha", () => {
+  it("preserva o seletor até ler os bytes e envia uma cópia independente com o mesmo conteúdo", async () => {
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce(receipt);
+    render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    const input = pickerValue();
+    const original = new File([new Uint8Array([1, 2, 3, 4])], receipt.name, {
+      type: receipt.contentType,
+    });
+    const nativeRead = FileReader.prototype.readAsArrayBuffer;
+    const valueAtRead: string[] = [];
+    vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(
+      function (this: FileReader, blob) {
+        if (blob === original) valueAtRead.push(input.value);
+        nativeRead.call(this, blob);
+      },
+    );
+    selectFile(original);
+    expect(input.value).toBe("C:\\fakepath\\pagamento.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    await screen.findByText("Comprovante anexado.");
+    expect(valueAtRead).toEqual(["C:\\fakepath\\pagamento.pdf"]);
+    const sent = (mocks.api.mock.calls[1][1].body as FormData).get(
+      "file",
+    ) as File;
+    expect(sent).not.toBe(original);
+    expect(sent).toMatchObject({
+      name: original.name,
+      type: original.type,
+      size: 4,
+    });
+    expect(Array.from(new Uint8Array(await bytesOf(sent)))).toEqual([
+      1, 2, 3, 4,
+    ]);
+    expect(input.value).toBe("");
+  });
+
+  it("informa falha de leitura sem iniciar POST, libera reescolher o mesmo arquivo e mantém descrição e identificador", async () => {
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce(receipt);
+    const uuid = vi.spyOn(crypto, "randomUUID");
+    const read = vi
+      .spyOn(FileReader.prototype, "readAsArrayBuffer")
+      .mockImplementationOnce(() => {
+        throw new DOMException(
+          "content://provider/private",
+          "NotReadableError",
+        );
+      });
+    render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    const input = pickerValue();
+    const file = new File(["pdf"], receipt.name, { type: receipt.contentType });
+    selectFile(file);
+    fireEvent.change(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+      { target: { value: "Primeira parcela" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível ler o arquivo selecionado.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("content://");
+    expect(mocks.api).toHaveBeenCalledTimes(1);
+    expect(input.value).toBe("");
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toBeEnabled();
+    selectFile(new File(["pdf"], receipt.name, { type: receipt.contentType }));
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toHaveValue("Primeira parcela");
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    await screen.findByText("Comprovante anexado.");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(uuid).toHaveBeenCalledOnce();
+    expect(
+      (mocks.api.mock.calls[1][1].body as FormData).get("description"),
+    ).toBe("Primeira parcela");
+  });
+
+  it("diferencia falha de transporte e repete a mesma cópia e descrição sem reler o arquivo original", async () => {
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockRejectedValueOnce(new TypeError("Failed to fetch private-endpoint"))
+      .mockResolvedValueOnce(receipt);
+    const read = vi.spyOn(FileReader.prototype, "readAsArrayBuffer");
+    render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    const input = pickerValue();
+    selectFile(new File(["pdf"], receipt.name, { type: receipt.contentType }));
+    fireEvent.change(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+      { target: { value: "Parcela preservada" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "O navegador não conseguiu concluir o envio.",
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("private-endpoint");
+    expect(input.value).not.toBe("");
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toBeDisabled();
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toHaveValue("Parcela preservada");
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    await screen.findByText("Comprovante anexado.");
+    expect(read).toHaveBeenCalledOnce();
+    const first = mocks.api.mock.calls[1][1].body as FormData;
+    const retry = mocks.api.mock.calls[2][1].body as FormData;
+    expect(retry.get("requestId")).toBe(first.get("requestId"));
+    expect(retry.get("file")).toBe(first.get("file"));
+    expect(retry.get("description")).toBe(first.get("description"));
+  });
+
+  it("respeita nova seleção com mesmo nome e tamanho, preservando a referência para o servidor detectar conteúdo diferente", async () => {
+    const onChanged = vi.fn();
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(
+        new ApiError(
+          "Este envio já foi utilizado com outro arquivo. Inicie um novo envio.",
+          409,
+        ),
+      );
+    const read = vi.spyOn(FileReader.prototype, "readAsArrayBuffer");
+    render(receipts(true, onChanged));
+    await screen.findByText("Nenhum comprovante anexado.");
+    const input = pickerValue();
+    selectFile(new File(["abc"], receipt.name, { type: receipt.contentType }));
+    fireEvent.change(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+      { target: { value: "Parcela preservada" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "O navegador não conseguiu concluir o envio.",
+    );
+    selectFile(new File(["xyz"], receipt.name, { type: receipt.contentType }));
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toHaveValue("Parcela preservada");
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Este envio já foi utilizado com outro arquivo. Inicie um novo envio.",
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+    const first = mocks.api.mock.calls[1][1].body as FormData;
+    const retry = mocks.api.mock.calls[2][1].body as FormData;
+    expect(retry.get("requestId")).toBe(first.get("requestId"));
+    expect(retry.get("description")).toBe(first.get("description"));
+    expect(retry.get("file")).not.toBe(first.get("file"));
+    expect(
+      Array.from(new Uint8Array(await bytesOf(first.get("file") as File))),
+    ).toEqual([97, 98, 99]);
+    expect(
+      Array.from(new Uint8Array(await bytesOf(retry.get("file") as File))),
+    ).toEqual([120, 121, 122]);
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: `Visualizar ${receipt.name}` }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: `Retirar ${receipt.name} da seleção`,
+      }),
+    );
+    expect(input.value).toBe("");
+    selectFile(new File(["xyz"], receipt.name, { type: receipt.contentType }));
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toBeEnabled();
+    expect(
+      screen.getByLabelText(`Descrição de ${receipt.name} (opcional)`),
+    ).toHaveValue("");
+    mocks.api.mockResolvedValueOnce(receipt);
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    await screen.findByText("Comprovante anexado.");
+    expect(
+      (mocks.api.mock.calls[3][1].body as FormData).get("requestId"),
+    ).not.toBe(first.get("requestId"));
+  });
+
+  it("preserva a mensagem HTTP do servidor sem classificar como erro local", async () => {
+    mocks.api
+      .mockResolvedValueOnce({ items: [] })
+      .mockRejectedValueOnce(
+        new ApiError("Armazenamento temporariamente indisponível.", 503),
+      );
+    render(receipts());
+    await screen.findByText("Nenhum comprovante anexado.");
+    selectFile(new File(["pdf"], receipt.name, { type: receipt.contentType }));
+    fireEvent.click(screen.getByRole("button", { name: "Anexar comprovante" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Armazenamento temporariamente indisponível.",
+    );
+  });
+
+  it.each([null, "<html>Resposta inesperada</html>"])(
+    "não considera o retorno %s como confirmação e reutiliza o envio pendente",
+    async (response) => {
+      const onChanged = vi.fn();
+      const { authorName: _authorName, ...compatibleReceipt } = receipt;
+      mocks.api
+        .mockResolvedValueOnce({ items: [] })
+        .mockResolvedValueOnce(response)
+        .mockResolvedValueOnce(compatibleReceipt);
+      render(receipts(true, onChanged));
+      await screen.findByText("Nenhum comprovante anexado.");
+      selectFile(
+        new File(["pdf"], receipt.name, { type: receipt.contentType }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Anexar comprovante" }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "O envio não foi confirmado.",
+      );
+      expect(onChanged).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("button", { name: `Visualizar ${receipt.name}` }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Anexar comprovante" }),
+      );
+      await screen.findByText("Comprovante anexado.");
+      expect(onChanged).toHaveBeenCalledOnce();
+      const first = mocks.api.mock.calls[1][1].body as FormData;
+      const second = mocks.api.mock.calls[2][1].body as FormData;
+      expect(second.get("requestId")).toBe(first.get("requestId"));
+      expect(second.get("file")).toBe(first.get("file"));
+    },
+  );
+
+  it.each([4, 10 * 1024 * 1024 + 1])(
+    "rejeita bytes incompatíveis com o tamanho %s antes de enviar",
+    async (actualBytes) => {
+      mocks.api.mockResolvedValue({ items: [] });
+      render(receipts());
+      await screen.findByText("Nenhum comprovante anexado.");
+      const file = new File([new Uint8Array(actualBytes)], receipt.name, {
+        type: receipt.contentType,
+      });
+      Object.defineProperty(file, "size", { value: 3 });
+      selectFile(file);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Anexar comprovante" }),
+      );
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Não foi possível ler o arquivo selecionado.",
+      );
+      expect(mocks.api).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["close", "permission", "registration"] as const)(
+    "cancela a leitura ao mudar %s sem iniciar upload",
+    async (change) => {
+      mocks.api.mockResolvedValue({ items: [] });
+      vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(
+        () => {},
+      );
+      const abort = vi.spyOn(FileReader.prototype, "abort");
+      const { rerender } = render(receipts());
+      await screen.findByText("Nenhum comprovante anexado.");
+      selectFile(
+        new File(["pdf"], receipt.name, { type: receipt.contentType }),
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Anexar comprovante" }),
+      );
+      rerender(
+        <RegistrationPaymentReceipts
+          organizationId="org"
+          registrationId={
+            change === "registration" ? "another" : "registration"
+          }
+          open={change !== "close"}
+          canUpload={change !== "permission"}
+        />,
+      );
+      await waitFor(() => expect(abort).toHaveBeenCalledOnce());
+      expect(
+        mocks.api.mock.calls.some(([, options]) => options?.method === "POST"),
+      ).toBe(false);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
+
   it("abre prévia sob demanda e só baixa pela ação explícita na prévia", async () => {
     mocks.api.mockResolvedValue({ items: [receipt] });
     const { rerender } = render(receipts(false));
@@ -194,7 +512,7 @@ describe("Comprovantes de pagamento na ficha", () => {
     ).toBeVisible();
     expect(attach).toBeDisabled();
     const maxBytes = 10 * 1024 * 1024;
-    const file = new File(["comprovante"], receipt.name, {
+    const file = new File([new Uint8Array(maxBytes)], receipt.name, {
       type: receipt.contentType,
     });
     Object.defineProperty(file, "size", {

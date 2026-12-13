@@ -17,7 +17,7 @@ interface ReceiptMetadata {
   contentType: string;
   size: number;
   createdAt: string;
-  authorName: string;
+  authorName?: string | null;
   description?: string | null;
 }
 
@@ -34,6 +34,106 @@ const numberFormat = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 1,
 });
 type Operation = "upload" | "preview" | "download" | "remove";
+
+class ReceiptFileUnavailableError extends Error {
+  constructor() {
+    super(
+      "Não foi possível ler o arquivo selecionado. Salve-o no celular em Arquivos ou Downloads e selecione-o novamente.",
+    );
+  }
+}
+
+class ReceiptUploadTransportError extends Error {
+  constructor() {
+    super(
+      "O navegador não conseguiu concluir o envio. Confira a conexão e tente novamente. Se persistir, salve o arquivo em Downloads e selecione-o novamente.",
+    );
+  }
+}
+
+class ReceiptUploadResponseError extends Error {
+  constructor() {
+    super(
+      "O envio não foi confirmado. Tente anexar novamente para verificar o mesmo comprovante.",
+    );
+  }
+}
+
+function isReceiptMetadata(value: unknown): value is ReceiptMetadata {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Record<string, unknown>;
+  return (
+    typeof item.id === "string" &&
+    Boolean(item.id.trim()) &&
+    typeof item.name === "string" &&
+    Boolean(item.name.trim()) &&
+    typeof item.contentType === "string" &&
+    allowedTypes.includes(item.contentType) &&
+    typeof item.size === "number" &&
+    Number.isInteger(item.size) &&
+    item.size > 0 &&
+    item.size <= maxBytes &&
+    typeof item.createdAt === "string" &&
+    Number.isFinite(Date.parse(item.createdAt)) &&
+    (item.authorName == null || typeof item.authorName === "string") &&
+    (item.description == null || typeof item.description === "string")
+  );
+}
+
+function readReceiptFile(file: File, signal: AbortSignal): Promise<File> {
+  const expectedSize = file.size;
+  const validation = validateFile(file);
+  if (validation) return Promise.reject(new ReceiptFileUnavailableError());
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    const cleanup = () => {
+      signal.removeEventListener("abort", abort);
+      reader.onload = null;
+      reader.onerror = null;
+      reader.onabort = null;
+    };
+    const fail = () => {
+      cleanup();
+      reject(new ReceiptFileUnavailableError());
+    };
+    const abort = () => {
+      cleanup();
+      reader.abort();
+      reject(new DOMException("Leitura cancelada.", "AbortError"));
+    };
+    reader.onerror = fail;
+    reader.onabort = fail;
+    reader.onload = () => {
+      const bytes = reader.result;
+      cleanup();
+      if (
+        !bytes ||
+        typeof bytes === "string" ||
+        bytes.byteLength !== expectedSize ||
+        bytes.byteLength > maxBytes ||
+        bytes.byteLength === 0
+      ) {
+        reject(new ReceiptFileUnavailableError());
+        return;
+      }
+      try {
+        resolve(new File([bytes], file.name, { type: file.type }));
+      } catch {
+        reject(new ReceiptFileUnavailableError());
+      }
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    try {
+      reader.readAsArrayBuffer(file);
+    } catch {
+      fail();
+    }
+  });
+}
 
 function validateFile(file: File) {
   if (!file.size) return "Selecione um arquivo com conteúdo.";
@@ -70,7 +170,12 @@ function accessDenied(error: unknown) {
 }
 
 function messageFor(error: unknown, fallback: string) {
-  return error instanceof ApiError ? error.message : fallback;
+  return error instanceof ApiError ||
+    error instanceof ReceiptFileUnavailableError ||
+    error instanceof ReceiptUploadTransportError ||
+    error instanceof ReceiptUploadResponseError
+    ? error.message
+    : fallback;
 }
 
 export function RegistrationPaymentReceipts({
@@ -140,6 +245,7 @@ function PaymentReceiptPanel({
   const [busy, setBusy] = useState<Operation | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const operation = useRef<AbortController | null>(null);
+  const stableFiles = useRef(new WeakSet<File>());
   const blobUrls = useRef(new Set<string>());
   const previewUrl = useRef<string | null>(null);
   const clearPreview = useCallback(() => {
@@ -207,9 +313,16 @@ function PaymentReceiptPanel({
     revokeUrls();
   }, [open, clearPreview, revokeUrls]);
   useEffect(() => {
-    if (!canUpload) setSelection([]);
+    if (!canUpload) {
+      setSelection([]);
+      if (busy === "upload") {
+        operation.current?.abort();
+        operation.current = null;
+        setBusy(null);
+      }
+    }
     if (!canRemove) setRemoving(null);
-  }, [canUpload, canRemove]);
+  }, [canUpload, canRemove, busy]);
 
   async function runOperation(
     kind: Operation,
@@ -234,6 +347,12 @@ function PaymentReceiptPanel({
       } else if (kind === "remove") {
         setRemoveError(messageFor(error, fallback));
       } else {
+        if (
+          kind === "upload" &&
+          error instanceof ReceiptFileUnavailableError &&
+          fileInput.current
+        )
+          fileInput.current.value = "";
         setFeedback({ kind: "error", text: messageFor(error, fallback) });
       }
     } finally {
@@ -252,17 +371,32 @@ function PaymentReceiptPanel({
         : [];
     });
     setFileError(errors.join(" "));
-    setSelection(
-      chosen
+    setSelection((current) => {
+      const reused = new Set<string>();
+      return chosen
         .filter((file) => !validateFile(file))
-        .map((file) => ({
-          file,
-          requestId: crypto.randomUUID(),
-          description: "",
-          attempted: false,
-        })),
-    );
-    if (fileInput.current) fileInput.current.value = "";
+        .map((file) => {
+          const previous = current.find(
+            (item) =>
+              !reused.has(item.requestId) &&
+              item.file.name === file.name &&
+              item.file.size === file.size,
+          );
+          if (previous) {
+            reused.add(previous.requestId);
+            return {
+              ...previous,
+              file,
+            };
+          }
+          return {
+            file,
+            requestId: crypto.randomUUID(),
+            description: "",
+            attempted: false,
+          };
+        });
+    });
   }
 
   function attach(event: FormEvent<HTMLFormElement>) {
@@ -275,23 +409,37 @@ function PaymentReceiptPanel({
         let changed = false;
         try {
           for (const pending of selection) {
+            const file = stableFiles.current.has(pending.file)
+              ? pending.file
+              : await readReceiptFile(pending.file, signal);
+            if (signal.aborted) return;
+            stableFiles.current.add(file);
             setSelection((current) =>
               current.map((item) =>
                 item.requestId === pending.requestId
-                  ? { ...item, attempted: true }
+                  ? { ...item, file, attempted: true }
                   : item,
               ),
             );
             const body = new FormData();
             body.append("requestId", pending.requestId);
-            body.append("file", pending.file);
+            body.append("file", file);
             body.append("description", pending.description.trim());
-            const receipt = await api<ReceiptMetadata>(path, {
+            const receipt = await api<unknown>(path, {
               method: "POST",
               body,
               signal,
+            }).catch((error: unknown) => {
+              if (
+                error instanceof TypeError ||
+                (error instanceof DOMException && error.name === "NetworkError")
+              )
+                throw new ReceiptUploadTransportError();
+              throw error;
             });
             if (signal.aborted) return;
+            if (!isReceiptMetadata(receipt))
+              throw new ReceiptUploadResponseError();
             changed = true;
             setItems((current) =>
               current.some((item) => item.id === receipt.id)
@@ -463,13 +611,16 @@ function PaymentReceiptPanel({
                     className="button text"
                     disabled={Boolean(busy)}
                     aria-label={`Retirar ${pending.file.name} da seleção`}
-                    onClick={() =>
+                    onClick={() => {
+                      if (selection.length === 1 && fileInput.current)
+                        fileInput.current.value = "";
+                      setFeedback(null);
                       setSelection((current) =>
                         current.filter(
                           (item) => item.requestId !== pending.requestId,
                         ),
-                      )
-                    }
+                      );
+                    }}
                   >
                     Retirar da seleção
                   </button>
