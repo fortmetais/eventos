@@ -25,6 +25,7 @@ const profile = {
   id: "bc04aac8-b4ab-4d3e-a248-57fbde4922fc",
   email: "conta@example.test",
   profile: {},
+  createdAt: "2026-12-10T11:00:00.000Z",
 };
 const password = "senha fictícia 12!";
 const invitationToken = "i".repeat(43);
@@ -65,7 +66,10 @@ beforeEach(() => {
   vi.resetAllMocks();
   createUser.mockResolvedValue({ data: { user: profile }, error: null });
   upsert.mockResolvedValue({ ...profile, platformAdmin: false });
-  findUniqueOrThrow.mockResolvedValue(profile);
+  findUniqueOrThrow.mockResolvedValue({
+    ...profile,
+    createdAt: new Date(profile.createdAt),
+  });
   inviteLookup.mockResolvedValue({
     id: invitationId,
     organizationId,
@@ -219,7 +223,7 @@ it("conta básica usa o perfil próprio e aguarda verificação para vínculos",
     .expect(200, profile);
   expect(findUniqueOrThrow).toHaveBeenCalledExactlyOnceWith({
     where: { id: profile.id },
-    select: { id: true, email: true, profile: true },
+    select: { id: true, email: true, profile: true, createdAt: true },
   });
 
   for (const path of [

@@ -1,3 +1,127 @@
+.profile-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.profile-heading h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-joined {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.profile-portrait {
+  position: relative;
+  width: clamp(84px, 22vw, 128px);
+  aspect-ratio: 1;
+}
+
+.profile-portrait > img,
+.profile-portrait-placeholder {
+  width: 100%;
+  height: 100%;
+  border-radius: 22px;
+}
+
+.profile-portrait > img {
+  display: block;
+  object-fit: cover;
+}
+
+.profile-portrait-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--purple-light);
+  color: var(--purple);
+}
+
+.profile-portrait-placeholder svg {
+  width: 42%;
+  height: 42%;
+}
+
+.profile-edit-trigger {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--purple-dark);
+  color: #fff;
+  box-shadow: 0 2px 8px #22204a33;
+  cursor: pointer;
+}
+
+.profile-edit-trigger:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.profile-edit-trigger:focus-visible,
+.profile-medal-trigger:focus-visible {
+  outline: 3px solid var(--purple);
+  outline-offset: 3px;
+}
+
+.profile-medals {
+  margin-top: 20px;
+}
+
+.profile-medals h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+.profile-medal {
+  position: relative;
+  width: fit-content;
+}
+
+.profile-medal-trigger {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.profile-medal-trigger img {
+  display: block;
+  object-fit: contain;
+}
+
+.profile-medal-description {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  top: 100%;
+  width: min(240px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px #25335524;
+}
+
+.profile-medal-description p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
 .participant-profile .history-card-link:hover {
   border-color: var(--purple);
 }
@@ -149,6 +273,11 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
     width: 100%;
+  }
+
+  .profile-edit-trigger {
+    width: 44px;
+    height: 44px;
   }
 
   .participant-profile .history-card {

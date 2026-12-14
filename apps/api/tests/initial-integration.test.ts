@@ -172,7 +172,11 @@ integration("Etapa inicial com as tabelas de organizações e funções", () => 
       .expect(409);
   });
   it("perfil básico funciona sem inscrições e recusa campos de privilégio", async () => {
-    await request(app)
+    const account = await db.account.findUniqueOrThrow({
+      where: { id: users.organizer.id },
+      select: { createdAt: true },
+    });
+    const updated = await request(app)
       .put("/api/v1/me/profile")
       .set(auth("organizer"))
       .send({ name: "Organizador inicial", city: "Toledo" })
@@ -182,10 +186,17 @@ integration("Etapa inicial com as tabelas de organizações e funções", () => 
       .set(auth("organizer"))
       .expect(200);
     expect(profile.body.profile.name).toBe("Organizador inicial");
+    expect(updated.body.createdAt).toBe(account.createdAt.toISOString());
+    expect(profile.body.createdAt).toBe(account.createdAt.toISOString());
     await request(app)
       .put("/api/v1/me/profile")
       .set(auth("organizer"))
       .send({ name: "Teste", platformAdmin: true })
+      .expect(422);
+    await request(app)
+      .put("/api/v1/me/profile")
+      .set(auth("organizer"))
+      .send({ name: "Teste", createdAt: "2027-12-01T00:00:00.000Z" })
       .expect(422);
     const registrations = await request(app)
       .get("/api/v1/me/registrations")

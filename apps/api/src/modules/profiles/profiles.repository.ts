@@ -2,12 +2,20 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
 import { organizationSlugs } from "../../core/organization-addresses.js";
 import { normalizeRegistrationTeam } from "../registrations/registration-team.js";
+
+const ownProfileFields = {
+  id: true,
+  email: true,
+  profile: true,
+  createdAt: true,
+} satisfies Prisma.AccountSelect;
+
 export class ProfilesRepository {
   constructor(public db: PrismaClient) {}
   get(accountId: string) {
     return this.db.account.findUniqueOrThrow({
       where: { id: accountId },
-      select: { id: true, email: true, profile: true },
+      select: ownProfileFields,
     });
   }
   update(accountId: string, profile: Prisma.InputJsonObject) {
@@ -34,7 +42,7 @@ export class ProfilesRepository {
       return tx.account.update({
         where: { id: accountId },
         data: { profile: { ...current, ...profile } },
-        select: { id: true, email: true, profile: true },
+        select: ownProfileFields,
       });
     });
   }
