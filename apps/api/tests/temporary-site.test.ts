@@ -69,7 +69,7 @@ describe("página temporária do FAC", () => {
     expect(desktopSource).toContain('width="2172"');
     expect(desktopSource).toContain('height="724"');
     expect(page.text).not.toContain("poster-panorama");
-    expect(page.text).toContain("/pagina-temporaria.css?v=viagem-20261210-v5");
+    expect(page.text).toContain("/pagina-temporaria.css?v=viagem-20261214-entrar-v1");
     expect(page.text).toContain('src="/fac-2027.jpg?v=viagem-20261125-v3"');
     const response = await request(app)
       .get("/fac-2027-desktop-v4.webp")

@@ -117,7 +117,9 @@ describe("Fluxos públicos e painéis com o cartaz no início", () => {
     expect(response.type).toBe("text/html");
     expect(response.text).toContain('class="poster-page"');
     expect(response.text).toContain("/fac-2027-desktop-v4.webp");
-    expect(response.text).toContain("/pagina-temporaria.css?v=viagem-20261210-v5");
+    expect(response.text).toContain(
+      "/pagina-temporaria.css?v=viagem-20261214-entrar-v1",
+    );
     expect(response.text).not.toContain("poster-panorama");
     expect(response.text).toContain(
       'aria-label="Quero me inscrever como campista"',

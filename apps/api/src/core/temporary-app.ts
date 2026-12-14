@@ -15,10 +15,11 @@ const page = `<!doctype html>
     <title>3º FAC da Aparecida — Inscrições para campistas</title>
     <link rel="icon" href="/favicon.ico?v=encontro-1" sizes="16x16 32x32 48x48">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=encontro-1" sizes="any">
-    <link rel="stylesheet" href="/pagina-temporaria.css?v=viagem-20261210-v5">
+    <link rel="stylesheet" href="/pagina-temporaria.css?v=viagem-20261214-entrar-v1">
     <script src="/musica.js?v=2" defer></script>
   </head>
   <body>
+    <a class="poster-login" href="/entrar">Entrar</a>
     <main class="poster-page">
       <h1 class="screen-reader-only">3º FAC da Aparecida — a melhor viagem da sua vida está chegando!</h1>
       <div class="poster-frame">
@@ -63,6 +64,9 @@ const styles = `
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body { min-height: 100vh; min-height: 100svh; background: radial-gradient(ellipse at center, #082653 0%, #020d20 70%); }
+.poster-login { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(16px, env(safe-area-inset-left)); z-index: 10; display: inline-flex; align-items: center; justify-content: center; min-width: 88px; min-height: 44px; padding: 10px 18px; border: 1px solid #b3c7e6; border-radius: 999px; background: #102849; color: #fff; font: 600 14px/1.4 system-ui, sans-serif; text-decoration: none; }
+.poster-login:hover { background: #1c3b63; }
+.poster-login:focus-visible { outline: 3px solid #ffe7a3; outline-offset: 3px; }
 .poster-page { min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 20px; }
 .poster-frame { position: relative; width: min(100%, 1024px, max(280px, calc((100vh - 40px) * 1024 / 1536))); width: min(100%, 1024px, max(280px, calc((100svh - 40px) * 1024 / 1536))); aspect-ratio: 1024 / 1536; }
 .poster { display: block; width: 100%; height: auto; object-fit: contain; }
