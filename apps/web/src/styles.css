@@ -239,10 +239,39 @@ svg {
 }
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
-  gap: clamp(14px, 3vw, 44px);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   align-items: center;
-  padding: 48px 0 46px;
+  min-height: clamp(370px, 38vw, 465px);
+  margin-bottom: 26px;
+  padding: 48px clamp(24px, 4vw, 56px);
+  border-radius: 22px;
+  background: #131b2c;
+  color: #fff;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(
+    90deg,
+    rgba(12, 21, 39, 0.87),
+    rgba(12, 21, 39, 0.76) 54%,
+    rgba(12, 21, 39, 0.28) 72%,
+    transparent 100%
+  );
+}
+.hero-copy {
+  max-width: min(58%, 40rem);
+}
+.hero .eyebrow {
+  color: #f1ebff;
+}
+.hero .little-dot {
+  background: #a4e1bd;
+  box-shadow: 0 0 0 3px #a4e1bd35;
 }
 .eyebrow {
   font-size: 10px;
@@ -262,6 +291,7 @@ svg {
   box-shadow: 0 0 0 3px #5c9f7d13;
 }
 .hero h1 {
+  color: #fff;
   font-size: 45px;
   line-height: 1.28;
   letter-spacing: -1.8px;
@@ -269,10 +299,10 @@ svg {
 }
 .hero h1 em {
   font-style: normal;
-  color: var(--purple);
+  color: #fff0ba;
 }
 .hero-copy > p {
-  color: #7b8497;
+  color: #f2f4ff;
   font-size: 14px;
   line-height: 1.9;
 }
@@ -280,17 +310,25 @@ svg {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  color: var(--purple);
+  color: #fff;
   font-weight: 700;
   font-size: 13px;
   margin: 12px 0 25px;
-  border-bottom: 1px solid #bfb8e7;
+  border-bottom: 1px solid #fff9;
   padding-bottom: 6px;
+}
+.hero .hero-link:hover {
+  color: #fff0ba;
+  border-color: currentColor;
+}
+.ui-standard .hero .hero-link:focus-visible {
+  outline-color: #fff0ba;
 }
 .hero-notes {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
-  color: #8b91a3;
+  color: #f1ebff;
   font-size: 11px;
 }
 .hero-notes span {
@@ -299,14 +337,17 @@ svg {
   gap: 7px;
 }
 .hero-notes svg {
-  color: #9b94c6;
+  color: #eadfff;
 }
 .hero-art {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
   display: block;
   width: 100%;
-  height: auto;
-  border-radius: 0 22px 22px 0;
-  mask-image: linear-gradient(to right, transparent 1%, #0005 8%, #000 24%);
+  height: 100%;
+  object-fit: cover;
+  object-position: center 57%;
 }
 .events-section {
   scroll-margin-top: 20px;
@@ -1702,9 +1743,6 @@ td strong {
   .public-shell {
     max-width: 1300px;
   }
-  .hero {
-    padding-top: 70px;
-  }
   .hero h1 {
     font-size: 49px;
   }
@@ -1757,9 +1795,6 @@ td strong {
   }
   .hero-notes span {
     font-size: 10px;
-  }
-  .hero {
-    padding: 40px 0;
   }
   .events-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1850,9 +1885,21 @@ td strong {
     padding: 0 20px;
   }
   .hero {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 15px;
-    padding: 35px 0 29px;
+    min-height: 440px;
+    align-items: start;
+    padding: 32px 22px 110px;
+    border-radius: 16px;
+  }
+  .hero::before {
+    background: linear-gradient(
+      180deg,
+      rgba(12, 21, 39, 0.87),
+      rgba(12, 21, 39, 0.77) calc(100% - 112px),
+      rgba(12, 21, 39, 0.1) 100%
+    );
+  }
+  .hero-copy {
+    max-width: 100%;
   }
   .hero h1 {
     font-size: 34px;
@@ -1865,8 +1912,7 @@ td strong {
     line-height: 1.85;
   }
   .hero-art {
-    border-radius: 0 0 16px 16px;
-    mask-image: linear-gradient(to bottom, transparent, #0005 9%, #000 27%);
+    object-position: 57% center;
   }
   .eyebrow {
     font-size: 8px;
@@ -1877,7 +1923,7 @@ td strong {
     margin: 5px 0 23px;
   }
   .hero-notes {
-    gap: 22px;
+    gap: 8px 13px;
     font-size: 10px;
   }
   .hero-notes span {

@@ -120,7 +120,7 @@
   .ui-standard .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
-.ui-standard :is(.field > small:not(.field-error), .hero-notes, .event-type,
+.ui-standard :is(.field > small:not(.field-error), .event-type,
   .community-banner p, .empty p, .safe-note, .steps li small, .autosave, .wizard-footnote,
   .review-list dt, .stat-card span, .org-selection p, th, td small, .form-preview legend,
   .health-item h3, .health-item p, .history-card p, .history-card small) { color: var(--muted); }

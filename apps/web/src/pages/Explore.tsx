@@ -180,8 +180,8 @@ function EventExplore() {
             COMUNIDADE EM MOVIMENTO
           </span>
           <h1>
-            Seu próximo encontro
-            <br />
+            Seu próximo encontro{" "}
+            <br className="desktop-only" />
             pode <em>transformar você.</em>
           </h1>
           <p>
