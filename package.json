@@ -6,6 +6,8 @@
     "apps/*"
   ],
   "scripts": {
+    "dev:admin-local": "npm run db:generate && npm run build && node scripts/local-platform-admin.mjs",
+    "test:admin-local": "npm run db:generate && node scripts/local-platform-admin.mjs --test",
     "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev -w @fac/api\" \"npm run dev -w @fac/web\"",
     "build": "npm run dependencies:check && npm run build -w @fac/api && npm run build -w @fac/web",
     "dependencies:check": "node scripts/check-dependency-security.mjs",

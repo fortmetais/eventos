@@ -15,6 +15,7 @@ import {
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { verifyAccountEmail } from "../../core/supabase.js";
+import { accountSecurityReady } from "../../core/account-security-state.js";
 import { hasAcceptedRegistrationAccountInvitation } from "../registrations/registration-account-invitation-audit.js";
 import {
   grantIneligibilityReason,
@@ -1367,15 +1368,24 @@ export class AccessManagementService {
     return this.db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended('fac.platform.access',0))::text AS locked`;
-        const actor = await tx.account.findUnique({ where: { id: actorId } });
+        const securityReady = await accountSecurityReady(tx);
+        const accountSelect = {
+          id: true,
+          platformAdmin: true,
+          ...(securityReady ? { blockedAt: true } : {}),
+        } as const;
+        const actor = await tx.account.findUnique({
+          where: { id: actorId },
+          select: accountSelect,
+        });
         assert(
-          actor?.platformAdmin,
+          actor?.platformAdmin && (!securityReady || !actor.blockedAt),
           403,
           "Acesso restrito ao administrador da plataforma.",
         );
         const target = await tx.account.findUnique({
           where: { id: accountId },
-          include: { accessRevisionRecord: true },
+          select: { ...accountSelect, accessRevisionRecord: true },
         });
         assert(target, 404, "Conta não encontrada.");
         assert(
@@ -1387,14 +1397,25 @@ export class AccessManagementService {
         if (!data.platformAdmin && target.platformAdmin)
           assert(
             await tx.account.count({
-              where: { platformAdmin: true, id: { not: accountId } },
+              where: {
+                platformAdmin: true,
+                id: { not: accountId },
+                ...(securityReady ? { blockedAt: null } : {}),
+              },
             }),
             409,
             "Mantenha pelo menos um administrador da plataforma.",
             "LAST_PLATFORM_ADMIN",
           );
-        if (data.platformAdmin && !target.platformAdmin)
+        if (data.platformAdmin && !target.platformAdmin) {
+          assert(
+            !securityReady || !target.blockedAt,
+            409,
+            "Desbloqueie a conta antes de conceder acesso administrativo.",
+            "ACCOUNT_BLOCKED",
+          );
           await this.verifyAccount(accountId);
+        }
         const value = await tx.account.update({
           where: { id: accountId },
           data: {

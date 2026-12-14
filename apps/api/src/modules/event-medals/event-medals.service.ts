@@ -226,10 +226,19 @@ export class EventMedalsService {
   }
 
   async adminList(rawQuery: unknown) {
-    const { organizationId, kind, status, page, pageSize } =
-      adminMedalQuery.parse(rawQuery);
+    const {
+      organizationId,
+      eventId,
+      workflowId,
+      kind,
+      status,
+      page,
+      pageSize,
+    } = adminMedalQuery.parse(rawQuery);
     await this.requireReady();
     const where: Prisma.EventMedalWorkflowWhereInput = {
+      id: workflowId,
+      eventId,
       event: { organizationId },
       kind,
       status,

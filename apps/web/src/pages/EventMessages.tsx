@@ -4,6 +4,7 @@ import { useOrganization } from "./Organization";
 import { useRemote } from "../lib/hooks";
 import { api } from "../lib/api";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import { PlatformMessagePicker } from "../components/PlatformTemplatePickers";
 import type { EventEdition } from "../lib/types";
 import { Field, Loading, Notice, PageHeading } from "../components/ui";
 import { canOrganizationAction } from "../lib/organization-permissions";
@@ -266,6 +267,13 @@ function MessageEditor({
         {camper ? "Aprovação de campistas" : "Aceite para servir"} ·{" "}
         {data.event.name}
       </h2>
+      <PlatformMessagePicker
+        organizationId={organizationId}
+        kind={camper ? "CAMPER" : "VOLUNTEER"}
+        dirty={unsaved}
+        disabled={busy || !data.ready}
+        onChoose={setText}
+      />
       {!data.ready && (
         <Notice>
           A personalização das mensagens aguarda a atualização{" "}
@@ -357,7 +365,10 @@ function MessageEditor({
           </Field>
           <small>{text.length}/5.000 caracteres</small>
         </div>
-        <section className="message-preview-section" aria-label="Prévia da mensagem">
+        <section
+          className="message-preview-section"
+          aria-label="Prévia da mensagem"
+        >
           <h3 className="message-preview-label">Prévia com dados fictícios</h3>
           <p className="message-preview">{preview}</p>
           <p className="muted">

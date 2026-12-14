@@ -13,7 +13,14 @@ import { pendingInvitation } from "../lib/navigation";
 
 const mocks = vi.hoisted(() => ({ useAuth: vi.fn(), api: vi.fn() }));
 vi.mock("../lib/auth", () => ({ useAuth: mocks.useAuth }));
-vi.mock("../lib/api", () => ({ api: mocks.api }));
+vi.mock("../lib/api", () => ({
+  // The shared authenticated shell loads its identity independently of invitation actions.
+  // Keep the workflow spy scoped to the requests these tests verify.
+  api: (path: string, options?: unknown) =>
+    path === "/platform-info"
+      ? Promise.resolve({ name: "FAC", supportEmail: "", supportPhone: null })
+      : mocks.api(path, options),
+}));
 
 const token = "a".repeat(43);
 const invitationPath = `/convite/${token}`;

@@ -66,6 +66,10 @@ model Account {
   id              String           @id(map: "contas_pk") @map("conta_id") @db.Uuid
   email           String
   platformAdmin   Boolean          @default(false) @map("admin")
+  blockedAt       DateTime?        @map("bloqueado_em") @db.Timestamptz(3)
+  blockedReason   String?          @map("motivo_bloqueio")
+  sessionsValidAfter DateTime?     @map("sessoes_validas_apos") @db.Timestamptz(3)
+  authSyncPending Boolean          @default(false) @map("sincronizacao_auth_pendente")
   profile         Json             @default("{}") @map("perfil")
   eventMessages   EventAcceptMessage[]
   camperMessages  CamperAcceptMessage[]
@@ -95,7 +99,9 @@ model Account {
   attendanceReleases AttendanceRecord[] @relation("AttendanceReleaser")
   medalRequests EventMedalWorkflow[]
   medalDesigns EventMedalDesign[]
+  platformAuditActions PlatformAudit[]
 
+  @@index([blockedAt, createdAt, id], map: "contas_administracao_idx")
   @@map("contas")
   @@schema("acesso")
 }
@@ -852,6 +858,7 @@ model AuditLog {
   actor          Account      @relation("AuditActor", fields: [actorId], references: [id], map: "auditoria_autor_id_fk")
 
   @@index([organizationId, createdAt], map: "auditoria_organizacao_id_criado_em_idx")
+  @@index([createdAt, id], map: "auditoria_plataforma_data_idx")
   @@map("auditoria")
   @@schema("organizacoes")
 }
@@ -942,6 +949,7 @@ model AccessAudit {
 
   @@index([organizationId, eventId, createdAt], map: "historico_permissoes_escopo_data_idx")
   @@index([grantId, createdAt], map: "historico_permissoes_concessao_data_idx")
+  @@index([createdAt, id], map: "historico_permissoes_plataforma_data_idx")
   @@index([targetAccountId, createdAt], map: "historico_permissoes_conta_data_idx")
   @@index([eventId], map: "historico_permissoes_evento_idx")
   @@index([actorId], map: "historico_permissoes_autor_idx")
@@ -1036,4 +1044,60 @@ model MeetingAttendee {
   @@index([markedBy], map: "participantes_reuniao_autor_idx")
   @@map("participantes_reuniao")
   @@schema("eventos")
+}
+
+model PlatformSettings {
+  id String @id @default("platform")
+  name String @default("FAC") @map("nome")
+  supportEmail String @default("") @map("email_atendimento")
+  supportPhone String? @map("telefone_atendimento")
+  revision Int @default(0) @map("revisao")
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  @@map("configuracoes_plataforma")
+  @@schema("acesso")
+}
+
+model PlatformEventTypeTemplate {
+  id String @id @default(uuid()) @db.Uuid
+  name String @map("nome")
+  description String? @map("descricao")
+  active Boolean @default(true) @map("ativo")
+  revision Int @default(0) @map("revisao")
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  @@unique([name], map: "tipos_evento_plataforma_nome_uk")
+  @@index([active, name], map: "tipos_evento_plataforma_ativos_idx")
+  @@map("tipos_evento_plataforma")
+  @@schema("acesso")
+}
+
+model PlatformMessageTemplate {
+  id String @id @default(uuid()) @db.Uuid
+  name String @map("nome")
+  kind CampaignKind @map("publico")
+  body String @map("conteudo")
+  active Boolean @default(true) @map("ativo")
+  revision Int @default(0) @map("revisao")
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  @@unique([name, kind], map: "modelos_mensagem_plataforma_nome_publico_uk")
+  @@index([active, kind, name], map: "modelos_mensagem_plataforma_ativos_idx")
+  @@map("modelos_mensagem_plataforma")
+  @@schema("acesso")
+}
+
+model PlatformAudit {
+  id String @id @default(uuid()) @db.Uuid
+  actorAccountId String @map("autor_id") @db.Uuid
+  action String @map("acao")
+  entityType String @map("tipo_entidade")
+  entityId String @map("entidade_id")
+  before Json? @map("antes")
+  after Json? @map("depois")
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  actor Account @relation(fields: [actorAccountId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  @@index([createdAt, id], map: "historico_plataforma_data_idx")
+  @@index([actorAccountId, createdAt], map: "historico_plataforma_autor_idx")
+  @@map("historico_plataforma")
+  @@schema("acesso")
 }

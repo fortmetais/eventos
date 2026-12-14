@@ -8,6 +8,10 @@ import type {
 import { assert } from "./errors.js";
 import { id } from "./security.js";
 import {
+  accountSecurityReady,
+  accountSessionIsValid,
+} from "./account-security-state.js";
+import {
   assertAction,
   assertEventAccess,
   assertRegistrationAccess,
@@ -26,6 +30,7 @@ export interface VerifiedIdentity {
   emailVerificationPending?: boolean;
   signupInvitationId?: string;
   passwordChangeRequired?: boolean;
+  passwordAuthenticatedAt?: string;
 }
 export type IdentityResolver = (
   token: string,
@@ -73,11 +78,53 @@ export function authentication(
       "Defina uma nova senha para continuar.",
       "PASSWORD_CHANGE_REQUIRED",
     );
-    request.account = await db.account.upsert({
+    const legacyAccount = await db.account.upsert({
       where: { id: identity.id },
       create: { id: identity.id, email: identity.email.toLowerCase() },
       update: { email: identity.email.toLowerCase() },
+      select: {
+        id: true,
+        email: true,
+        profile: true,
+        platformAdmin: true,
+        createdAt: true,
+      },
     });
+    request.account = {
+      ...legacyAccount,
+      blockedAt: null,
+      blockedReason: null,
+      sessionsValidAfter: null,
+      authSyncPending: false,
+    };
+    if (await accountSecurityReady(db)) {
+      const security = await db.account.findUnique({
+        where: { id: identity.id },
+        select: {
+          blockedAt: true,
+          blockedReason: true,
+          sessionsValidAfter: true,
+          authSyncPending: true,
+        },
+      });
+      assert(security, 401, "Conta não encontrada.");
+      request.account = { ...request.account, ...security };
+      assert(
+        !security.blockedAt,
+        403,
+        "Sua conta está bloqueada. Entre em contato com a administração.",
+        "ACCOUNT_BLOCKED",
+      );
+      assert(
+        accountSessionIsValid(
+          identity.passwordAuthenticatedAt,
+          security.sessionsValidAfter,
+        ),
+        401,
+        "Esta sessão foi encerrada pela administração. Entre novamente para continuar.",
+        "SESSION_REVOKED",
+      );
+    }
     next();
   };
 }
@@ -96,7 +143,7 @@ export const requireVerifiedAccountEmail: RequestHandler = (
 };
 export const platformAdmin: RequestHandler = (request, _response, next) => {
   assert(
-    request.account?.platformAdmin,
+    request.account?.platformAdmin && !request.account.blockedAt,
     403,
     "Acesso restrito ao administrador da plataforma.",
   );

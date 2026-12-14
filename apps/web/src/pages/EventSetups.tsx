@@ -1,4 +1,5 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import { PlatformEventTypePicker } from "../components/PlatformTemplatePickers";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Medal, Plus } from "lucide-react";
 import { useOrganization } from "./Organization";
@@ -245,6 +246,16 @@ export function EventSetups() {
           onSubmit={save}
         >
           <h2>{editingId ? "Editar evento" : "Novo evento"}</h2>
+          {!editingId && (
+            <PlatformEventTypePicker
+              organizationId={organizationId}
+              disabled={busy}
+              onBusyChange={setBusy}
+              onCopied={(type) =>
+                setValues((previous) => ({ ...previous, typeName: type.name }))
+              }
+            />
+          )}
           {detailsOnly && (
             <Notice kind="info">
               Edite os dados e a arte de divulgação. O estado do evento, os

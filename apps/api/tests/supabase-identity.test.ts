@@ -31,6 +31,7 @@ const verifiedIdentity = {
   id: identity.id,
   email: identity.email,
   sessionExpiresAt,
+  passwordAuthenticatedAt: new Date(loginAt).toISOString(),
 };
 
 beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(loginAt + 3600000));
@@ -174,7 +175,10 @@ describe("limite de cinco horas desde o login", () => {
           amr: [{ method: "password", timestamp: expiresAt / 1000 }],
         }),
       ),
-    ).resolves.toMatchObject({ sessionExpiresAt: "2026-11-13T01:00:00.000Z" });
+    ).resolves.toMatchObject({
+      sessionExpiresAt: "2026-11-13T01:00:00.000Z",
+      passwordAuthenticatedAt: "2026-11-12T20:00:00.000Z",
+    });
   });
 
   it.each([undefined, null, "1794495600", 0, 1.5, Number.MAX_SAFE_INTEGER])(

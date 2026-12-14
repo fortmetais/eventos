@@ -12,6 +12,36 @@ import { OrganizationRoute } from "./components/OrganizationRoute";
 import { UnsavedChangesProvider } from "./lib/unsaved-changes";
 import { Loading, Notice } from "./components/ui";
 import { Explore } from "./pages/Explore";
+import { AdminLayout } from "./components/AdminLayout";
+const AdminOverview = lazy(() =>
+  import("./pages/AdminOverview").then((m) => ({ default: m.AdminOverview })),
+);
+const AdminUsers = lazy(() =>
+  import("./pages/AdminDirectories").then((m) => ({ default: m.AdminUsers })),
+);
+const AdminEvents = lazy(() =>
+  import("./pages/AdminDirectories").then((m) => ({ default: m.AdminEvents })),
+);
+const AdminAuditPage = lazy(() =>
+  import("./pages/AdminDirectories").then((m) => ({
+    default: m.AdminAuditPage,
+  })),
+);
+const AdminRequestsPage = lazy(() =>
+  import("./pages/AdminDirectories").then((m) => ({
+    default: m.AdminRequestsPage,
+  })),
+);
+const AdminSettingsPage = lazy(() =>
+  import("./pages/AdminSettings").then((m) => ({
+    default: m.AdminSettingsPage,
+  })),
+);
+const AdminDiagnosticsPage = lazy(() =>
+  import("./pages/AdminSettings").then((m) => ({
+    default: m.AdminDiagnosticsPage,
+  })),
+);
 const EventDetail = lazy(() =>
   import("./pages/EventDetail").then((m) => ({ default: m.EventDetail })),
 );
@@ -132,10 +162,14 @@ const MeetingDetail = lazy(() =>
   import("./pages/MeetingDetail").then((m) => ({ default: m.MeetingDetail })),
 );
 const EventAttendance = lazy(() =>
-  import("./pages/EventAttendance").then((m) => ({ default: m.EventAttendance })),
+  import("./pages/EventAttendance").then((m) => ({
+    default: m.EventAttendance,
+  })),
 );
 const OrganizationMedals = lazy(() =>
-  import("./pages/EventMedals").then((m) => ({ default: m.OrganizationMedals })),
+  import("./pages/EventMedals").then((m) => ({
+    default: m.OrganizationMedals,
+  })),
 );
 const AdminMedals = lazy(() =>
   import("./pages/EventMedals").then((m) => ({ default: m.AdminMedals })),
@@ -225,7 +259,79 @@ export function App() {
                 path="admin"
                 element={
                   <Protected admin>
-                    <PlatformAdmin />
+                    <AdminLayout>
+                      <AdminOverview />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/organizacoes"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <PlatformAdmin />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/usuarios"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminUsers />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/eventos"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminEvents />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/auditoria"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminAuditPage />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/solicitacoes"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminRequestsPage />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/configuracoes"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminSettingsPage />
+                    </AdminLayout>
+                  </Protected>
+                }
+              />
+              <Route
+                path="admin/diagnostico"
+                element={
+                  <Protected admin>
+                    <AdminLayout>
+                      <AdminDiagnosticsPage />
+                    </AdminLayout>
                   </Protected>
                 }
               />
@@ -233,7 +339,9 @@ export function App() {
                 path="admin/acessos"
                 element={
                   <Protected admin>
-                    <AccessManagement />
+                    <AdminLayout>
+                      <AccessManagement />
+                    </AdminLayout>
                   </Protected>
                 }
               />
@@ -241,7 +349,9 @@ export function App() {
                 path="admin/conquistas"
                 element={
                   <Protected admin>
-                    <PlatformAchievementsAdmin />
+                    <AdminLayout>
+                      <PlatformAchievementsAdmin />
+                    </AdminLayout>
                   </Protected>
                 }
               />
@@ -249,7 +359,9 @@ export function App() {
                 path="admin/medalhas"
                 element={
                   <Protected admin>
-                    <AdminMedals />
+                    <AdminLayout>
+                      <AdminMedals />
+                    </AdminLayout>
                   </Protected>
                 }
               />
@@ -275,9 +387,11 @@ export function App() {
                 path="admin/organizacoes/:organizationId/membros"
                 element={
                   <Protected admin>
-                    <OrganizationRoute>
-                      <AdminMembers />
-                    </OrganizationRoute>
+                    <AdminLayout>
+                      <OrganizationRoute>
+                        <AdminMembers />
+                      </OrganizationRoute>
+                    </AdminLayout>
                   </Protected>
                 }
               />
@@ -293,11 +407,13 @@ export function App() {
                 path="admin/organizacoes/:organizationId/funcoes"
                 element={
                   <Protected admin>
-                    <OrganizationRoute>
-                      <div className="narrow-shell">
-                        <OrganizationFunctions />
-                      </div>
-                    </OrganizationRoute>
+                    <AdminLayout>
+                      <OrganizationRoute>
+                        <div className="narrow-shell">
+                          <OrganizationFunctions />
+                        </div>
+                      </OrganizationRoute>
+                    </AdminLayout>
                   </Protected>
                 }
               />

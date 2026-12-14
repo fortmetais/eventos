@@ -85,6 +85,24 @@ describe("Validação da conferência de presença", () => {
 });
 
 describe("Acesso ao piloto de conferência", () => {
+  function expectOnlyInstallationChecks(queryRaw: ReturnType<typeof vi.fn>) {
+    const statements = queryRaw.mock.calls.map(([parts]) =>
+      (parts as TemplateStringsArray).join(""),
+    );
+    expect(statements).toEqual([
+      expect.stringContaining("FROM information_schema.columns"),
+      expect.stringContaining("to_regclass('eventos.conferencias_presenca')"),
+    ]);
+    expect(statements[0]).toContain(
+      "table_schema = 'acesso' AND table_name = 'contas'",
+    );
+    expect(statements[0]).toContain("'sessoes_validas_apos'");
+    expect(statements[0]).toContain("'bloqueado_em'");
+    expect(statements[1]).toContain(
+      "to_regclass('eventos.conferencias_participantes')",
+    );
+    expect(statements[1]).toContain("to_regclass('eventos.conferencias_dias')");
+  }
   function testApp(platformAdmin = false) {
     const email = "participante@example.test";
     const transaction = vi.fn();
@@ -130,22 +148,24 @@ describe("Acesso ao piloto de conferência", () => {
   });
 
   it("mantém a consulta do perfil disponível durante a instalação para uma conta comum", async () => {
-    const { server, queryRaw } = testApp();
+    const { server, queryRaw, transaction } = testApp();
     await server.get("/api/v1/me/event-medals").expect(401);
     await server
       .get("/api/v1/me/event-medals")
       .set("Authorization", "Bearer teste")
       .expect(200, []);
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expectOnlyInstallationChecks(queryRaw);
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("mantém a consulta do perfil disponível para administrador durante a instalação", async () => {
-    const { server, queryRaw } = testApp(true);
+    const { server, queryRaw, transaction } = testApp(true);
     await server
       .get("/api/v1/me/event-medals")
       .set("Authorization", "Bearer teste")
       .expect(200, []);
-    expect(queryRaw).toHaveBeenCalledTimes(1);
+    expectOnlyInstallationChecks(queryRaw);
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it("bloqueia gravação de uma aba aberta em outro modo, mesmo com a mesma revisão", async () => {

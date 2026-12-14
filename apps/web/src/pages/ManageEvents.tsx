@@ -1,4 +1,5 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import { PlatformEventTypePicker } from "../components/PlatformTemplatePickers";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Eye, ClipboardList, Medal } from "lucide-react";
@@ -193,6 +194,16 @@ function FullManageEvents() {
       {editor && (
         <form className="panel event-admin-editor" onSubmit={save}>
           <h2>{editingId ? "Editar edição" : "Nova edição"}</h2>
+          {!editingId && (
+            <PlatformEventTypePicker
+              organizationId={organizationId}
+              disabled={busy}
+              onBusyChange={setBusy}
+              onCopied={(type) =>
+                setValues((previous) => ({ ...previous, typeName: type.name }))
+              }
+            />
+          )}
           <div className="form-grid">
             <Field label="Tipo de evento" required>
               <input

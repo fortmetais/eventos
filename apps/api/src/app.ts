@@ -97,9 +97,15 @@ import { EventMedalsService } from "./modules/event-medals/event-medals.service.
 import { eventMedalsRoutes } from "./modules/event-medals/event-medals.routes.js";
 import { platformAchievementsRoutes } from "./modules/platform-achievements/platform-achievements.routes.js";
 
+import { platformAdminRoutes } from './modules/platform-admin/platform-admin.routes.js';
+import { platformAccountSecurityRoutes } from './modules/platform-admin/platform-account-security.routes.js';
+import type { PlatformAccountSecurityProvider } from './modules/platform-admin/platform-account-security.service.js';
+
 export function createApp(
   dependencies: {
     db?: PrismaClient;
+    platformSecurityProvider?: PlatformAccountSecurityProvider;
+    platformAdminLocalMode?: boolean;
     resolveIdentity?: IdentityResolver;
     storage?: PrivateStorage;
     receiptStorage?: PaymentReceiptStorage;
@@ -356,6 +362,19 @@ export function createApp(
       }),
     );
   }
+  app.use("/api/v1", platformAdminRoutes(db, auth, limit, {
+    accessOptions,
+    localMode: dependencies.platformAdminLocalMode ?? false,
+    diagnosticFlags: {
+      events: eventsEnabled,
+      eventManagement: eventManagementEnabled,
+      volunteerRegistrations: volunteerRegistrationsEnabled,
+      camperRegistrations: camperRegistrationsEnabled,
+      scopedAccess: accessOptions.enabled,
+      meetings: meetingsEnabled,
+    },
+  }));
+  app.use("/api/v1", platformAccountSecurityRoutes(db, auth, limit, dependencies.platformSecurityProvider));
   app.use(
     "/api/v1",
     organizationFunctionsRoutes(db, auth, limit, accessOptions),
