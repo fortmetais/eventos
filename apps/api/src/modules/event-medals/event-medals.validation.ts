@@ -56,6 +56,8 @@ export const adminMedalQuery = pageQuery
     page: z.coerce.number().int().min(1).max(1_000_000).default(1),
     pageSize: z.coerce.number().int().min(1).max(50).default(20),
     organizationId: id.optional(),
+    eventId: id.optional(),
+    workflowId: id.optional(),
     kind: medalKind.optional(),
     status: medalWorkflowStatus.optional(),
   })

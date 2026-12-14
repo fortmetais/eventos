@@ -115,6 +115,7 @@ try {
     DATABASE_URL: url,
     DIRECT_URL: url,
     TEST_DATABASE_URL: `${url}?schema=acesso`,
+    TEST_PLATFORM_ADMIN_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_platform_admin_tests?schema=acesso`,
     TEST_INITIAL_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_initial_tests?schema=acesso`,
     TEST_EVENTS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_events_tests?schema=acesso`,
     TEST_VOLUNTEER_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_volunteer_tests?schema=acesso`,
@@ -691,6 +692,25 @@ try {
       "-f",
       join(root, "database/manual/33_fluxos_medalhas_eventos.sql"),
     ]);
+  // Prisma also reads the new account security columns in older staged fixtures.
+  // Add only those nullable/defaulted columns; keep their historical schemas intact.
+  const fixtureDatabases = [...new Set(Object.entries(env)
+    .filter(([key]) => key.startsWith("TEST_") && key.endsWith("DATABASE_URL"))
+    .map(([, value]) => new URL(value).pathname.slice(1)))].filter((name) => name !== "fac_platform_admin_tests");
+  for (const fixture of fixtureDatabases) run(binary("psql"), [
+    "-h", "127.0.0.1", "-p", String(port), "-U", "fac_test", "-d", fixture,
+    "-v", "ON_ERROR_STOP=1", "-c", `DO $$ BEGIN IF to_regclass('acesso.contas') IS NOT NULL THEN
+      ALTER TABLE acesso.contas ADD COLUMN IF NOT EXISTS bloqueado_em timestamptz(3),
+      ADD COLUMN IF NOT EXISTS motivo_bloqueio text,
+      ADD COLUMN IF NOT EXISTS sessoes_validas_apos timestamptz(3),
+      ADD COLUMN IF NOT EXISTS sincronizacao_auth_pendente boolean NOT NULL DEFAULT false;
+    END IF; END $$;`,
+  ]);
+  run(binary("psql"), ["-h", "127.0.0.1", "-p", String(port), "-U", "fac_test", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE fac_platform_admin_tests TEMPLATE fac_event_import_tests"]);
+  for (let attempt = 0; attempt < 2; attempt++) run(binary("psql"), [
+    "-h", "127.0.0.1", "-p", String(port), "-U", "fac_test", "-d", "fac_platform_admin_tests",
+    "-v", "ON_ERROR_STOP=1", "-f", join(root, "database/manual/35_administracao_plataforma.sql"),
+  ]);
   run(
     process.execPath,
     [npmCli, "run", "test", "-w", "@fac/api", "--", "--no-file-parallelism"],

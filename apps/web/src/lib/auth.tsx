@@ -22,6 +22,7 @@ interface AuthState {
   loading: boolean;
   error: string;
   sessionExpired?: boolean;
+  sessionNotice?: string;
   eventsEnabled: boolean;
   eventManagementEnabled?: boolean;
   volunteerRegistrationsEnabled?: boolean;
@@ -48,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState("");
   const [eventsEnabled, setEventsEnabled] = useState(false);
   const [eventManagementEnabled, setEventManagementEnabled] = useState(false);
   const [volunteerRegistrationsEnabled, setVolunteerRegistrationsEnabled] =
@@ -83,7 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearAccess();
   }, [clearAccess]);
   const expireSession = useCallback(
-    (expiredToken: string) => {
+    (expiredToken: string, reasonCode?: string) => {
       const supabase = currentClient.current;
       if (!supabase || currentSession.current?.access_token !== expiredToken)
         return;
@@ -91,6 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       expiring.current = true;
       clearSession();
       setSessionExpired(true);
+      setSessionNotice(
+        reasonCode === "ACCOUNT_BLOCKED"
+          ? "Sua conta está bloqueada. Procure a administração da plataforma."
+          : reasonCode === "SESSION_REVOKED"
+            ? "Suas sessões foram encerradas pela administração. Entre novamente para continuar."
+            : "Sua sessão expirou. Entre novamente para continuar.",
+      );
       setLoading(true);
       void supabase.auth
         .signOut({ scope: "local" })
@@ -202,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           currentSession.current = next;
           setSessionExpired(false);
+          setSessionNotice("");
           setSession(next);
           setAccessToken(next.access_token);
           await refresh();
@@ -275,6 +285,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         error,
         sessionExpired,
+        sessionNotice,
         eventsEnabled,
         eventManagementEnabled,
         volunteerRegistrationsEnabled,

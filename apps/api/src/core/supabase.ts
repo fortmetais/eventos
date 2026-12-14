@@ -7,6 +7,7 @@ import { config } from "../config.js";
 import { AppError } from "./errors.js";
 import type { IdentityResolver } from "./auth.js";
 import {
+  passwordAuthenticationTime,
   passwordSessionDeadline,
   passwordSessionIsCurrent,
 } from "./password-session.js";
@@ -52,6 +53,12 @@ export function supabaseAdmin() {
 }
 export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
   const { data, error } = await supabaseAdmin().auth.getUser(token);
+  if (error?.code === "user_banned")
+    throw new AppError(
+      403,
+      "Sua conta está bloqueada. Entre em contato com a administração.",
+      "ACCOUNT_BLOCKED",
+    );
   if (error || !data.user?.email || !data.user.email_confirmed_at) return null;
   const deadline = passwordSessionDeadline(token);
   if (
@@ -73,6 +80,7 @@ export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
     email: data.user.email,
     ...(data.user.created_at ? { createdAt: data.user.created_at } : {}),
     sessionExpiresAt: deadline.toISOString(),
+    passwordAuthenticatedAt: passwordAuthenticationTime(token)!.toISOString(),
     ...(!hasVerifiedAccountEmail(data.user)
       ? { emailVerificationPending: true }
       : {}),

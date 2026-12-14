@@ -1,9 +1,12 @@
 let token: string | null = null;
-let sessionExpiredHandler: ((expiredToken: string) => void) | undefined;
+let sessionExpiredHandler:
+  ((expiredToken: string, reasonCode?: string) => void) | undefined;
 export const setAccessToken = (value: string | null) => {
   token = value;
 };
-export function onSessionExpired(handler: (expiredToken: string) => void) {
+export function onSessionExpired(
+  handler: (expiredToken: string, reasonCode?: string) => void,
+) {
   sessionExpiredHandler = handler;
   return () => {
     if (sessionExpiredHandler === handler) sessionExpiredHandler = undefined;
@@ -61,12 +64,14 @@ async function apiResponse(
   if (response.ok) return response;
   const data = await response.json().catch(() => null);
   if (
-    response.status === 401 &&
-    data?.error?.code === "SESSION_EXPIRED" &&
+    (response.status === 401 || response.status === 403) &&
+    ["SESSION_EXPIRED", "SESSION_REVOKED", "ACCOUNT_BLOCKED"].includes(
+      data?.error?.code,
+    ) &&
     requestToken &&
     requestToken === token
   )
-    sessionExpiredHandler?.(requestToken);
+    sessionExpiredHandler?.(requestToken, data.error.code);
   throw new ApiError(
     data?.error?.message ?? "Não foi possível conectar. Tente novamente.",
     response.status,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CalendarDays, Plus, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useOrganizationRoute } from "../components/OrganizationRoute";
@@ -302,16 +302,43 @@ function OrganizationMedalWorkspace({
 }
 
 export function AdminMedals() {
-  const [organizationId, setOrganizationId] = useState("");
-  const [status, setStatus] = useState<MedalWorkflowStatus | "">("");
-  const [kind, setKind] = useState<MedalKind | "">("");
+  const [params, setParams] = useSearchParams();
+  const organizationId = params.get("organizationId") ?? "";
+  const statusValue = params.get("status") ?? "";
+  const status =
+    statusValue in medalWorkflowLabels
+      ? (statusValue as MedalWorkflowStatus)
+      : "";
+  const kindValue = params.get("kind") ?? "";
+  const kind =
+    kindValue === "VOLUNTEER" || kindValue === "CAMPER" ? kindValue : "";
+  const eventId = params.get("eventId") ?? "";
+  const workflowId = params.get("workflowId") ?? "";
   const [page, setPage] = useState(1);
-  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [reviewId, setReviewId] = useState<string | null>(workflowId || null);
+  useEffect(() => {
+    setPage(1);
+    setReviewId(workflowId || null);
+  }, [organizationId, status, kind, eventId, workflowId]);
+  function filter(key: string, value: string) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("eventId");
+      next.delete("workflowId");
+      if (value) next.set(key, value);
+      else next.delete(key);
+      return next;
+    });
+    setPage(1);
+    setReviewId(null);
+  }
   const [feedback, setFeedback] = useState("");
   const query = new URLSearchParams({ page: String(page), pageSize: "20" });
   if (organizationId) query.set("organizationId", organizationId);
   if (status) query.set("status", status);
   if (kind) query.set("kind", kind);
+  if (eventId) query.set("eventId", eventId);
+  if (workflowId) query.set("workflowId", workflowId);
   const base = "/admin/medals";
   const remote = useRemote<AdminMedalsData>(`${base}?${query}`);
   const selectedOrganization = remote.data?.organizations?.find(
@@ -337,8 +364,7 @@ export function AdminMedals() {
           <select
             value={organizationId}
             onChange={(event) => {
-              setOrganizationId(event.target.value);
-              setPage(1);
+              filter("organizationId", event.target.value);
             }}
           >
             <option value="">Todas as organizações</option>
@@ -353,8 +379,7 @@ export function AdminMedals() {
           <select
             value={status}
             onChange={(event) => {
-              setStatus(event.target.value as MedalWorkflowStatus | "");
-              setPage(1);
+              filter("status", event.target.value);
             }}
           >
             <option value="">Todas as situações</option>
@@ -369,8 +394,7 @@ export function AdminMedals() {
           <select
             value={kind}
             onChange={(event) => {
-              setKind(event.target.value as MedalKind | "");
-              setPage(1);
+              filter("kind", event.target.value);
             }}
           >
             <option value="">Todas as fichas</option>
@@ -397,6 +421,18 @@ export function AdminMedals() {
         >
           Abrir quadro de {selectedOrganization.name}
         </Link>
+      )}
+      {(eventId || workflowId) && (
+        <p className="muted">
+          Exibindo a solicitação selecionada.{" "}
+          <button
+            className="text-button"
+            type="button"
+            onClick={() => filter("workflowId", "")}
+          >
+            Ver outras solicitações desta organização
+          </button>
+        </p>
       )}
       {remote.loading ? (
         <Loading />

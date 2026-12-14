@@ -6,10 +6,32 @@ import { Church, Heart, LogOut, Menu, UserRound, X } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { organizationDestination, pendingInvitation } from "../lib/navigation";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import { useRemote } from "../lib/hooks";
+import type { PlatformInfo } from "../../../api/src/modules/platform-admin/platform-admin.contracts";
 
 export function Layout() {
   const auth = useAuth();
   const location = useLocation();
+  const authenticatedArea = Boolean(
+    auth.session &&
+    auth.access &&
+    location.pathname !== "/" &&
+    !location.pathname.startsWith("/eventos"),
+  );
+  const platform = useRemote<PlatformInfo>(
+    authenticatedArea ? "/platform-info" : null,
+  );
+  const platformName = platform.data?.name || "FAC";
+  useEffect(() => {
+    if (!authenticatedArea) return;
+    const refresh = () => platform.refreshInBackground();
+    window.addEventListener("platform-info-updated", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      window.removeEventListener("platform-info-updated", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [authenticatedArea, platform.refreshInBackground]);
   const invitation = pendingInvitation();
   const organizationCount = new Set([
     ...(auth.access?.organizations ?? []).map(
@@ -65,7 +87,21 @@ export function Layout() {
             <span className="brand-symbol">
               <Church size={25} aria-hidden="true" />
             </span>
-            FAC
+            {authenticatedArea ? (
+              <span
+                title={platformName}
+                style={{
+                  maxWidth: "min(32vw, 20rem)",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {platformName}
+              </span>
+            ) : (
+              platformName
+            )}
           </Link>
           <nav
             id={menuId}
@@ -162,12 +198,31 @@ export function Layout() {
       <footer className="site-footer">
         <div>
           <Link className="brand" to="/">
-            FAC
+            {platformName}
           </Link>
           <span>Experiências que aproximam. Comunidades que acolhem.</span>
         </div>
         <span>
-          Feito para caminhar juntos <Heart size={14} aria-hidden="true" />
+          {authenticatedArea && platform.data?.supportEmail ? (
+            <a href={`mailto:${platform.data.supportEmail}`}>
+              Fale com a plataforma
+            </a>
+          ) : (
+            <>
+              Feito para caminhar juntos <Heart size={14} aria-hidden="true" />
+            </>
+          )}
+          {authenticatedArea && platform.data?.supportPhone && (
+            <>
+              {" "}
+              ·{" "}
+              <a
+                href={`tel:${platform.data.supportPhone.replace(/[^\d+]/g, "")}`}
+              >
+                {platform.data.supportPhone}
+              </a>
+            </>
+          )}
         </span>
       </footer>
     </>

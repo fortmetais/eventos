@@ -250,7 +250,8 @@ export function Login() {
         {info && <Notice kind="success">{info}</Notice>}
         {auth.sessionExpired && (
           <Notice kind="info">
-            Sua sessão expirou. Entre novamente para continuar.
+            {auth.sessionNotice ||
+              "Sua sessão expirou. Entre novamente para continuar."}
           </Notice>
         )}
         {!auth.loading && !auth.client && (

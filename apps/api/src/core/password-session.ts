@@ -13,8 +13,8 @@ function tokenPayload(token: string): { iat?: unknown; amr?: unknown } | null {
   }
 }
 
-/** The verified password authentication time survives access token refreshes. */
-export function passwordSessionDeadline(token: string) {
+/** Call only after the identity provider has verified the token. */
+export function passwordAuthenticationTime(token: string) {
   const methods = tokenPayload(token)?.amr;
   if (!Array.isArray(methods)) return null;
   const passwordMethod = methods.find(
@@ -31,7 +31,17 @@ export function passwordSessionDeadline(token: string) {
     timestamp <= 0
   )
     return null;
-  const deadline = new Date(timestamp * 1000 + passwordSessionLifetimeMs);
+  const authenticatedAt = new Date(timestamp * 1000);
+  return Number.isNaN(authenticatedAt.getTime()) ? null : authenticatedAt;
+}
+
+/** The verified password authentication time survives access token refreshes. */
+export function passwordSessionDeadline(token: string) {
+  const authenticatedAt = passwordAuthenticationTime(token);
+  if (!authenticatedAt) return null;
+  const deadline = new Date(
+    authenticatedAt.getTime() + passwordSessionLifetimeMs,
+  );
   return Number.isNaN(deadline.getTime()) ? null : deadline;
 }
 
