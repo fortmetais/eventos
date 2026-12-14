@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), refresh: vi.fn() }));
 vi.mock("../lib/api", () => ({ api: mocks.api }));
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
+    access: { account: { id: "account", platformAdmin } },
     eventsEnabled: false,
     volunteerRegistrationsReady: true,
     refresh: mocks.refresh,
@@ -28,8 +29,26 @@ let saved: ProfileData;
 let uploadResult: () => Promise<{ id: string; url: string }>;
 let getPhoto: (id: string) => Promise<{ url: string }>;
 let updateError: Error | null;
+let platformAdmin: boolean;
+const releasedMedals = [
+  {
+    eventId: "event",
+    eventName: "3º FAC de Loanda",
+    kind: "CAMPER",
+    mode: "LIVE",
+  },
+  {
+    eventId: "event",
+    eventName: "3º FAC de Loanda",
+    kind: "VOLUNTEER",
+    mode: "TEST",
+  },
+];
+let medals: typeof releasedMedals;
 beforeEach(() => {
   updateError = null;
+  platformAdmin = false;
+  medals = [];
   saved = { name: "Pessoa Teste", city: "Loanda" };
   uploadResult = async () => {
     return { id: photoId, url: "/new-photo.jpg" };
@@ -56,6 +75,7 @@ beforeEach(() => {
           profile: { ...saved },
         };
       if (path === "/me/registrations") return [];
+      if (path === "/me/event-medals") return medals;
       if (path === "/me/photo") {
         const uploaded = await uploadResult();
         saved = { ...saved, photoAssetId: uploaded.id };
@@ -642,5 +662,45 @@ describe("Edição protegida do perfil", () => {
     expect(
       mocks.api.mock.calls.some(([, options]) => options?.method === "PUT"),
     ).toBe(false);
+  });
+});
+
+describe("Medalhas do perfil", () => {
+  it("apresenta a medalha oficial no perfil de um participante e esconde a de teste", async () => {
+    medals = releasedMedals;
+    view();
+    const camper = await screen.findByRole("button", {
+      name: "Campista · 3º FAC de Loanda",
+    });
+    expect(
+      screen.queryByRole("button", { name: /Servo.*Teste/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(camper);
+    expect(
+      screen.getByText("Participação nesta edição conferida pela coordenação."),
+    ).toBeVisible();
+  });
+
+  it("identifica a medalha simulada e conserva a medalha da administração", async () => {
+    platformAdmin = true;
+    medals = releasedMedals;
+    view();
+    const admin = screen.getByRole("button", {
+      name: "Administrador da plataforma",
+    });
+    const servo = await screen.findByRole("button", {
+      name: "Servo · 3º FAC de Loanda · Teste",
+    });
+    await userEvent.click(admin);
+    await userEvent.click(servo);
+    expect(admin).toHaveAttribute("aria-expanded", "false");
+    expect(servo).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Simulação de medalha para conferência da administração.",
+      ),
+    ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    expect(servo).toHaveAttribute("aria-expanded", "false");
   });
 });

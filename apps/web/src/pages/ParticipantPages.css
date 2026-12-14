@@ -84,9 +84,12 @@
   font-size: 15px;
 }
 
-.profile-medal {
+.profile-medals-list {
   position: relative;
-  width: fit-content;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .profile-medal-trigger {
@@ -104,12 +107,23 @@
   object-fit: contain;
 }
 
+.profile-medal-test {
+  margin-bottom: 4px;
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--purple-light);
+  color: var(--purple-dark);
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .profile-medal-description {
   position: absolute;
   z-index: 2;
   left: 0;
   top: 100%;
   width: min(240px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 12px;

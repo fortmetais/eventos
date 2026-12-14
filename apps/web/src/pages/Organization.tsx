@@ -21,6 +21,7 @@ import {
   Menu,
   ChevronDown,
   CalendarCheck,
+  ClipboardCheck,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -40,6 +41,7 @@ import {
 } from "../components/ui";
 import { useOrganization, type OrgContext } from "../lib/organization-context";
 import { organizationPath } from "../lib/organization-address";
+import { fac2027AttendanceOrganizationId } from "../lib/event-attendance";
 import { useOrganizationRoute } from "../components/OrganizationRoute";
 export { useOrganization };
 export type { OrgContext };
@@ -117,6 +119,9 @@ export function OrganizationLayout() {
   );
   const navigationId = useId();
   const base = organizationPath(routeOrganization ?? organizationId ?? "");
+  const attendancePanelAvailable =
+    auth.access?.account.platformAdmin &&
+    organizationId === fac2027AttendanceOrganizationId;
   const selection = new URLSearchParams(location.search);
   const context = new URLSearchParams();
   for (const key of ["evento", "campaign"]) {
@@ -158,6 +163,19 @@ export function OrganizationLayout() {
   const canAny = (action: string) =>
     hasOrganizationAction(permissions, action, auth);
   if (scoped && !scope && remoteScope.loading) return <Loading />;
+  if (
+    attendancePanelAvailable &&
+    location.pathname.replace(/\/$/, "") === `${base}/presencas` &&
+    (!organization || (!membership && !authorization) || remoteScope.error)
+  )
+    return (
+      <div className="wide-shell">
+        <Link className="text-button" to="/admin">
+          Voltar para Administração
+        </Link>
+        <Outlet />
+      </div>
+    );
   if (scoped && remoteScope.error)
     return (
       <div className="narrow-shell">
@@ -262,6 +280,12 @@ export function OrganizationLayout() {
             >
               <CalendarCheck size={18} />
               Reuniões
+            </NavLink>
+          )}
+          {attendancePanelAvailable && (
+            <NavLink to={`${base}/presencas${campaignQuery}`}>
+              <ClipboardCheck size={18} aria-hidden="true" />
+              Presença e medalhas
             </NavLink>
           )}
           {canOrganizationAction(permissions, "message.manage") && (

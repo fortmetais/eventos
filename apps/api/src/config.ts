@@ -36,6 +36,10 @@ const environment = z
       .enum(["true", "false"])
       .default("true")
       .transform((value) => value === "true"),
+    EVENT_ATTENDANCE_LIVE: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
     VOLUNTEER_REGISTRATIONS_ENABLED: z
       .enum(["true", "false"])
       .default("true")

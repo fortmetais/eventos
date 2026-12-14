@@ -8,7 +8,7 @@ import type { OwnRegistration, Profile as ProfileData } from "../lib/types";
 import { date } from "../lib/types";
 import { Badge, Empty, Field, Loading, Notice } from "../components/ui";
 import { Modal } from "../components/Modal";
-import { ProfileAdminMedal } from "../components/ProfileAdminMedal";
+import { ProfileMedals } from "../components/ProfileMedals";
 import { PhotoPicker, type PhotoPickerHandle } from "../components/PhotoPicker";
 import { CityAutocomplete } from "../components/CityAutocomplete";
 import { formatBrazilianPhone } from "../lib/phone";
@@ -145,7 +145,12 @@ export function Profile() {
               {joined}
             </time>
           )}
-          {auth.access?.account.platformAdmin === true && <ProfileAdminMedal />}
+          {auth.access && (
+            <ProfileMedals
+              key={auth.access.account.id}
+              platformAdmin={auth.access.account.platformAdmin}
+            />
+          )}
         </div>
         <div className="profile-portrait">
           {photo ? (

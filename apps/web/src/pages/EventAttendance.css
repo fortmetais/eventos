@@ -1,0 +1,222 @@
+.event-attendance {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.event-attendance .page-heading,
+.event-attendance .panel,
+.event-attendance .notice,
+.event-attendance .field {
+  margin: 0;
+}
+.attendance-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.9rem;
+}
+.attendance-options,
+.attendance-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+.attendance-options > .button,
+.attendance-summary > .button,
+.attendance-row > .button {
+  min-height: 44px;
+}
+.attendance-fields {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 0.8rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border);
+}
+.attendance-fields input,
+.attendance-fields select {
+  min-height: 44px;
+}
+.attendance-search {
+  position: relative;
+  min-width: 0;
+}
+.attendance-search > svg {
+  position: absolute;
+  left: 0.85rem;
+  bottom: 0.85rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.attendance-search input {
+  padding-left: 2.35rem;
+}
+.attendance-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+  align-items: center;
+}
+.attendance-stat {
+  display: grid;
+  gap: 0.15rem;
+  align-self: stretch;
+  padding: 0.8rem 0.95rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+}
+.attendance-stat strong {
+  font-size: 1.4rem;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.attendance-stat span,
+.attendance-row small,
+.attendance-rule {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.attendance-rule {
+  margin: 0;
+  max-width: 76ch;
+}
+.attendance-roster {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: #fff;
+}
+.attendance-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  padding: 0.85rem 1rem;
+}
+.attendance-row + .attendance-row {
+  border-top: 1px solid var(--border);
+}
+.attendance-row > div {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.attendance-tag {
+  width: fit-content;
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.5rem;
+  background: #f2f1f7;
+  color: #514c62;
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+.attendance-tag.present {
+  background: #e6f6ed;
+  color: #216345;
+}
+.attendance-tag.absent {
+  background: #faeeee;
+  color: #9c343e;
+}
+.attendance-editor {
+  display: grid;
+  gap: 0.85rem;
+}
+.event-attendance .attendance-editor p {
+  margin: 0;
+}
+.event-attendance .review-modal-body {
+  display: grid;
+  gap: 0.8rem;
+}
+.attendance-editor > button {
+  justify-self: start;
+}
+.attendance-checks,
+.attendance-evidence {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  padding: 0.65rem 0.8rem;
+  margin: 0;
+}
+.attendance-checks legend {
+  padding: 0 0.2rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.attendance-checks label {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 40px;
+  cursor: pointer;
+}
+.attendance-checks input {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--purple);
+}
+.attendance-evidence {
+  list-style: none;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.attendance-evidence li + li {
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--border);
+}
+.attendance-evidence span {
+  display: block;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 640px) {
+  .attendance-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .attendance-options {
+    width: 100%;
+  }
+  .attendance-options > .button {
+    flex: 1 1 auto;
+  }
+  .attendance-summary:has(> .button) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .attendance-summary > .button {
+    grid-column: 1 / -1;
+  }
+  .attendance-stat {
+    padding: 0.65rem 0.5rem;
+    overflow-wrap: anywhere;
+  }
+  .attendance-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.55rem 0.3rem;
+    padding: 0.8rem;
+  }
+  .attendance-row-state {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .attendance-row > .button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .attendance-refresh {
+    align-self: flex-start;
+  }
+}

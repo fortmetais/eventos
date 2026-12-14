@@ -258,6 +258,7 @@ try {
               meetingsReady: true,
             });
           if (path === "/api/v1/me/access") return json(access);
+          if (path === "/api/v1/me/event-medals") return json([]);
           if (path === "/api/v1/me/profile")
             return json({ id: accountId, email: user.email, profile });
           if (path === "/api/v1/me/registrations")

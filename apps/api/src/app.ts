@@ -91,6 +91,8 @@ import { RegistrationInvitationsService } from "./modules/registrations/registra
 import { registrationInvitationsRoutes } from "./modules/registrations/registration-invitations.routes.js";
 import { RegistrationAccountInvitationsService } from "./modules/registrations/registration-account-invitations.service.js";
 import { registrationAccountInvitationsRoutes } from "./modules/registrations/registration-account-invitations.routes.js";
+import { EventAttendanceService } from "./modules/event-attendance/event-attendance.service.js";
+import { eventAttendanceRoutes } from "./modules/event-attendance/event-attendance.routes.js";
 
 export function createApp(
   dependencies: {
@@ -117,6 +119,7 @@ export function createApp(
     temporaryAccessAuth?: TemporaryAccessAuth;
     scopedAccessEnabled?: boolean;
     meetingsEnabled?: boolean;
+    eventAttendance?: ConstructorParameters<typeof EventAttendanceService>[1];
     accessAccountVerifier?: (
       accountId: string,
       expectedEmail?: string,
@@ -137,6 +140,10 @@ export function createApp(
   const meetingsEnabled =
     dependencies.meetingsEnabled ?? config.MEETINGS_ENABLED;
   const meetings = new MeetingsService(db, accessOptions, meetingsEnabled);
+  const eventAttendance = new EventAttendanceService(db, {
+    ...dependencies.eventAttendance,
+    live: dependencies.eventAttendance?.live ?? config.EVENT_ATTENDANCE_LIVE,
+  });
   const eventManagementEnabled =
     dependencies.eventManagementEnabled ?? config.EVENT_MANAGEMENT_ENABLED;
   const setupsRepo = new EventSetupsRepository(db);
@@ -431,6 +438,7 @@ export function createApp(
       accessOptions,
     ),
   );
+  app.use("/api/v1", eventAttendanceRoutes(eventAttendance, auth, limit));
   app.get("/api/v1/readiness", async (_req, res) => {
     try {
       await Promise.all([

@@ -126,6 +126,9 @@ const Meetings = lazy(() =>
 const MeetingDetail = lazy(() =>
   import("./pages/MeetingDetail").then((m) => ({ default: m.MeetingDetail })),
 );
+const EventAttendance = lazy(() =>
+  import("./pages/EventAttendance").then((m) => ({ default: m.EventAttendance })),
+);
 const Health = lazy(() =>
   import("./pages/Health").then((m) => ({ default: m.Health })),
 );
@@ -299,6 +302,14 @@ export function App() {
                 <Route path="mensagens" element={<EventMessages />} />
                 <Route path="reunioes" element={<Meetings />} />
                 <Route path="reunioes/:meetingId" element={<MeetingDetail />} />
+                <Route
+                  path="presencas"
+                  element={
+                    <Protected admin>
+                      <EventAttendance />
+                    </Protected>
+                  }
+                />
                 <Route path="membros" element={<Members />} />
                 <Route path="funcoes" element={<OrganizationFunctions />} />
                 <Route

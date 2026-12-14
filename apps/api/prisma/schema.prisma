@@ -90,6 +90,9 @@ model Account {
   paymentReceipts RegistrationPaymentReceipt[]
   meetingMarks MeetingAttendee[] @relation("MeetingMarker")
   registrationInvitations RegistrationInvitation[]
+  attendanceMarks AttendanceDay[] @relation("AttendanceMarker")
+  attendanceReviews AttendanceRecord[] @relation("AttendanceReviewer")
+  attendanceReleases AttendanceRecord[] @relation("AttendanceReleaser")
 
   @@map("contas")
   @@schema("acesso")
@@ -252,6 +255,7 @@ model Event {
   scopedGrants EventAccessGrant[]
   accessAudits AccessAudit[]
   meetings EventMeeting[]
+  attendanceEditions AttendanceEdition[]
 
   @@index([organizationId, status], map: "eventos_organizacao_situacao_idx")
   @@map("eventos")
@@ -478,12 +482,66 @@ model Registration {
   meetingAttendances MeetingAttendee[]
   paymentReceipts RegistrationPaymentReceipt[]
 
+  attendanceRecords AttendanceRecord[]
+
   @@index([campaignId, status])
   @@index([campaignId, origin], map: "inscricoes_campanha_origem_idx")
   @@index([accountId])
   @@index([camperTeamId], map: "inscricoes_equipe_campista_idx")
   @@map("inscricoes")
   @@schema("inscricoes")
+}
+
+model AttendanceEdition {
+  id       String @id(map: "conferencias_presenca_pk") @default(uuid()) @map("conferencia_id") @db.Uuid
+  eventId  String @map("evento_id") @db.Uuid
+  mode     String @map("modo")
+  revision Int @default(0) @map("revisao")
+  event    Event @relation(fields: [eventId], references: [id], onDelete: Restrict, map: "conferencias_presenca_evento_fk")
+  records  AttendanceRecord[]
+
+  @@unique([eventId, mode], map: "conferencias_presenca_evento_modo_uk")
+  @@map("conferencias_presenca")
+  @@schema("eventos")
+}
+
+model AttendanceRecord {
+  editionId      String @map("conferencia_id") @db.Uuid
+  registrationId String @map("inscricao_id") @db.Uuid
+  review         String? @map("decisao")
+  reviewReason   String? @map("motivo_revisao")
+  reviewedBy     String? @map("revisado_por") @db.Uuid
+  reviewedAt     DateTime? @map("revisado_em") @db.Timestamptz(3)
+  releasedBy     String? @map("liberado_por") @db.Uuid
+  releasedAt     DateTime? @map("liberado_em") @db.Timestamptz(3)
+  edition        AttendanceEdition @relation(fields: [editionId], references: [id], onDelete: Restrict, map: "conferencias_participantes_conferencia_fk")
+  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict, map: "conferencias_participantes_inscricao_fk")
+  reviewer       Account? @relation("AttendanceReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, map: "conferencias_participantes_revisor_fk")
+  releaser       Account? @relation("AttendanceReleaser", fields: [releasedBy], references: [id], onDelete: Restrict, map: "conferencias_participantes_liberador_fk")
+  days           AttendanceDay[]
+
+  @@id([editionId, registrationId], map: "conferencias_participantes_pk")
+  @@index([registrationId], map: "conferencias_participantes_inscricao_idx")
+  @@map("conferencias_participantes")
+  @@schema("eventos")
+}
+
+model AttendanceDay {
+  editionId      String @map("conferencia_id") @db.Uuid
+  registrationId String @map("inscricao_id") @db.Uuid
+  date           DateTime @map("dia") @db.Date
+  arrival        Boolean @default(false) @map("chegada")
+  participation  Boolean @default(false) @map("participacao")
+  absent         Boolean @default(false) @map("ausente")
+  evidence       String? @map("evidencia")
+  markedBy       String @map("marcado_por") @db.Uuid
+  markedAt       DateTime @default(now()) @map("marcado_em") @db.Timestamptz(3)
+  record         AttendanceRecord @relation(fields: [editionId, registrationId], references: [editionId, registrationId], onDelete: Restrict, map: "conferencias_dias_participante_fk")
+  marker         Account @relation("AttendanceMarker", fields: [markedBy], references: [id], onDelete: Restrict, map: "conferencias_dias_marcador_fk")
+
+  @@id([editionId, registrationId, date], map: "conferencias_dias_pk")
+  @@map("conferencias_dias")
+  @@schema("eventos")
 }
 
 model RegistrationInvitation {

@@ -8,6 +8,7 @@ import { useRemote } from "../lib/hooks";
 import { OrganizationForm } from "../components/OrganizationForm";
 import { OrganizationAddressForm } from "../components/OrganizationAddressForm";
 import { organizationPath } from "../lib/organization-address";
+import { fac2027AttendanceOrganizationId } from "../lib/event-attendance";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 
 import type { Organization, Page } from "../lib/types";
@@ -168,6 +169,14 @@ export function PlatformAdmin() {
                   to={organizationPath(o, "/inscricoes?aba=historico")}
                 >
                   Ver histórico de fichas
+                </Link>
+              )}
+              {o.active && o.id === fac2027AttendanceOrganizationId && (
+                <Link
+                  className="button outline full"
+                  to={organizationPath(o, "/presencas")}
+                >
+                  Presença e medalhas
                 </Link>
               )}
             </section>
