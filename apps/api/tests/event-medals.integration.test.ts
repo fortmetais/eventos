@@ -157,10 +157,14 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
     });
   }
 
-  function sendArtwork(input: object = {}, bytes: Buffer | null = image) {
+  function sendArtwork(
+    input: object = {},
+    bytes: Buffer | null = image,
+    actor = "admin",
+  ) {
     const test = http
       .post(orgPath(organizationId))
-      .set(authorization("organizer"))
+      .set(authorization(actor))
       .field(
         "data",
         JSON.stringify({
@@ -188,7 +192,7 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
     id: string,
     data: object,
     org = organizationId,
-    actor = "organizer",
+    actor = "admin",
   ) {
     return http
       .post(`${orgPath(org)}/${id}/decision`)
@@ -196,14 +200,14 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
       .send(data);
   }
 
-  it("limita a fila à administração e isola a organização e suas campanhas", async () => {
+  it("limita o piloto à administração e isola a organização e suas campanhas", async () => {
     await http.get(orgPath(organizationId)).expect(401);
     for (const role of [
       "participant",
       "secretary",
       "coordinator",
       "other",
-      "admin",
+      "organizer",
     ]) {
       await http
         .get(orgPath(organizationId))
@@ -211,9 +215,16 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
         .expect(403);
     }
     await http.get(adminPath).set(authorization("organizer")).expect(403);
+    await sendArtwork({}, image, "organizer").expect(403);
+    await organizationDecision(
+      randomUUID(),
+      {},
+      organizationId,
+      "organizer",
+    ).expect(403);
     const result = await http
       .get(orgPath(organizationId))
-      .set(authorization("organizer"))
+      .set(authorization("admin"))
       .expect(200);
     expect(result.body.events).toEqual([
       expect.objectContaining({
@@ -225,7 +236,7 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
     await sendArtwork({ eventId: otherEventId }).expect(404);
     await http
       .post(orgPath(otherOrganizationId))
-      .set(authorization("other"))
+      .set(authorization("admin"))
       .field(
         "data",
         JSON.stringify({
@@ -350,13 +361,12 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
       initial.id,
       approval,
       otherOrganizationId,
-      "other",
     ).expect(404);
     await organizationDecision(
       initial.id,
       approval,
       organizationId,
-      "admin",
+      "organizer",
     ).expect(403);
 
     const feedback = (
@@ -395,6 +405,28 @@ const url = process.env.TEST_EVENT_MEDALS_DATABASE_URL;
       status: "APPROVED",
       publishedDesign: { id: selected.designId },
     });
+    const trail = await db.auditLog.findMany({
+      where: { entityId: initial.id },
+      select: { actorId: true, details: true },
+    });
+    expect(trail).toHaveLength(5);
+    expect(trail.every(({ actorId }) => actorId === users.admin.id)).toBe(true);
+    expect(trail).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          details: expect.objectContaining({
+            platformPilot: true,
+            workflowSide: "ORGANIZATION",
+          }),
+        }),
+        expect.objectContaining({
+          details: expect.objectContaining({
+            platformPilot: true,
+            workflowSide: "ADMIN",
+          }),
+        }),
+      ]),
+    );
     expect(
       await db.eventMedalDesign.count({ where: { workflowId: initial.id } }),
     ).toBe(4);

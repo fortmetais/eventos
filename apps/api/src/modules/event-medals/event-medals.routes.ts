@@ -1,18 +1,16 @@
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
-import type { PrismaClient } from "@prisma/client";
-import { account, organizationAccess, platformAdmin } from "../../core/auth.js";
-import { AppError, assert } from "../../core/errors.js";
+import { account, platformAdmin } from "../../core/auth.js";
+import { AppError } from "../../core/errors.js";
 import { parseMultipartBody } from "../../core/http-input.js";
 import { param } from "../../core/security.js";
-import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import {
   eventMedalImageLimit,
   eventMedalProposalLimit,
 } from "./event-medal-art.js";
 import type { EventMedalsService } from "./event-medals.service.js";
 
-function imageUpload(name: string, count: number): RequestHandler {
+export function medalImageUpload(name: string, count: number): RequestHandler {
   const parse = multer({
     storage: multer.memoryStorage(),
     limits: {
@@ -40,42 +38,22 @@ function imageUpload(name: string, count: number): RequestHandler {
 
 export function eventMedalsRoutes(
   service: EventMedalsService,
-  db: PrismaClient,
   auth: RequestHandler,
   limit: RequestHandler,
-  accessOptions?: ScopedAccessOptions,
 ) {
   const routes = Router();
-  const membershipAccess = organizationAccess(
-    db,
-    ["ORGANIZER"],
-    false,
-    "organization.manage",
-    accessOptions,
-  );
-  const organizer: RequestHandler = (req, _res, next) => {
-    // Scoped policy can grant organization.manage to a platform admin. Decisions on this side belong to the organizer.
-    assert(
-      req.membership?.active && req.membership.role === "ORGANIZER",
-      403,
-      "Seu acesso não permite gerenciar medalhas nesta organização.",
-    );
-    next();
-  };
-  const organization = [auth, membershipAccess, organizer];
-  const admin = [auth, platformAdmin];
+  const admin = [auth, platformAdmin, limit];
   const base = "/organizations/:organizationId/medals";
   const data = (req: Parameters<RequestHandler>[0]) =>
     parseMultipartBody(req, "Os dados da medalha não puderam ser lidos.");
 
-  routes.get(base, ...organization, limit, async (req, res) => {
+  routes.get(base, ...admin, async (req, res) => {
     res.json(await service.organizationList(param(req, "organizationId")));
   });
   routes.post(
     base,
-    ...organization,
-    limit,
-    imageUpload("image", 1),
+    ...admin,
+    medalImageUpload("image", 1),
     async (req, res) => {
       res
         .status(201)
@@ -89,29 +67,23 @@ export function eventMedalsRoutes(
         );
     },
   );
-  routes.post(
-    `${base}/:workflowId/decision`,
-    ...organization,
-    limit,
-    async (req, res) => {
-      res.json(
-        await service.organizationDecision(
-          param(req, "organizationId"),
-          param(req, "workflowId"),
-          account(req).id,
-          req.body,
-        ),
-      );
-    },
-  );
-  routes.get("/admin/medals", ...admin, limit, async (req, res) => {
+  routes.post(`${base}/:workflowId/decision`, ...admin, async (req, res) => {
+    res.json(
+      await service.organizationDecision(
+        param(req, "organizationId"),
+        param(req, "workflowId"),
+        account(req).id,
+        req.body,
+      ),
+    );
+  });
+  routes.get("/admin/medals", ...admin, async (req, res) => {
     res.json(await service.adminList(req.query));
   });
   routes.post(
     "/admin/medals/:workflowId/decision",
     ...admin,
-    limit,
-    imageUpload("images", eventMedalProposalLimit),
+    medalImageUpload("images", eventMedalProposalLimit),
     async (req, res) => {
       res.json(
         await service.adminDecision(

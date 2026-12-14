@@ -54,6 +54,7 @@ export function ManageEvents() {
 }
 
 function FullManageEvents() {
+  const auth = useAuth();
   const organizationContext = useOrganization();
   const { organizationId, organization } = organizationContext;
   const state = useRemote<EventEdition[]>(
@@ -82,9 +83,7 @@ function FullManageEvents() {
     organizationContext,
     "event.configure",
   );
-  const canManageMedals =
-    organizationContext.membership?.active &&
-    organizationContext.membership.role === "ORGANIZER";
+  const canManageMedals = auth.access?.account.platformAdmin === true;
   const initialDraft = useRef<string | null>(null);
   const currentDraft = JSON.stringify({ values, departments, removeMobile });
   useEffect(() => {

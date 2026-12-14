@@ -247,6 +247,8 @@ try {
           });
         if (path === "/api/v1/me/registrations") return json([]);
         if (path === "/api/v1/me/event-medals") return json([]);
+        if (path === "/api/v1/me/platform-achievements")
+          return json({ pioneer: true, volunteerEvents: 4, camperEvents: 0 });
         if (path.includes("/invitations/") && path.endsWith("/accept")) {
           acceptances++;
           return route.fulfill({ status: 400, json: {} });

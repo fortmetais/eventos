@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CalendarDays, Plus, RefreshCw } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useOrganizationRoute } from "../components/OrganizationRoute";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import {
   MedalDesignImage,
@@ -8,7 +9,7 @@ import {
   MedalReviewDialog,
 } from "../components/MedalWorkflowDialogs";
 import { useRemote } from "../lib/hooks";
-import { useOrganization } from "../lib/organization-context";
+import { useAuth } from "../lib/auth";
 import { organizationPath } from "../lib/organization-address";
 import { date, dateTime } from "../lib/types";
 import {
@@ -84,15 +85,14 @@ function WorkflowList({
 }
 
 export function OrganizationMedals() {
-  const context = useOrganization();
-  if (!context?.membership?.active || context.membership.role !== "ORGANIZER")
-    return (
-      <Notice>Acesso restrito aos organizadores desta organização.</Notice>
-    );
+  const organizationId = useOrganizationRoute()?.id;
+  const { access } = useAuth();
+  if (!organizationId || !access?.account.platformAdmin)
+    return <Notice>Acesso restrito ao administrador da plataforma.</Notice>;
   return (
     <OrganizationMedalWorkspace
-      key={context.organizationId}
-      organizationId={context.organizationId}
+      key={organizationId}
+      organizationId={organizationId}
     />
   );
 }
@@ -159,9 +159,13 @@ function OrganizationMedalWorkspace({
           </button>
         }
       >
-        Envie uma arte ou solicite a criação de uma medalha para a ficha de
-        Servo ou Campista.
+        Teste os pedidos e a aprovação dos modelos de Servo e Campista no quadro
+        da organização.
       </PageHeading>
+      <Notice kind="info">
+        Somente administradores da plataforma podem simular as duas etapas de
+        aprovação.
+      </Notice>
       {feedback && <Notice kind="success">{feedback}</Notice>}
       <div className="medal-workspace-tools panel">
         <Field label="Evento">
@@ -310,6 +314,9 @@ export function AdminMedals() {
   if (kind) query.set("kind", kind);
   const base = "/admin/medals";
   const remote = useRemote<AdminMedalsData>(`${base}?${query}`);
+  const selectedOrganization = remote.data?.organizations?.find(
+    (item) => item.id === organizationId,
+  );
   const reviewing = remote.data?.items.find((item) => item.id === reviewId);
   const pages = remote.data
     ? Math.max(1, Math.ceil(remote.data.total / remote.data.pageSize))
@@ -321,8 +328,8 @@ export function AdminMedals() {
         Voltar para Administração
       </Link>
       <PageHeading title="Medalhas dos eventos">
-        Analise as artes enviadas e prepare propostas para as organizações
-        aprovarem.
+        Analise as artes e envie propostas para a etapa de aprovação. O fluxo de
+        teste é restrito à Administração da plataforma.
       </PageHeading>
       {feedback && <Notice kind="success">{feedback}</Notice>}
       <div className="medal-workspace-tools medal-workspace-tools--admin panel">
@@ -383,6 +390,14 @@ export function AdminMedals() {
           <RefreshCw size={16} aria-hidden="true" /> Atualizar
         </button>
       </div>
+      {selectedOrganization && selectedOrganization.active !== false && (
+        <Link
+          className="text-button"
+          to={organizationPath(selectedOrganization, "/medalhas")}
+        >
+          Abrir quadro de {selectedOrganization.name}
+        </Link>
+      )}
       {remote.loading ? (
         <Loading />
       ) : remote.error ? (

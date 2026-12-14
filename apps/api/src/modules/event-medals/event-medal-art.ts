@@ -64,11 +64,25 @@ export async function storeMedalArt<T>(
   files: readonly Express.Multer.File[],
   save: (keys: string[]) => Promise<T>,
 ) {
+  return storeMedalImages(
+    storage,
+    `organizations/${organizationId}/events/${eventId}/medals`,
+    files,
+    save,
+  );
+}
+
+export async function storeMedalImages<T>(
+  storage: PrivateStorage,
+  path: string,
+  files: readonly Express.Multer.File[],
+  save: (keys: string[]) => Promise<T>,
+) {
   const keys: string[] = [];
   try {
     for (const file of files) {
       const buffer = await optimize(file);
-      const key = `organizations/${organizationId}/events/${eventId}/medals/${randomUUID()}.webp`;
+      const key = `${path}/${randomUUID()}.webp`;
       keys.push(key);
       await storage.upload(key, buffer);
     }

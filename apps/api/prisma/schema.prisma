@@ -596,6 +596,25 @@ model AttendanceDay {
   @@schema("eventos")
 }
 
+model PlatformAchievement {
+  id          String @id(map: "conquistas_plataforma_pk") @default(uuid()) @map("conquista_id") @db.Uuid
+  key         String @unique(map: "conquistas_plataforma_chave_uk") @map("chave")
+  title       String @map("titulo")
+  description String @map("descricao")
+  kind        String @map("criterio")
+  startsOn    DateTime? @map("data_inicial") @db.Date
+  endsOn      DateTime? @map("data_final") @db.Date
+  milestones  Int[] @default([]) @map("metas")
+  active      Boolean @default(true) @map("ativa")
+  storageKey  String? @map("chave_arte")
+  revision    Int @default(0) @map("revisao")
+  createdAt   DateTime @default(now()) @map("criada_em") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("atualizada_em") @db.Timestamptz(3)
+
+  @@map("conquistas_plataforma")
+  @@schema("acesso")
+}
+
 model RegistrationInvitation {
   id             String @id @default(uuid()) @map("convite_inscricao_id") @db.Uuid
   organizationId String @map("organizacao_id") @db.Uuid

@@ -23,7 +23,7 @@ type EvidenceDay = {
 };
 type RegistrationIdentity = { personId: string; accountId: string | null };
 
-const dayInBrazil = new Intl.DateTimeFormat("sv-SE", {
+export const dayInBrazil = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "America/Sao_Paulo",
 });
 const calendarDay = (value: Date) => value.toISOString().slice(0, 10);
@@ -65,7 +65,7 @@ export function attendanceEligibility(
   return "INCOMPLETE" as const;
 }
 
-function attendanceDates(startsAt: Date, endsAt: Date) {
+export function attendanceDates(startsAt: Date, endsAt: Date) {
   const dayMs = 86_400_000;
   const length =
     Math.round((endsAt.getTime() - startsAt.getTime()) / dayMs) + 1;
@@ -77,6 +77,14 @@ function attendanceDates(startsAt: Date, endsAt: Date) {
   return Array.from({ length }, (_, i) =>
     calendarDay(new Date(startsAt.getTime() + i * dayMs)),
   );
+}
+
+export async function eventAttendanceReady(tx: Transaction) {
+  const [row] = await tx.$queryRaw<{ ready: boolean }[]>`
+    SELECT to_regclass('eventos.conferencias_presenca') IS NOT NULL
+      AND to_regclass('eventos.conferencias_participantes') IS NOT NULL
+      AND to_regclass('eventos.conferencias_dias') IS NOT NULL AS ready`;
+  return row?.ready === true;
 }
 
 function participantIdentity(rows: RegistrationIdentity[]) {
@@ -137,14 +145,6 @@ export class EventAttendanceService {
     this.storage = options.storage;
   }
 
-  async ready(tx: Transaction = this.db) {
-    const [row] = await tx.$queryRaw<{ ready: boolean }[]>`
-      SELECT to_regclass('eventos.conferencias_presenca') IS NOT NULL
-        AND to_regclass('eventos.conferencias_participantes') IS NOT NULL
-        AND to_regclass('eventos.conferencias_dias') IS NOT NULL AS ready`;
-    return row?.ready === true;
-  }
-
   private async event(tx: Transaction, target: Target, lock: boolean) {
     if (lock) {
       await tx.$queryRaw`
@@ -172,7 +172,7 @@ export class EventAttendanceService {
       "Conferência de presença indisponível para este evento.",
     );
     assert(
-      await this.ready(tx),
+      await eventAttendanceReady(tx),
       503,
       "A conferência de presença ainda não está disponível.",
     );
@@ -647,7 +647,7 @@ export class EventAttendanceService {
   }
 
   async medals(accountId: string, platformAdmin: boolean) {
-    if (!(await this.ready())) return [];
+    if (!(await eventAttendanceReady(this.db))) return [];
     const catalogReady = await eventMedalCatalogReady(this.db);
     const showTest = this.mode === "TEST" && platformAdmin;
     const args = {

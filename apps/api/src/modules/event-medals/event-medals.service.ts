@@ -190,6 +190,11 @@ export class EventMedalsService {
     await this.requireReady();
     const { events, rows, designs } = await this.db.$transaction(
       async (tx) => {
+        const organization = await tx.organization.findFirst({
+          where: { id: organizationId, active: true },
+          select: { id: true },
+        });
+        assert(organization, 404, "Organização indisponível.");
         const events = await tx.event.findMany({
           where: {
             organizationId,
@@ -318,27 +323,6 @@ export class EventMedalsService {
     return existing;
   }
 
-  private async assertOrganizer(
-    tx: Tx,
-    organizationId: string,
-    actorId: string,
-  ) {
-    const organizer = await tx.membership.findFirst({
-      where: {
-        organizationId,
-        accountId: actorId,
-        active: true,
-        role: "ORGANIZER",
-      },
-      select: { id: true },
-    });
-    assert(
-      organizer,
-      403,
-      "Seu acesso não permite gerenciar medalhas nesta organização.",
-    );
-  }
-
   private async assertAdmin(tx: Tx, actorId: string) {
     const admin = await tx.account.findFirst({
       where: { id: actorId, platformAdmin: true },
@@ -365,6 +349,7 @@ export class EventMedalsService {
           kind: workflow.kind,
           round: workflow.round,
           revision: workflow.revision,
+          platformPilot: true,
           ...details,
         },
       },
@@ -379,7 +364,7 @@ export class EventMedalsService {
     storageKey?: string,
   ) {
     await this.event(tx, organizationId, input.eventId, input.kind, true);
-    await this.assertOrganizer(tx, organizationId, actorId);
+    await this.assertAdmin(tx, actorId);
     const previous = await this.checkSubmission(tx, input);
     const data = {
       requestType: input.requestType,
@@ -426,6 +411,7 @@ export class EventMedalsService {
         ]
       : [];
     await this.audit(tx, row, actorId, "EVENT_MEDAL_SUBMITTED", {
+      workflowSide: "ORGANIZATION",
       requestType: row.requestType,
       designIds: designs.map(({ id }) => id),
     });
@@ -481,8 +467,7 @@ export class EventMedalsService {
       id,
     } = previous;
     await this.event(tx, organization.id, eventId, kind, true);
-    if (actor === "ADMIN") await this.assertAdmin(tx, actorId);
-    else await this.assertOrganizer(tx, organization.id, actorId);
+    await this.assertAdmin(tx, actorId);
     const current = await this.workflow(tx, id, organization.id);
     expectRevision(input.revision, current.revision);
     this.allowDecision(current, actor, input.action);
@@ -530,7 +515,7 @@ export class EventMedalsService {
     });
     const designs = (await this.currentDesigns(tx, [row])).get(id) ?? [];
     await this.audit(tx, row, actorId, `EVENT_MEDAL_${input.action}`, {
-      actor,
+      workflowSide: actor,
       status: row.status,
       note: feedback,
       ...(input.action === "APPROVE" && { designId: input.designId }),

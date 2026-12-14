@@ -21,6 +21,7 @@ import {
 export interface VerifiedIdentity {
   id: string;
   email: string;
+  createdAt?: string;
   sessionExpiresAt?: string;
   emailVerificationPending?: boolean;
   signupInvitationId?: string;
@@ -33,6 +34,7 @@ declare global {
   namespace Express {
     interface Request {
       account?: Account;
+      identityCreatedAt?: string;
       sessionExpiresAt?: string;
       emailVerificationPending?: boolean;
       signupInvitationId?: string;
@@ -57,6 +59,7 @@ export function authentication(
     );
     request.passwordChangeRequired = identity.passwordChangeRequired === true;
     request.sessionExpiresAt = identity.sessionExpiresAt;
+    request.identityCreatedAt = identity.createdAt;
     request.emailVerificationPending =
       identity.emailVerificationPending === true;
     request.signupInvitationId = identity.signupInvitationId;

@@ -95,6 +95,7 @@ import { EventAttendanceService } from "./modules/event-attendance/event-attenda
 import { eventAttendanceRoutes } from "./modules/event-attendance/event-attendance.routes.js";
 import { EventMedalsService } from "./modules/event-medals/event-medals.service.js";
 import { eventMedalsRoutes } from "./modules/event-medals/event-medals.routes.js";
+import { platformAchievementsRoutes } from "./modules/platform-achievements/platform-achievements.routes.js";
 
 export function createApp(
   dependencies: {
@@ -122,6 +123,7 @@ export function createApp(
     scopedAccessEnabled?: boolean;
     meetingsEnabled?: boolean;
     eventAttendance?: ConstructorParameters<typeof EventAttendanceService>[1];
+    platformAchievementsNow?: () => Date;
     accessAccountVerifier?: (
       accountId: string,
       expectedEmail?: string,
@@ -444,12 +446,20 @@ export function createApp(
   app.use("/api/v1", eventAttendanceRoutes(eventAttendance, auth, limit));
   app.use(
     "/api/v1",
-    eventMedalsRoutes(
-      new EventMedalsService(db, dependencies.storage ?? privateStorage),
+    platformAchievementsRoutes(
       db,
+      dependencies.storage ?? privateStorage,
       auth,
       limit,
-      accessOptions,
+      dependencies.platformAchievementsNow,
+    ),
+  );
+  app.use(
+    "/api/v1",
+    eventMedalsRoutes(
+      new EventMedalsService(db, dependencies.storage ?? privateStorage),
+      auth,
+      limit,
     ),
   );
   app.get("/api/v1/readiness", async (_req, res) => {

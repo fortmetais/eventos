@@ -1,0 +1,98 @@
+.platform-medal-art {
+  --medal-rim: #99613a;
+  --medal-glint: #f9dec0;
+  --medal-deep: #af6944;
+  --medal-symbol: #63371f;
+  --medal-ribbon: #722d76;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  width: 56px;
+  height: 56px;
+  justify-items: center;
+}
+
+.platform-medal-art[data-kind="camper"] {
+  --medal-ribbon: #176e64;
+}
+
+.platform-medal-art[data-tier="3"] {
+  --medal-rim: #657787;
+  --medal-glint: #f3faff;
+  --medal-deep: #8a9fae;
+  --medal-symbol: #304859;
+}
+
+.platform-medal-art[data-tier="5"] {
+  --medal-rim: #a66a16;
+  --medal-glint: #fff2a6;
+  --medal-deep: #da9b2f;
+  --medal-symbol: #674106;
+}
+
+.platform-medal-art[data-tier="10"] {
+  --medal-rim: #5b4393;
+  --medal-glint: #f6e6ff;
+  --medal-deep: #a482df;
+  --medal-symbol: #402870;
+}
+
+.platform-medal-art::before,
+.platform-medal-art::after {
+  position: absolute;
+  z-index: -1;
+  bottom: 3px;
+  width: 14px;
+  height: 21px;
+  background: var(--medal-ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  content: "";
+}
+
+.platform-medal-art::before {
+  left: 14px;
+  transform: rotate(18deg);
+}
+
+.platform-medal-art::after {
+  right: 14px;
+  transform: rotate(-18deg);
+}
+
+.platform-medal-art:has(> img)::before,
+.platform-medal-art:has(> img)::after {
+  display: none;
+}
+
+.platform-medal-face {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  margin-top: 2px;
+  border: 2px solid var(--medal-rim);
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px var(--medal-glint),
+    0 2px 3px #231e3138;
+  color: var(--medal-symbol);
+  background: linear-gradient(150deg, var(--medal-glint), var(--medal-deep));
+}
+
+.platform-medal-level {
+  position: absolute;
+  right: 1px;
+  bottom: 2px;
+  display: grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  padding: 0 3px;
+  border: 2px solid #fff;
+  border-radius: 12px;
+  color: #fff;
+  background: var(--medal-ribbon);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}

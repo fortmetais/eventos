@@ -94,6 +94,11 @@ const OrganizationPicker = lazy(() =>
 const PlatformAdmin = lazy(() =>
   import("./pages/Organization").then((m) => ({ default: m.PlatformAdmin })),
 );
+const PlatformAchievementsAdmin = lazy(() =>
+  import("./pages/PlatformAchievementsAdmin").then((m) => ({
+    default: m.PlatformAchievementsAdmin,
+  })),
+);
 const ManageEvents = lazy(() =>
   import("./pages/ManageEvents").then((m) => ({ default: m.ManageEvents })),
 );
@@ -233,6 +238,14 @@ export function App() {
                 }
               />
               <Route
+                path="admin/conquistas"
+                element={
+                  <Protected admin>
+                    <PlatformAchievementsAdmin />
+                  </Protected>
+                }
+              />
+              <Route
                 path="admin/medalhas"
                 element={
                   <Protected admin>
@@ -314,7 +327,14 @@ export function App() {
                   element={<RegistrationInvitations />}
                 />
                 <Route path="mensagens" element={<EventMessages />} />
-                <Route path="medalhas" element={<OrganizationMedals />} />
+                <Route
+                  path="medalhas"
+                  element={
+                    <Protected admin>
+                      <OrganizationMedals />
+                    </Protected>
+                  }
+                />
                 <Route path="reunioes" element={<Meetings />} />
                 <Route path="reunioes/:meetingId" element={<MeetingDetail />} />
                 <Route

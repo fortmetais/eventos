@@ -120,9 +120,10 @@ export function OrganizationLayout() {
   );
   const navigationId = useId();
   const base = organizationPath(routeOrganization ?? organizationId ?? "");
+  const platformAdmin = auth.access?.account.platformAdmin === true;
   const attendancePanelAvailable =
-    auth.access?.account.platformAdmin &&
-    organizationId === fac2027AttendanceOrganizationId;
+    platformAdmin && organizationId === fac2027AttendanceOrganizationId;
+  const currentPath = location.pathname.replace(/\/$/, "");
   const selection = new URLSearchParams(location.search);
   const context = new URLSearchParams();
   for (const key of ["evento", "campaign"]) {
@@ -134,7 +135,7 @@ export function OrganizationLayout() {
   }
   const campaignQuery = context.size ? `?${context}` : "";
   const compactMobileNavigation = [base, `${base}/inscricoes`].includes(
-    location.pathname.replace(/\/$/, ""),
+    currentPath,
   );
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -165,8 +166,8 @@ export function OrganizationLayout() {
     hasOrganizationAction(permissions, action, auth);
   if (scoped && !scope && remoteScope.loading) return <Loading />;
   if (
-    auth.access?.account.platformAdmin &&
-    location.pathname.replace(/\/$/, "") === `${base}/presencas` &&
+    platformAdmin &&
+    [`${base}/presencas`, `${base}/medalhas`].includes(currentPath) &&
     (!organization || (!membership && !authorization) || remoteScope.error)
   )
     return (
@@ -289,7 +290,7 @@ export function OrganizationLayout() {
               Presença e medalhas
             </NavLink>
           )}
-          {membership?.active && membership.role === "ORGANIZER" && (
+          {platformAdmin && (
             <NavLink to={`${base}/medalhas${campaignQuery}`}>
               <Medal size={18} aria-hidden="true" />
               Medalhas

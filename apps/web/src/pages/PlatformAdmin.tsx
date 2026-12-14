@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Medal, Plus, Users, ShieldCheck } from "lucide-react";
+import { Award, Medal, Plus, Users, ShieldCheck } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
 import { useRemote } from "../lib/hooks";
@@ -50,6 +50,10 @@ export function PlatformAdmin() {
         title="Organizações e paróquias"
         action={
           <div className="button-row">
+            <Link className="button outline" to="/admin/conquistas">
+              <Award size={17} aria-hidden="true" />
+              Conquistas e medalhas
+            </Link>
             <Link className="button outline" to="/admin/medalhas">
               <Medal size={17} aria-hidden="true" />
               Medalhas dos eventos
@@ -167,6 +171,14 @@ export function PlatformAdmin() {
               >
                 Gerir membros e enviar convite <Users size={17} />
               </Link>
+              {o.active && (
+                <Link
+                  className="button outline full"
+                  to={organizationPath(o, "/medalhas")}
+                >
+                  Gerenciar medalhas dos eventos
+                </Link>
+              )}
               {o.active && (
                 <Link
                   className="button outline full"

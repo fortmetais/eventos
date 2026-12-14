@@ -71,6 +71,7 @@ export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
   return {
     id: data.user.id,
     email: data.user.email,
+    ...(data.user.created_at ? { createdAt: data.user.created_at } : {}),
     sessionExpiresAt: deadline.toISOString(),
     ...(!hasVerifiedAccountEmail(data.user)
       ? { emailVerificationPending: true }

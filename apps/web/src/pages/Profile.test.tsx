@@ -30,6 +30,22 @@ let uploadResult: () => Promise<{ id: string; url: string }>;
 let getPhoto: (id: string) => Promise<{ url: string }>;
 let updateError: Error | null;
 let platformAdmin: boolean;
+let achievements: {
+  pioneer: boolean;
+  volunteerEvents: number;
+  camperEvents: number;
+  items?: {
+    id: string;
+    key: string;
+    title: string;
+    description: string;
+    kind: string;
+    milestones: number[];
+    imageUrl: string | null;
+    earned: boolean;
+    count: number | null;
+  }[];
+} | null;
 const releasedMedals = [
   {
     eventId: "event",
@@ -50,6 +66,7 @@ let medals: typeof releasedMedals;
 beforeEach(() => {
   updateError = null;
   platformAdmin = false;
+  achievements = null;
   medals = [];
   saved = { name: "Pessoa Teste", city: "Loanda" };
   uploadResult = async () => {
@@ -78,6 +95,7 @@ beforeEach(() => {
         };
       if (path === "/me/registrations") return [];
       if (path === "/me/event-medals") return medals;
+      if (path === "/me/platform-achievements") return achievements;
       if (path === "/me/photo") {
         const uploaded = await uploadResult();
         saved = { ...saved, photoAssetId: uploaded.id };
@@ -668,6 +686,129 @@ describe("Edição protegida do perfil", () => {
 });
 
 describe("Medalhas do perfil", () => {
+  it("mostra Pioneiro e usa somente o maior marco atingido de cada categoria", async () => {
+    achievements = { pioneer: true, volunteerEvents: 4, camperEvents: 27 };
+    view();
+
+    const pioneer = await screen.findByRole("button", { name: "Pioneiro" });
+    await userEvent.hover(pioneer);
+    expect(screen.getByText("Para quem criou sua conta em 2026")).toBeVisible();
+    await userEvent.unhover(pioneer);
+    expect(
+      screen.getByText("Para quem criou sua conta em 2026"),
+    ).not.toBeVisible();
+    await userEvent.click(pioneer);
+    expect(screen.getByText("Para quem criou sua conta em 2026")).toBeVisible();
+
+    const volunteer = screen.getByRole("button", { name: "Servo · 3 eventos" });
+    expect(volunteer.querySelector("img")?.getAttribute("src")).toContain(
+      "medalha-servo-3.webp",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Servo · 1 evento" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(volunteer);
+    expect(
+      screen.getByText("Você tem 4 eventos com serviço validado."),
+    ).toBeVisible();
+    const progress = screen.getByRole("progressbar", {
+      name: "Progresso para 5 eventos",
+    });
+    expect(progress).toHaveAttribute("value", "4");
+    expect(progress).toHaveAttribute("max", "5");
+
+    const camper = screen.getByRole("button", {
+      name: "Campista · 25 eventos",
+    });
+    expect(camper.querySelector("img")?.getAttribute("src")).toContain(
+      "medalha-campista-25.webp",
+    );
+    await userEvent.click(camper);
+    expect(screen.getByText("Meta máxima alcançada.")).toBeVisible();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("mostra a primeira meta como pendente quando não há participações validadas", async () => {
+    achievements = { pioneer: false, volunteerEvents: 0, camperEvents: 1 };
+    view();
+
+    expect(
+      await screen.findByRole("button", { name: "Campista · 1 evento" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Pioneiro" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Servo · Meta de 1 evento" }),
+    );
+    expect(
+      screen.getByText("Você tem 0 eventos com serviço validado."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("progressbar", { name: "Progresso para 1 evento" }),
+    ).toHaveAttribute("value", "0");
+  });
+
+  it("exibe as metas e a arte configuradas sem reintroduzir as medalhas padrão do catálogo", async () => {
+    achievements = {
+      pioneer: true,
+      volunteerEvents: 11,
+      camperEvents: 10,
+      items: [
+        {
+          id: "journey",
+          key: "journey",
+          title: "Em serviço",
+          description: "Para quem serve nos encontros",
+          kind: "VOLUNTEER_EVENTS",
+          milestones: [2, 6, 12],
+          imageUrl: "https://storage.test/volunteer.webp",
+          earned: true,
+          count: 11,
+        },
+      ],
+    };
+    view();
+    const configured = await screen.findByRole("button", {
+      name: "Em serviço · 6 eventos",
+    });
+    expect(configured.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://storage.test/volunteer.webp",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Pioneiro" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Campista|^Servo/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(configured);
+    expect(screen.getByText("Para quem serve nos encontros")).toBeVisible();
+    expect(
+      screen.getByRole("progressbar", { name: "Progresso para 12 eventos" }),
+    ).toHaveAttribute("value", "11");
+  });
+
+  it("respeita o catálogo vazio e mantém a medalha oficial do evento", async () => {
+    achievements = {
+      pioneer: true,
+      volunteerEvents: 3,
+      camperEvents: 5,
+      items: [],
+    };
+    medals = releasedMedals;
+    view();
+    await screen.findByRole("button", {
+      name: "Vivência do FAC · 3º FAC de Loanda",
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Da plataforma" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Pioneiro" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("apresenta a medalha oficial no perfil de um participante e esconde a de teste", async () => {
     medals = releasedMedals;
     view();
