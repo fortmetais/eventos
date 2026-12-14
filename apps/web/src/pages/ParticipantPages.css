@@ -1,3 +1,20 @@
+.participant-profile .history-card-link:hover {
+  border-color: var(--purple);
+}
+
+.participant-profile .history-card-link:focus-visible {
+  outline: 3px solid var(--purple);
+  outline-offset: 3px;
+}
+
+.participant-profile .history-card-action {
+  display: block;
+  margin-top: 10px;
+  color: var(--purple);
+  font-size: 13px;
+  font-weight: 600;
+}
+
 @media screen and (max-width: 600px) {
   .participant-page.auth-shell,
   .participant-registration.wizard-shell {

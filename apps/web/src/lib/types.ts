@@ -356,10 +356,11 @@ export interface OwnRegistration {
     kind: "CAMPER" | "VOLUNTEER";
     event: {
       id: string;
+      slug?: string | null;
       name: string;
       startsAt: string;
       endsAt: string;
-      organization: { name: string };
+      organization: { id?: string; slug?: string | null; name: string };
     };
   };
 }

@@ -18,6 +18,7 @@ import { PhotoPicker, type PhotoPickerHandle } from "../components/PhotoPicker";
 import { CityAutocomplete } from "../components/CityAutocomplete";
 import { formatBrazilianPhone } from "../lib/phone";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
+import { profileMeetingDestination } from "../lib/profile-meetings";
 import "./ParticipantPages.css";
 export function Profile() {
   const auth = useAuth();
@@ -277,27 +278,42 @@ export function Profile() {
         <Notice>{registrations.error}</Notice>
       ) : registrations.data?.length ? (
         <div className="history-list">
-          {registrations.data.map((r) => (
-            <section className="panel history-card" key={r.id}>
-              <div className="history-icon">
-                <CalendarDays size={25} />
-              </div>
-              <div>
-                <span className="eyebrow">
-                  {r.campaign.kind === "CAMPER" ? "CAMPISTA" : "SERVO"}
-                  {r.team ? ` · ${r.team.name}` : ""}
-                </span>
-                <h3>{r.campaign.event.name}</h3>
-                <p>{r.campaign.event.organization.name}</p>
-                <p>
-                  {date(r.campaign.event.startsAt)} até{" "}
-                  {date(r.campaign.event.endsAt)}
-                </p>
-                <small>{r.protocol}</small>
-              </div>
-              <Badge status={r.status} />
-            </section>
-          ))}
+          {registrations.data.map((r) => {
+            const destination = profileMeetingDestination(r, auth.access, auth);
+            const action =
+              destination.kind === "overview"
+                ? "Abrir visão geral"
+                : "Ver evento";
+            return (
+              <Link
+                className="panel history-card history-card-link"
+                key={r.id}
+                to={destination.to}
+                aria-label={`${action}: ${r.campaign.event.name}`}
+              >
+                <div className="history-icon">
+                  <CalendarDays size={25} />
+                </div>
+                <div>
+                  <span className="eyebrow">
+                    {r.campaign.kind === "CAMPER" ? "CAMPISTA" : "SERVO"}
+                    {r.team ? ` · ${r.team.name}` : ""}
+                  </span>
+                  <h3>{r.campaign.event.name}</h3>
+                  <p>{r.campaign.event.organization.name}</p>
+                  <p>
+                    {date(r.campaign.event.startsAt)} até{" "}
+                    {date(r.campaign.event.endsAt)}
+                  </p>
+                  <small>{r.protocol}</small>
+                  <span className="history-card-action">
+                    {action} <span aria-hidden="true">→</span>
+                  </span>
+                </div>
+                <Badge status={r.status} />
+              </Link>
+            );
+          })}
         </div>
       ) : (
         <Empty title="Sua história está começando">

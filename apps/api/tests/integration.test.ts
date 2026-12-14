@@ -538,6 +538,12 @@ integration(
       expect(list.body.map((r: { id: string }) => r.id)).toEqual([
         first.registrationId,
       ]);
+      expect(list.body[0].campaign.event).toMatchObject({
+        id: eventA,
+        organization: { id: orgA },
+      });
+      expect(list.body[0].campaign.event).toHaveProperty("slug");
+      expect(list.body[0].campaign.event.organization).toHaveProperty("slug");
       expect(JSON.stringify(list.body)).not.toContain("Medicamento reservado");
       const other = await request(app)
         .get("/api/v1/me/registrations")

@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import { organizationSlugs } from "../../core/organization-addresses.js";
 import { normalizeRegistrationTeam } from "../registrations/registration-team.js";
 export class ProfilesRepository {
   constructor(public db: PrismaClient) {}
@@ -54,10 +55,11 @@ export class ProfilesRepository {
             event: {
               select: {
                 id: true,
+                slug: true,
                 name: true,
                 startsAt: true,
                 endsAt: true,
-                organization: { select: { name: true } },
+                organization: { select: { id: true, name: true } },
               },
             },
           },
@@ -65,6 +67,27 @@ export class ProfilesRepository {
       },
       orderBy: { createdAt: "desc" },
     });
-    return registrations.map(normalizeRegistrationTeam);
+    const organizations = [
+      ...new Set(
+        registrations.map((item) => item.campaign.event.organization.id),
+      ),
+    ];
+    const slugs = await organizationSlugs(this.db, organizations);
+    return registrations.map((item) => {
+      const event = item.campaign.event;
+      return normalizeRegistrationTeam({
+        ...item,
+        campaign: {
+          ...item.campaign,
+          event: {
+            ...event,
+            organization: {
+              ...event.organization,
+              slug: slugs.get(event.organization.id) ?? null,
+            },
+          },
+        },
+      });
+    });
   }
 }

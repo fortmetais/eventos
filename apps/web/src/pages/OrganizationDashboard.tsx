@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { CalendarDays, Users, Church, UserCog } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -34,14 +34,6 @@ export function OrganizationDashboard() {
   );
   const [editing, setEditing] = useState<"profile" | "address" | null>(null);
   const [busy, setBusy] = useState(false);
-  const branchReadOnly = Boolean(
-    organizationContext.authorization &&
-    !organizationContext.authorization.permissions.includes(
-      "registration.read",
-    ) &&
-    hasOrganizationAction(organizationContext, "registration.read") &&
-    !hasOrganizationAction(organizationContext, "registration.decide"),
-  );
   const showRegistrationDashboard = organizationContext.authorization
     ? hasOrganizationAction(organizationContext, "registration.read") &&
       (auth.eventsEnabled ||
@@ -52,13 +44,6 @@ export function OrganizationDashboard() {
         membership.active !== false &&
         registrationDashboardAvailable(auth, membership.role),
       );
-  if (branchReadOnly)
-    return (
-      <Navigate
-        replace
-        to={organizationPath(organization, `/inscricoes${location.search}`)}
-      />
-    );
   return (
     <>
       {showRegistrationDashboard ? (

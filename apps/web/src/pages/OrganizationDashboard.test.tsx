@@ -22,9 +22,15 @@ vi.mock("../lib/hooks", () => ({
   useRemote: () => ({ data: [], loading: false, error: "" }),
 }));
 vi.mock("../components/EventRegistrationDashboard", () => ({
-  EventRegistrationDashboard: () => {
-    mocks.dashboard();
-    return <h2>Dashboard do evento</h2>;
+  EventRegistrationDashboard: (props: { organizationId: string }) => {
+    mocks.dashboard(props);
+    const location = useLocation();
+    return (
+      <>
+        <h2>Dashboard do evento</h2>
+        <p>Contexto do evento: {location.search}</p>
+      </>
+    );
   },
   registrationDashboardAvailable: (_: unknown, role: string) =>
     role !== "HEALTH",
@@ -78,16 +84,23 @@ function show() {
 }
 describe("Entrada da organização por alcance", () => {
   it.each(["TEAM_COORDINATOR", "DEPARTMENT_COORDINATOR"])(
-    "encaminha %s para os inscritos autorizados sem consultar agregados globais",
+    "mantém %s na visão geral com o contexto do evento e sem opções administrativas",
     (role) => {
       mocks.context!.authorization!.scopedRole = role;
       show();
       expect(
         screen.getByText(
-          "Listagem permitida: ?evento=event&campaign=campers&origin=IMPORT",
+          "Contexto do evento: ?evento=event&campaign=campers&origin=IMPORT",
         ),
       ).toBeInTheDocument();
-      expect(mocks.dashboard).not.toHaveBeenCalled();
+      expect(mocks.dashboard).toHaveBeenCalledWith({ organizationId: "org" });
+      expect(screen.queryByText(/Listagem permitida/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Editar informações" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: "Gerenciar funções" }),
+      ).not.toBeInTheDocument();
     },
   );
   it("mantém o dashboard de coordenação geral no evento autorizado", () => {
