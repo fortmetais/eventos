@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CalendarCheck, Medal, RefreshCw, Search } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -56,13 +57,15 @@ type Attendance = {
   dates: string[];
   revision: number;
   canRelease: boolean;
+  medalDesignId: string | null;
+  medalAvailable: boolean;
   items: Attendee[];
 };
 type Editor = Pick<Attendance, "mode" | "revision"> &
   (
     | { type: "day"; attendee: Attendee; day: string }
     | { type: "review"; attendee: Attendee }
-    | { type: "release"; count: number }
+    | { type: "release"; count: number; medalDesignId: string | null }
   );
 type MutationResult = {
   revision: number;
@@ -346,22 +349,40 @@ function ReviewEditor({
 export function EventAttendance() {
   const organizationId = useOrganizationRoute()?.id;
   const { access } = useAuth();
-  if (
-    !access?.account.platformAdmin ||
-    organizationId !== fac2027AttendanceOrganizationId
-  )
+  const [params] = useSearchParams();
+  const eventId =
+    params.get("evento") ??
+    (organizationId === fac2027AttendanceOrganizationId
+      ? fac2027AttendanceEventId
+      : null);
+  const initialKind = params.get("tipo") === "CAMPER" ? "CAMPER" : "VOLUNTEER";
+  if (!access?.account.platformAdmin || !organizationId || !eventId)
     return (
       <Notice>
-        A conferência está disponível para administradores no 3º FAC de Loanda.
+        Abra a conferência de um evento pelo quadro de medalhas na
+        Administração.
       </Notice>
     );
   return (
-    <AttendancePanel key={organizationId} organizationId={organizationId} />
+    <AttendancePanel
+      key={`${organizationId}:${eventId}:${initialKind}`}
+      organizationId={organizationId}
+      eventId={eventId}
+      initialKind={initialKind}
+    />
   );
 }
 
-function AttendancePanel({ organizationId }: { organizationId: string }) {
-  const [kind, setKind] = useState<Kind>("VOLUNTEER");
+function AttendancePanel({
+  organizationId,
+  eventId,
+  initialKind,
+}: {
+  organizationId: string;
+  eventId: string;
+  initialKind: Kind;
+}) {
+  const [kind, setKind] = useState<Kind>(initialKind);
   const [view, setView] = useState<"day" | "review">("day");
   const [selectedDay, setSelectedDay] = useState("");
   const [search, setSearch] = useState("");
@@ -372,7 +393,7 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
   const [feedback, setFeedback] = useState("");
   const inFlight = useRef(false);
   useUnsavedChanges(false, { busy });
-  const base = `/organizations/${organizationId}/events/${fac2027AttendanceEventId}/attendance`;
+  const base = `/organizations/${organizationId}/events/${encodeURIComponent(eventId)}/attendance`;
   const path = `${base}?kind=${kind}`;
   const remote = useRemote<Attendance>(path);
   const attendance = remote.data;
@@ -407,7 +428,9 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
   const stale = Boolean(
     editor &&
     (editor.revision !== attendance?.revision ||
-      editor.mode !== attendance.mode),
+      editor.mode !== attendance.mode ||
+      (editor.type === "release" &&
+        editor.medalDesignId !== (attendance.medalDesignId ?? null))),
   );
   const disabled = busy || remote.loading || Boolean(remote.error);
   const editorNotices = (
@@ -491,7 +514,7 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
   return (
     <div className="event-attendance">
       <PageHeading
-        eyebrow={attendance?.event.name ?? "3º FAC de Loanda"}
+        eyebrow={attendance?.event.name ?? "MEDALHAS DO EVENTO"}
         title="Presença e medalhas"
         action={
           <button
@@ -655,6 +678,7 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
                       revision: attendance.revision,
                       mode: attendance.mode,
                       count: approved,
+                      medalDesignId: attendance.medalDesignId ?? null,
                     })
                   }
                 >
@@ -670,6 +694,8 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
                 ? "Campistas precisam de chegada registrada e presença em pelo menos uma atividade principal a partir da chegada."
                 : "Servos precisam de um turno cumprido ou uma tarefa entregue."}{" "}
               Revise as marcações antes de aprovar.
+              {attendance.medalAvailable === false &&
+                " Aprove o modelo desta categoria no quadro de medalhas antes de liberar."}
               {!testMode &&
                 lastDay &&
                 attendance.today <= lastDay &&
@@ -847,7 +873,7 @@ function AttendancePanel({ organizationId }: { organizationId: string }) {
                 void mutate(
                   "release",
                   "POST",
-                  { kind },
+                  { kind, medalDesignId: editor.medalDesignId },
                   ({ released = 0, skippedDuplicates }) => {
                     const count =
                       released === 1 ? "1 medalha" : `${released} medalhas`;

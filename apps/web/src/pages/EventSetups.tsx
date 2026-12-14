@@ -1,6 +1,6 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { Medal, Plus } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { organizationPath } from "../lib/organization-address";
 import { Link } from "react-router-dom";
@@ -86,6 +86,9 @@ export function EventSetups() {
     organizationContext,
     "event.configure",
   );
+  const canManageMedals =
+    organizationContext.membership?.active &&
+    organizationContext.membership.role === "ORGANIZER";
   const initialDraft = useRef<string | null>(null);
   const currentDraft = JSON.stringify({
     values,
@@ -500,7 +503,7 @@ export function EventSetups() {
                 event={event}
                 draftLabel="Em preparação"
                 actions={
-                  (editable || canViewPublicPage) && (
+                  (editable || canViewPublicPage || canManageMedals) && (
                     <>
                       {editable && (
                         <button
@@ -517,6 +520,17 @@ export function EventSetups() {
                           to={publicEventPath(event)}
                         >
                           Ver página do evento
+                        </Link>
+                      )}
+                      {canManageMedals && event.campaigns.length > 0 && (
+                        <Link
+                          className="button outline"
+                          to={organizationPath(
+                            organization ?? organizationId,
+                            `/medalhas?evento=${reference}`,
+                          )}
+                        >
+                          <Medal size={15} aria-hidden="true" /> Medalhas
                         </Link>
                       )}
                       {canEditForms && auth.volunteerRegistrationsEnabled && (

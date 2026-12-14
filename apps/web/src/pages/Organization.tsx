@@ -22,6 +22,7 @@ import {
   ChevronDown,
   CalendarCheck,
   ClipboardCheck,
+  Medal,
 } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -164,7 +165,7 @@ export function OrganizationLayout() {
     hasOrganizationAction(permissions, action, auth);
   if (scoped && !scope && remoteScope.loading) return <Loading />;
   if (
-    attendancePanelAvailable &&
+    auth.access?.account.platformAdmin &&
     location.pathname.replace(/\/$/, "") === `${base}/presencas` &&
     (!organization || (!membership && !authorization) || remoteScope.error)
   )
@@ -283,9 +284,15 @@ export function OrganizationLayout() {
             </NavLink>
           )}
           {attendancePanelAvailable && (
-            <NavLink to={`${base}/presencas${campaignQuery}`}>
+            <NavLink to={`${base}/presencas`}>
               <ClipboardCheck size={18} aria-hidden="true" />
               Presença e medalhas
+            </NavLink>
+          )}
+          {membership?.active && membership.role === "ORGANIZER" && (
+            <NavLink to={`${base}/medalhas${campaignQuery}`}>
+              <Medal size={18} aria-hidden="true" />
+              Medalhas
             </NavLink>
           )}
           {canOrganizationAction(permissions, "message.manage") && (

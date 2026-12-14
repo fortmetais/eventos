@@ -36,6 +36,8 @@ const releasedMedals = [
     eventName: "3º FAC de Loanda",
     kind: "CAMPER",
     mode: "LIVE",
+    title: "Vivência do FAC",
+    imageUrl: "https://storage.test/campista.webp",
   },
   {
     eventId: "event",
@@ -670,8 +672,12 @@ describe("Medalhas do perfil", () => {
     medals = releasedMedals;
     view();
     const camper = await screen.findByRole("button", {
-      name: "Campista · 3º FAC de Loanda",
+      name: "Vivência do FAC · 3º FAC de Loanda",
     });
+    expect(camper.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://storage.test/campista.webp",
+    );
     expect(
       screen.queryByRole("button", { name: /Servo.*Teste/ }),
     ).not.toBeInTheDocument();

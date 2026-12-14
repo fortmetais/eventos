@@ -93,6 +93,8 @@ model Account {
   attendanceMarks AttendanceDay[] @relation("AttendanceMarker")
   attendanceReviews AttendanceRecord[] @relation("AttendanceReviewer")
   attendanceReleases AttendanceRecord[] @relation("AttendanceReleaser")
+  medalRequests EventMedalWorkflow[]
+  medalDesigns EventMedalDesign[]
 
   @@map("contas")
   @@schema("acesso")
@@ -256,6 +258,7 @@ model Event {
   accessAudits AccessAudit[]
   meetings EventMeeting[]
   attendanceEditions AttendanceEdition[]
+  medalWorkflows EventMedalWorkflow[]
 
   @@index([organizationId, status], map: "eventos_organizacao_situacao_idx")
   @@map("eventos")
@@ -514,15 +517,64 @@ model AttendanceRecord {
   reviewedAt     DateTime? @map("revisado_em") @db.Timestamptz(3)
   releasedBy     String? @map("liberado_por") @db.Uuid
   releasedAt     DateTime? @map("liberado_em") @db.Timestamptz(3)
+  medalDesignId  String? @map("modelo_medalha_id") @db.Uuid
   edition        AttendanceEdition @relation(fields: [editionId], references: [id], onDelete: Restrict, map: "conferencias_participantes_conferencia_fk")
   registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Restrict, map: "conferencias_participantes_inscricao_fk")
   reviewer       Account? @relation("AttendanceReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict, map: "conferencias_participantes_revisor_fk")
   releaser       Account? @relation("AttendanceReleaser", fields: [releasedBy], references: [id], onDelete: Restrict, map: "conferencias_participantes_liberador_fk")
+  medalDesign    EventMedalDesign? @relation(fields: [medalDesignId], references: [id], onDelete: Restrict, map: "conferencias_participantes_medalha_fk")
   days           AttendanceDay[]
 
   @@id([editionId, registrationId], map: "conferencias_participantes_pk")
   @@index([registrationId], map: "conferencias_participantes_inscricao_idx")
+  @@index([medalDesignId], map: "conferencias_participantes_medalha_idx")
   @@map("conferencias_participantes")
+  @@schema("eventos")
+}
+
+model EventMedalWorkflow {
+  id                String @id(map: "fluxos_medalha_pk") @default(uuid()) @map("fluxo_id") @db.Uuid
+  eventId           String @map("evento_id") @db.Uuid
+  kind              CampaignKind @map("publico")
+  status            String @map("situacao")
+  requestType       String @map("tipo_pedido")
+  title             String @map("titulo")
+  brief             String @map("orientacoes")
+  feedback          String? @map("retorno")
+  round             Int @default(1) @map("rodada")
+  revision          Int @default(0) @map("revisao")
+  publishedDesignId String? @map("modelo_publicado_id") @db.Uuid
+  createdBy         String @map("criado_por") @db.Uuid
+  createdAt         DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("atualizado_em") @db.Timestamptz(3)
+  event             Event @relation(fields: [eventId], references: [id], onDelete: Restrict, map: "fluxos_medalha_evento_fk")
+  creator           Account @relation(fields: [createdBy], references: [id], onDelete: Restrict, map: "fluxos_medalha_criador_fk")
+  designs           EventMedalDesign[] @relation("MedalWorkflowDesigns")
+  publishedDesign   EventMedalDesign? @relation("MedalWorkflowPublication", fields: [id, publishedDesignId], references: [workflowId, id], onDelete: NoAction, onUpdate: NoAction, map: "fluxos_medalha_publicacao_fk")
+
+  @@unique([eventId, kind], map: "fluxos_medalha_evento_publico_uk")
+  @@index([status, updatedAt], map: "fluxos_medalha_situacao_atualizado_idx")
+  @@map("fluxos_medalha")
+  @@schema("eventos")
+}
+
+model EventMedalDesign {
+  id           String @id(map: "modelos_medalha_pk") @default(uuid()) @map("modelo_id") @db.Uuid
+  workflowId   String @map("fluxo_id") @db.Uuid
+  round        Int @map("rodada")
+  source       String @map("origem")
+  label        String @map("rotulo")
+  storageKey   String @unique(map: "modelos_medalha_chave_uk") @map("chave_arte")
+  createdBy    String @map("criado_por") @db.Uuid
+  createdAt    DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  workflow     EventMedalWorkflow @relation("MedalWorkflowDesigns", fields: [workflowId], references: [id], onDelete: Restrict, map: "modelos_medalha_fluxo_fk")
+  creator      Account @relation(fields: [createdBy], references: [id], onDelete: Restrict, map: "modelos_medalha_criador_fk")
+  publications EventMedalWorkflow[] @relation("MedalWorkflowPublication")
+  awards       AttendanceRecord[]
+
+  @@unique([workflowId, id], map: "modelos_medalha_fluxo_modelo_uk")
+  @@index([workflowId, round], map: "modelos_medalha_fluxo_rodada_idx")
+  @@map("modelos_medalha")
   @@schema("eventos")
 }
 

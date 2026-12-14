@@ -1,7 +1,7 @@
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Eye, ClipboardList } from "lucide-react";
+import { Plus, Eye, ClipboardList, Medal } from "lucide-react";
 import { useOrganization } from "./Organization";
 import { organizationPath } from "../lib/organization-address";
 import { useRemote } from "../lib/hooks";
@@ -82,6 +82,9 @@ function FullManageEvents() {
     organizationContext,
     "event.configure",
   );
+  const canManageMedals =
+    organizationContext.membership?.active &&
+    organizationContext.membership.role === "ORGANIZER";
   const initialDraft = useRef<string | null>(null);
   const currentDraft = JSON.stringify({ values, departments, removeMobile });
   useEffect(() => {
@@ -364,6 +367,17 @@ function FullManageEvents() {
                       >
                         Mensagem de aceite
                       </Link>
+                      {canManageMedals && event.campaigns.length > 0 && (
+                        <Link
+                          className="button outline"
+                          to={organizationPath(
+                            organization ?? organizationId,
+                            `/medalhas?evento=${reference}`,
+                          )}
+                        >
+                          <Medal size={15} aria-hidden="true" /> Medalhas
+                        </Link>
+                      )}
                       {event.status === "PUBLISHED" && (
                         <Link
                           className="button outline"

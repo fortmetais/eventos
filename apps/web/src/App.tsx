@@ -129,6 +129,12 @@ const MeetingDetail = lazy(() =>
 const EventAttendance = lazy(() =>
   import("./pages/EventAttendance").then((m) => ({ default: m.EventAttendance })),
 );
+const OrganizationMedals = lazy(() =>
+  import("./pages/EventMedals").then((m) => ({ default: m.OrganizationMedals })),
+);
+const AdminMedals = lazy(() =>
+  import("./pages/EventMedals").then((m) => ({ default: m.AdminMedals })),
+);
 const Health = lazy(() =>
   import("./pages/Health").then((m) => ({ default: m.Health })),
 );
@@ -227,6 +233,14 @@ export function App() {
                 }
               />
               <Route
+                path="admin/medalhas"
+                element={
+                  <Protected admin>
+                    <AdminMedals />
+                  </Protected>
+                }
+              />
+              <Route
                 path="acessos"
                 element={
                   <Protected>
@@ -300,6 +314,7 @@ export function App() {
                   element={<RegistrationInvitations />}
                 />
                 <Route path="mensagens" element={<EventMessages />} />
+                <Route path="medalhas" element={<OrganizationMedals />} />
                 <Route path="reunioes" element={<Meetings />} />
                 <Route path="reunioes/:meetingId" element={<MeetingDetail />} />
                 <Route

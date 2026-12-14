@@ -1,0 +1,318 @@
+.medal-workspace {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.medal-workspace > .text-button {
+  justify-self: start;
+}
+.medal-workspace .page-heading {
+  margin-bottom: 0;
+}
+.medal-workspace-tools {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  padding: 16px 20px;
+}
+.medal-workspace-tools--admin {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.7fr) auto;
+}
+.medal-workspace .field,
+.medal-dialog-flow .field {
+  margin: 0;
+  min-width: 0;
+}
+.medal-workspace-tools .button,
+.medal-workspace-views .button,
+.medal-workflow-item .button,
+.medal-workspace-pagination .button,
+.medal-dialog-flow .button {
+  min-height: 44px;
+}
+.medal-workspace-views,
+.medal-workspace-pagination {
+  flex-wrap: wrap;
+}
+.medal-workspace-pagination {
+  justify-content: center;
+}
+.medal-workspace-pagination span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.medal-workflow-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.medal-workflow-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 240px) auto;
+  gap: 12px 20px;
+  align-items: center;
+  padding: 16px 20px;
+}
+.medal-workflow-item + .medal-workflow-item {
+  border-top: 1px solid var(--border);
+}
+.medal-workflow-item h3,
+.medal-board-card h2,
+.medal-dialog-flow h3 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.medal-workflow-item p,
+.medal-board-card p,
+.medal-approved-detail p,
+.medal-brief p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+.medal-workflow-item small,
+.medal-board-date,
+.medal-dialog-identity > span,
+.medal-design-option small {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.medal-workflow-status,
+.medal-board-approved {
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
+  padding: 4px 9px;
+  border-radius: 8px;
+  color: #704900;
+  background: #fff4da;
+  font-size: 0.76rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.medal-workflow-status--org_review {
+  color: #254b9b;
+  background: #eaf2ff;
+}
+.medal-workflow-status--admin_changes,
+.medal-workflow-status--org_changes {
+  color: #89354b;
+  background: #fff0f3;
+}
+.medal-workflow-status--approved,
+.medal-board-approved {
+  color: #126642;
+  background: #e8f6ee;
+}
+.medal-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 14px;
+}
+.medal-board-card {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+}
+.medal-board-card > .button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.medal-board-date,
+.medal-board-approved {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.medal-dialog-flow {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.medal-form-grid,
+.medal-event-context {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+.medal-event-context {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 0;
+  padding: 12px;
+}
+.medal-event-context dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+.medal-event-context dd {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  font-size: 0.88rem;
+}
+.medal-full-row {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.medal-dialog-identity {
+  display: grid;
+  gap: 5px;
+}
+.medal-dialog-identity > .medal-workflow-status {
+  margin-top: 2px;
+}
+.medal-brief p {
+  white-space: pre-line;
+}
+.medal-approved-detail {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.medal-design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+  gap: 10px;
+}
+.medal-design-grid:empty {
+  display: none;
+}
+.medal-design-option {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.medal-design-image {
+  display: grid;
+  place-items: center;
+  align-self: start;
+  width: min(100%, 150px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--background, #f5f6fa);
+  overflow: hidden;
+}
+.medal-design-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.medal-image-placeholder {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 4px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.67rem;
+  line-height: 1.3;
+}
+.medal-reload-preview {
+  font-size: inherit;
+  line-height: 1.2;
+}
+.medal-candidates {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.medal-candidates legend {
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.medal-design-select {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.medal-design-select input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.medal-remove {
+  align-self: start;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+}
+.medal-decision-form {
+  border-top: 1px solid var(--border);
+  padding-top: 15px;
+}
+.medal-template {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 200px);
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.medal-template canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.medal-action {
+  justify-self: start;
+}
+@media (max-width: 800px) {
+  .medal-workspace-tools--admin {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .medal-workflow-item {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .medal-workflow-item > div {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 460px) {
+  .medal-workspace-tools,
+  .medal-workflow-item,
+  .medal-form-grid,
+  .medal-event-context {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .medal-template {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .medal-template canvas {
+    grid-row: 1;
+    width: min(100%, 180px);
+    justify-self: center;
+  }
+  .medal-workspace-tools,
+  .medal-workflow-item {
+    padding: 12px;
+  }
+  .medal-workspace-views > .button {
+    flex: 1 1 100%;
+  }
+  .medal-action {
+    justify-self: stretch;
+  }
+}

@@ -93,6 +93,8 @@ import { RegistrationAccountInvitationsService } from "./modules/registrations/r
 import { registrationAccountInvitationsRoutes } from "./modules/registrations/registration-account-invitations.routes.js";
 import { EventAttendanceService } from "./modules/event-attendance/event-attendance.service.js";
 import { eventAttendanceRoutes } from "./modules/event-attendance/event-attendance.routes.js";
+import { EventMedalsService } from "./modules/event-medals/event-medals.service.js";
+import { eventMedalsRoutes } from "./modules/event-medals/event-medals.routes.js";
 
 export function createApp(
   dependencies: {
@@ -143,6 +145,7 @@ export function createApp(
   const eventAttendance = new EventAttendanceService(db, {
     ...dependencies.eventAttendance,
     live: dependencies.eventAttendance?.live ?? config.EVENT_ATTENDANCE_LIVE,
+    storage: dependencies.storage ?? privateStorage,
   });
   const eventManagementEnabled =
     dependencies.eventManagementEnabled ?? config.EVENT_MANAGEMENT_ENABLED;
@@ -439,6 +442,16 @@ export function createApp(
     ),
   );
   app.use("/api/v1", eventAttendanceRoutes(eventAttendance, auth, limit));
+  app.use(
+    "/api/v1",
+    eventMedalsRoutes(
+      new EventMedalsService(db, dependencies.storage ?? privateStorage),
+      db,
+      auth,
+      limit,
+      accessOptions,
+    ),
+  );
   app.get("/api/v1/readiness", async (_req, res) => {
     try {
       await Promise.all([

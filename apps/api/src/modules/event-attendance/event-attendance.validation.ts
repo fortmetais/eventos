@@ -45,5 +45,10 @@ export const reviewAttendanceInput = z
   );
 
 export const releaseAttendanceInput = z
-  .object({ revision, mode, kind: attendanceKind })
+  .object({
+    revision,
+    mode,
+    kind: attendanceKind,
+    medalDesignId: z.uuid().nullish(),
+  })
   .strict();

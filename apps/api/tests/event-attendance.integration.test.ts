@@ -300,6 +300,124 @@ const url = process.env.TEST_EVENT_ATTENDANCE_DATABASE_URL;
           select: { status: true },
         }),
       ).resolves.toEqual({ status: "APPROVED" });
+
+      const workflow = await db.eventMedalWorkflow.create({
+        data: {
+          eventId: event.id,
+          kind: "CAMPER",
+          requestType: "SUBMIT",
+          status: "ADMIN_REVIEW",
+          title: "Medalha de participação",
+          brief: "Arte oficial do evento",
+          createdBy: actor.id,
+        },
+      });
+      const design = await db.eventMedalDesign.create({
+        data: {
+          workflowId: workflow.id,
+          round: 1,
+          source: "ORGANIZATION",
+          label: "Campista — edição de teste",
+          storageKey: "medals/campista.webp",
+          createdBy: actor.id,
+        },
+      });
+      await db.eventMedalWorkflow.update({
+        where: { id: workflow.id },
+        data: {
+          status: "APPROVED",
+          publishedDesignId: design.id,
+        },
+      });
+      const official = new EventAttendanceService(db, {
+        live: true,
+        now: () => new Date("2027-02-10T12:00:00Z"),
+        storage: {
+          upload: async () => {},
+          remove: async () => {},
+          signedUrl: async (key) => `https://storage.test/${key}`,
+        },
+      });
+      const officialCampers = await official.list(target, { kind: "CAMPER" });
+      expect(officialCampers).toMatchObject({
+        mode: "LIVE",
+        revision: 0,
+        medalDesignId: design.id,
+        medalAvailable: true,
+        canRelease: false,
+      });
+      expect(await official.list(target, { kind: "VOLUNTEER" })).toMatchObject({
+        medalAvailable: false,
+        canRelease: false,
+      });
+      await expect(official.medals(participant.id, false)).resolves.toEqual([]);
+
+      const mark = await official.mark(
+        target,
+        actor.id,
+        campista.id,
+        firstDay,
+        { ...arrival, mode: "LIVE", participation: true, revision: 0 },
+      );
+      const checked = await official.review(target, actor.id, campista.id, {
+        ...approve,
+        mode: "LIVE",
+        revision: mark.revision,
+      });
+      const releaseBody = {
+        mode: "LIVE",
+        kind: "CAMPER",
+        revision: checked.revision,
+      };
+      await expect(
+        official.release(target, actor.id, {
+          ...releaseBody,
+          medalDesignId: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        official.release(target, actor.id, {
+          ...releaseBody,
+          medalDesignId: design.id,
+        }),
+      ).resolves.toMatchObject({ released: 1 });
+
+      const updatedDesign = await db.eventMedalDesign.create({
+        data: {
+          workflowId: workflow.id,
+          round: 2,
+          source: "ADMIN",
+          label: "Arte nova",
+          storageKey: "medals/campista-nova.webp",
+          createdBy: actor.id,
+        },
+      });
+      await db.eventMedalWorkflow.update({
+        where: { id: workflow.id },
+        data: { publishedDesignId: updatedDesign.id, round: 2 },
+      });
+      await expect(
+        official.medals(participant.id, false),
+      ).resolves.toMatchObject([
+        {
+          eventId: event.id,
+          kind: "CAMPER",
+          mode: "LIVE",
+          title: design.label,
+          imageUrl: "https://storage.test/medals/campista.webp",
+        },
+      ]);
+      await expect(official.medals(actor.id, true)).resolves.toEqual([]);
+      await expect(
+        service.medals(participant.id, false),
+      ).resolves.toMatchObject([
+        {
+          eventId: event.id,
+          kind: "CAMPER",
+          mode: "LIVE",
+          title: design.label,
+        },
+      ]);
     });
   },
 );

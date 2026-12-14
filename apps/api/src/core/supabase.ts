@@ -86,6 +86,7 @@ export const resolveSupabaseIdentity: IdentityResolver = async (token) => {
 export interface PrivateStorage {
   upload(key: string, buffer: Buffer): Promise<void>;
   signedUrl(key: string): Promise<string>;
+  signedUrls?(keys: string[]): Promise<Map<string, string>>;
   remove(key: string): Promise<void>;
 }
 async function requirePrivateBucket() {
@@ -120,6 +121,18 @@ export const privateStorage: PrivateStorage = {
     if (error || !data)
       throw new AppError(503, "Foto indisponível no momento.");
     return data.signedUrl;
+  },
+  async signedUrls(keys) {
+    await requirePrivateBucket();
+    const { data, error } = await supabaseAdmin()
+      .storage.from(config.SUPABASE_PRIVATE_BUCKET)
+      .createSignedUrls(keys, 120);
+    if (error) throw new AppError(503, "Imagens indisponíveis no momento.");
+    const urls = new Map<string, string>();
+    for (const { path, signedUrl, error: objectError } of data) {
+      if (path && signedUrl && !objectError) urls.set(path, signedUrl);
+    }
+    return urls;
   },
   async remove(key) {
     const { error } = await supabaseAdmin()

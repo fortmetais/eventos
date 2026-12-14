@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Users, ShieldCheck } from "lucide-react";
+import { Medal, Plus, Users, ShieldCheck } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
 import { useRemote } from "../lib/hooks";
@@ -50,6 +50,10 @@ export function PlatformAdmin() {
         title="Organizações e paróquias"
         action={
           <div className="button-row">
+            <Link className="button outline" to="/admin/medalhas">
+              <Medal size={17} aria-hidden="true" />
+              Medalhas dos eventos
+            </Link>
             {auth.access?.accessManagement?.available && (
               <Link className="button outline" to="/admin/acessos">
                 <ShieldCheck size={17} />

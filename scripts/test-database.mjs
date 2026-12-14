@@ -131,6 +131,7 @@ try {
     TEST_ACCESS_MANAGEMENT_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_scoped_access_tests?schema=acesso`,
     TEST_MEETINGS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_meetings_tests?schema=acesso`,
     TEST_EVENT_ATTENDANCE_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_event_attendance_tests?schema=acesso`,
+    TEST_EVENT_MEDALS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_event_medals_tests?schema=acesso`,
     TEST_REGISTRATION_INVITATIONS_DATABASE_URL: `postgresql://fac_test@127.0.0.1:${port}/fac_registration_invitations_tests?schema=acesso`,
   };
   run(binary("psql"), [
@@ -662,6 +663,33 @@ try {
       "ON_ERROR_STOP=1",
       "-f",
       join(root, "database/manual/32_conferencia_presenca_medalhas.sql"),
+    ]);
+  run(binary("psql"), [
+    "-h",
+    "127.0.0.1",
+    "-p",
+    String(port),
+    "-U",
+    "fac_test",
+    "-d",
+    "postgres",
+    "-c",
+    "CREATE DATABASE fac_event_medals_tests TEMPLATE fac_event_import_tests",
+  ]);
+  for (let attempt = 0; attempt < 2; attempt++)
+    run(binary("psql"), [
+      "-h",
+      "127.0.0.1",
+      "-p",
+      String(port),
+      "-U",
+      "fac_test",
+      "-d",
+      "fac_event_medals_tests",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-f",
+      join(root, "database/manual/33_fluxos_medalhas_eventos.sql"),
     ]);
   run(
     process.execPath,

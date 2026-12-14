@@ -129,14 +129,14 @@ describe("Acesso ao piloto de conferência", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it("devolve uma lista vazia para a conta comum com o piloto ativo", async () => {
+  it("mantém a consulta do perfil disponível durante a instalação para uma conta comum", async () => {
     const { server, queryRaw } = testApp();
     await server.get("/api/v1/me/event-medals").expect(401);
     await server
       .get("/api/v1/me/event-medals")
       .set("Authorization", "Bearer teste")
       .expect(200, []);
-    expect(queryRaw).not.toHaveBeenCalled();
+    expect(queryRaw).toHaveBeenCalledTimes(1);
   });
 
   it("mantém a consulta do perfil disponível para administrador durante a instalação", async () => {

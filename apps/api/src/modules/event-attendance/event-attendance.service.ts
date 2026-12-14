@@ -1,5 +1,8 @@
 import { Prisma, type CampaignKind, type PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import { eventMedalCatalogReady } from "../../core/event-medal-catalog.js";
+import type { PrivateStorage } from "../../core/supabase.js";
+import { medalImageUrl } from "../event-medals/event-medal-art.js";
 import {
   attendanceDate,
   attendanceQuery,
@@ -115,8 +118,9 @@ function assertUnreleased(
 
 export class EventAttendanceService {
   private readonly mode: AttendanceMode;
-  private readonly targetEventId: string;
+  private readonly pilotEventId: string;
   private readonly clock: () => Date;
+  private readonly storage?: PrivateStorage;
 
   constructor(
     private readonly db: PrismaClient,
@@ -124,11 +128,13 @@ export class EventAttendanceService {
       live?: boolean;
       eventId?: string;
       now?: () => Date;
+      storage?: PrivateStorage;
     } = {},
   ) {
     this.mode = options.live ? "LIVE" : "TEST";
-    this.targetEventId = options.eventId ?? facAttendanceEventId;
+    this.pilotEventId = options.eventId ?? facAttendanceEventId;
     this.clock = options.now ?? (() => new Date());
+    this.storage = options.storage;
   }
 
   async ready(tx: Transaction = this.db) {
@@ -140,11 +146,6 @@ export class EventAttendanceService {
   }
 
   private async event(tx: Transaction, target: Target, lock: boolean) {
-    assert(
-      target.eventId === this.targetEventId,
-      404,
-      "Conferência de presença indisponível para este evento.",
-    );
     if (lock) {
       await tx.$queryRaw`
         SELECT evento_id FROM eventos.eventos
@@ -175,7 +176,21 @@ export class EventAttendanceService {
       503,
       "A conferência de presença ainda não está disponível.",
     );
-    return event;
+    const legacyEvent = event.id === this.pilotEventId;
+    const pilot = this.mode === "TEST" && legacyEvent;
+    const catalogReady = await eventMedalCatalogReady(tx);
+    const designs = catalogReady
+      ? await tx.eventMedalWorkflow.findMany({
+          where: { eventId: event.id, publishedDesignId: { not: null } },
+          select: { kind: true, publishedDesignId: true },
+        })
+      : [];
+    assert(
+      legacyEvent || designs.length,
+      404,
+      "A conferência fica disponível quando o evento tem um modelo de medalha aprovado.",
+    );
+    return { event, pilot, designs };
   }
 
   private async edition(tx: Transaction, eventId: string) {
@@ -308,7 +323,11 @@ export class EventAttendanceService {
     const { kind } = attendanceQuery.parse(query);
     return this.db.$transaction(
       async (tx) => {
-        const event = await this.event(tx, target, false);
+        const { event, pilot, designs } = await this.event(tx, target, false);
+        const medalDesignId =
+          designs.find((design) => design.kind === kind)?.publishedDesignId ??
+          null;
+        const medalAvailable = pilot || medalDesignId !== null;
         const edition = await this.edition(tx, event.id);
         const dates = attendanceDates(event.startsAt, event.endsAt);
         const today = dayInBrazil.format(this.clock());
@@ -351,7 +370,10 @@ export class EventAttendanceService {
           dates,
           today,
           revision: edition?.revision ?? 0,
+          medalDesignId,
+          medalAvailable,
           canRelease:
+            medalAvailable &&
             this.canRelease(today, event.endsAt) &&
             items.some(
               (item) =>
@@ -378,7 +400,7 @@ export class EventAttendanceService {
     const input = markAttendanceInput.parse(body);
     this.assertMode(input.mode);
     return this.db.$transaction(async (tx) => {
-      const event = await this.event(tx, target, true);
+      const { event } = await this.event(tx, target, true);
       assert(
         dateText >= calendarDay(event.startsAt) &&
           dateText <= calendarDay(event.endsAt),
@@ -424,6 +446,7 @@ export class EventAttendanceService {
       const date = new Date(`${dateText}T00:00:00Z`);
       await tx.attendanceRecord.upsert({
         where: { editionId_registrationId: key },
+        select: { registrationId: true },
         create: key,
         update: {
           review: null,
@@ -474,7 +497,7 @@ export class EventAttendanceService {
     const input = reviewAttendanceInput.parse(body);
     this.assertMode(input.mode);
     return this.db.$transaction(async (tx) => {
-      const event = await this.event(tx, target, true);
+      const { event } = await this.event(tx, target, true);
       const edition = await this.writeEdition(tx, event.id, input.revision);
       const { kind, record } = await this.registration(
         tx,
@@ -506,6 +529,7 @@ export class EventAttendanceService {
       };
       await tx.attendanceRecord.upsert({
         where: { editionId_registrationId: key },
+        select: { registrationId: true },
         create: { ...key, ...values },
         update: values,
       });
@@ -524,10 +548,29 @@ export class EventAttendanceService {
   }
 
   async release(target: Target, actorId: string, body: unknown) {
-    const { kind, mode, revision } = releaseAttendanceInput.parse(body);
+    const {
+      kind,
+      mode,
+      revision,
+      medalDesignId: expectedDesignId,
+    } = releaseAttendanceInput.parse(body);
     this.assertMode(mode);
     return this.db.$transaction(async (tx) => {
-      const event = await this.event(tx, target, true);
+      const { event, pilot, designs } = await this.event(tx, target, true);
+      const medalDesignId =
+        designs.find((design) => design.kind === kind)?.publishedDesignId ??
+        null;
+      assert(
+        pilot || medalDesignId,
+        422,
+        "Aprove um modelo no quadro de medalhas para esta ficha.",
+      );
+      assert(
+        (expectedDesignId ?? null) === medalDesignId,
+        409,
+        "O modelo aprovado mudou. Atualize a conferência antes de liberar.",
+        "ATTENDANCE_REVISION_CONFLICT",
+      );
       const now = this.clock();
       assert(
         this.canRelease(dayInBrazil.format(now), event.endsAt),
@@ -581,7 +624,11 @@ export class EventAttendanceService {
           releasedAt: null,
           review: "APPROVED",
         },
-        data: { releasedAt: now, releasedBy: actorId },
+        data: {
+          releasedAt: now,
+          releasedBy: actorId,
+          ...(medalDesignId && { medalDesignId }),
+        },
       });
       return {
         revision: await this.auditedChange(
@@ -591,7 +638,7 @@ export class EventAttendanceService {
           actorId,
           "EVENT_ATTENDANCE_RELEASED",
           event.id,
-          { kind, count, skippedDuplicates },
+          { kind, count, skippedDuplicates, medalDesignId },
         ),
         released: count,
         skippedDuplicates,
@@ -600,40 +647,87 @@ export class EventAttendanceService {
   }
 
   async medals(accountId: string, platformAdmin: boolean) {
-    if (this.mode === "TEST" && !platformAdmin) return [];
     if (!(await this.ready())) return [];
-    const rows = await this.db.attendanceRecord.findMany({
+    const catalogReady = await eventMedalCatalogReady(this.db);
+    const showTest = this.mode === "TEST" && platformAdmin;
+    const args = {
       where: {
         releasedAt: { not: null },
         review: "APPROVED",
-        registration: { accountId, campaign: { eventId: this.targetEventId } },
+        registration: { accountId },
         edition: {
-          eventId: this.targetEventId,
-          mode: this.mode,
+          ...(!catalogReady && { eventId: this.pilotEventId }),
+          mode: showTest ? { in: ["LIVE", "TEST"] } : "LIVE",
           event: { organization: { active: true } },
         },
       },
       select: {
         releasedAt: true,
-        edition: { select: { event: { select: { id: true, name: true } } } },
-        registration: { select: { campaign: { select: { kind: true } } } },
+        edition: {
+          select: { mode: true, event: { select: { id: true, name: true } } },
+        },
+        registration: {
+          select: { campaign: { select: { eventId: true, kind: true } } },
+        },
       },
-      orderBy: { releasedAt: "asc" },
-    });
-    const seen = new Set<CampaignKind>();
-    return rows.flatMap((row) => {
-      const { kind } = row.registration.campaign;
-      if (!row.releasedAt || seen.has(kind)) return [];
-      seen.add(kind);
+      orderBy: { releasedAt: "desc" },
+    } satisfies Prisma.AttendanceRecordFindManyArgs;
+    const rows = catalogReady
+      ? await this.db.attendanceRecord.findMany({
+          ...args,
+          select: {
+            ...args.select,
+            medalDesign: {
+              select: {
+                label: true,
+                storageKey: true,
+                workflow: { select: { eventId: true, kind: true } },
+              },
+            },
+          },
+        })
+      : (await this.db.attendanceRecord.findMany(args)).map((row) => ({
+          ...row,
+          medalDesign: null,
+        }));
+    const seen = new Set<string>();
+    const medals = rows.flatMap((row) => {
+      const { eventId, kind } = row.registration.campaign;
+      const mode = row.edition.mode;
+      if (mode !== "LIVE" && (mode !== "TEST" || !showTest)) return [];
+      const key = `${eventId}:${kind}:${mode}`;
+      const design = row.medalDesign;
+      const legacyArtwork = !design && eventId === this.pilotEventId;
+      if (!row.releasedAt || eventId !== row.edition.event.id || seen.has(key))
+        return [];
+      if (
+        design
+          ? design.workflow.eventId !== eventId || design.workflow.kind !== kind
+          : !legacyArtwork
+      )
+        return [];
+      seen.add(key);
       return [
         {
-          eventId: row.edition.event.id,
+          eventId,
           eventName: row.edition.event.name,
           kind,
-          mode: this.mode,
+          mode,
           releasedAt: row.releasedAt,
+          title: design?.label,
+          storageKey: design?.storageKey,
+          legacyArtwork,
         },
       ];
     });
+    return Promise.all(
+      medals.map(async ({ storageKey, ...medal }) => ({
+        ...medal,
+        imageUrl:
+          storageKey && this.storage
+            ? await medalImageUrl(this.storage, storageKey)
+            : null,
+      })),
+    );
   }
 }

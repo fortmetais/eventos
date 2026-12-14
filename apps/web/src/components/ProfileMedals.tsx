@@ -7,6 +7,8 @@ import {
 } from "react";
 import { useDisclosureDismiss } from "../lib/useDisclosureDismiss";
 import { useRemote } from "../lib/hooks";
+import { Medal } from "lucide-react";
+import { fac2027AttendanceEventId } from "../lib/event-attendance";
 
 const adminMedal = new URL(
   "../assets/medalha-administrador.webp",
@@ -18,6 +20,9 @@ type EventMedal = {
   eventName: string;
   kind: "VOLUNTEER" | "CAMPER";
   mode: "LIVE" | "TEST";
+  title?: string;
+  imageUrl?: string | null;
+  legacyArtwork?: boolean;
 };
 
 type Disclosure = { medalId: string; pinned: boolean } | null;
@@ -59,22 +64,37 @@ export function ProfileMedals({ platformAdmin }: { platformAdmin: boolean }) {
             description="Medalha concedida aos administradores da plataforma."
           />
         )}
-        {medals.map(({ eventId, eventName, kind, mode }) => {
-          const medal = eventMedals[kind];
-          const medalId = `${eventId}:${kind}:${mode}`;
-          return (
-            <ProfileMedal
-              key={medalId}
-              medalId={medalId}
-              disclosure={disclosure}
-              setDisclosure={setDisclosure}
-              label={`${medal.name} · ${eventName}`}
-              image={medal.image}
-              description={medal.description}
-              test={mode === "TEST"}
-            />
-          );
-        })}
+        {medals.map(
+          ({
+            eventId,
+            eventName,
+            kind,
+            mode,
+            title,
+            imageUrl,
+            legacyArtwork,
+          }) => {
+            const medal = eventMedals[kind];
+            const medalId = `${eventId}:${kind}:${mode}`;
+            return (
+              <ProfileMedal
+                key={medalId}
+                medalId={medalId}
+                disclosure={disclosure}
+                setDisclosure={setDisclosure}
+                label={`${title || medal.name} · ${eventName}`}
+                image={
+                  imageUrl ??
+                  ((legacyArtwork ?? eventId === fac2027AttendanceEventId)
+                    ? medal.image
+                    : null)
+                }
+                description={medal.description}
+                test={mode === "TEST"}
+              />
+            );
+          },
+        )}
       </div>
     </section>
   );
@@ -93,7 +113,7 @@ function ProfileMedal({
   disclosure: Disclosure;
   setDisclosure: Dispatch<SetStateAction<Disclosure>>;
   label: string;
-  image: string;
+  image: string | null;
   description: string;
   test?: boolean;
 }) {
@@ -147,7 +167,11 @@ function ProfileMedal({
           )
         }
       >
-        <img src={image} width={56} height={56} alt="" />
+        {image ? (
+          <img src={image} width={56} height={56} alt="" />
+        ) : (
+          <Medal size={42} aria-hidden="true" />
+        )}
         {test && <span className="profile-medal-test">Teste</span>}
       </button>
       <div
