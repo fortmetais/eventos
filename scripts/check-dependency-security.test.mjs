@@ -76,6 +76,8 @@ for (const [name, version] of [
   ["multer", "2.4.0"],
   ["nodemailer", "10.1.3"],
   ["nodemailer", "10.6.4"],
+  ["nodemailer", "10.6.5"],
+  ["nodemailer", "10.6.6"],
   ["unzipper", "0.10.14"],
   ["unzipper", "0.12.3"],
   ["unzipper", "0.12.4"],
@@ -113,6 +115,26 @@ test("recusa instalação antiga mesmo quando o lockfile está corrigido", () =>
   data.installed["express-rate-limit"].version = "8.7.1";
   assert.throws(() => verify(data), /express-rate-limit instalado está abaixo/);
 });
+
+for (const version of ["10.6.5", "10.6.6"])
+  test(`recusa nodemailer ${version} instalado com lockfile corrigido`, () => {
+    const data = fixture();
+    data.installed.nodemailer.version = version;
+    assert.throws(() => verify(data), /nodemailer instalado está abaixo/);
+  });
+
+for (const version of ["10.6.5", "10.6.6"])
+  test(`recusa nodemailer ${version} aninhado no lockfile com pacote principal corrigido`, () => {
+    const data = fixture();
+    data.lock.packages["apps/api/node_modules/parent/node_modules/nodemailer"] =
+      {
+        version,
+      };
+    assert.throws(
+      () => verify(data),
+      /Atualize nodemailer: apps\/api\/node_modules\/parent/,
+    );
+  });
 
 test("recusa uma versão instalada segura que diverge do lockfile", () => {
   const data = fixture();
@@ -239,6 +261,18 @@ test("bloqueia cópia instalada aninhada antiga com lockfile e pacote principal 
     /apps\/api\/node_modules\/exceljs\/node_modules\/unzipper instalado contém versão vulnerável/,
   );
 });
+
+for (const version of ["10.6.5", "10.6.6"])
+  test(`bloqueia cópia física aninhada de nodemailer ${version} mesmo com lockfile corrigido`, () => {
+    const data = installedFixture();
+    const path = "apps/api/node_modules/parent/node_modules/nodemailer";
+    data.lock.packages[path] = { version: securityFloors.nodemailer };
+    writePackage(join(data.local, path), "nodemailer", version);
+    assert.throws(
+      () => verifyInstalledDependencyCopies(data.lock, data.root),
+      /nodemailer instalado contém versão vulnerável/,
+    );
+  });
 
 for (const [name, version] of [
   ["vite", "8.3.6"],
@@ -397,6 +431,89 @@ test("bloqueia ausência do UUID no lockfile", () => {
 const apiRequire = createRequire(
   new URL("../apps/api/package.json", import.meta.url),
 );
+
+test("nodemailer não entrega a um domínio escondido por um segundo @ sem vírgula", async () => {
+  // GHSA-2rr7-3r8j-j22f: o domínio final não pode virar nome de exibição.
+  const nodemailer = apiRequire("nodemailer");
+  const transporter = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+  try {
+    for (const to of [
+      "user@outside.example @allowed.example",
+      "user@outside.example\u00a0@allowed.example",
+      "user@outside.example(comentario)@allowed.example",
+      'user@outside.example "@allowed.example"',
+      "<user@outside.example> @allowed.example",
+    ]) {
+      const result = await transporter.sendMail({
+        from: "organizacao@example.test",
+        to,
+        subject: "Mensagem fictícia",
+        text: "Somente teste em memória, sem entrega SMTP.",
+      });
+      assert.deepEqual(result.envelope.to, [], to);
+    }
+  } finally {
+    transporter.close();
+  }
+});
+
+test("nodemailer preserva a caixa completa em partes locais com espaços ou comentários junto ao ponto", async () => {
+  // GHSA-7j7x-qp4q-rwj3: não entregar somente ao último átomo local.
+  const nodemailer = apiRequire("nodemailer");
+  const transporter = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+  try {
+    for (const [to, expected] of [
+      ["victim . attacker@corp.example", "victim.attacker@corp.example"],
+      ["user(x).name@example.test", "user.name@example.test"],
+      ["a.b . c.d@example.test", "a.b.c.d@example.test"],
+    ]) {
+      const result = await transporter.sendMail({
+        from: "organizacao@example.test",
+        to,
+        subject: "Mensagem fictícia",
+        text: "Somente teste em memória, sem entrega SMTP.",
+      });
+      assert.deepEqual(result.envelope.to, [expected], to);
+    }
+  } finally {
+    transporter.close();
+  }
+});
+
+test("nodemailer preserva nomes, endereços normais e múltiplos destinatários separados por vírgula", async () => {
+  const nodemailer = apiRequire("nodemailer");
+  const transporter = nodemailer.createTransport({
+    streamTransport: true,
+    buffer: true,
+    disableFileAccess: true,
+    disableUrlAccess: true,
+  });
+  try {
+    const result = await transporter.sendMail({
+      from: "Organização <organizacao@example.test>",
+      to: "Primeira Pessoa <primeira.pessoa@example.test>, segunda@example.test",
+      subject: "Mensagem fictícia",
+      text: "Somente teste em memória, sem entrega SMTP.",
+    });
+    assert.equal(result.envelope.from, "organizacao@example.test");
+    assert.deepEqual(result.envelope.to, [
+      "primeira.pessoa@example.test",
+      "segunda@example.test",
+    ]);
+  } finally {
+    transporter.close();
+  }
+});
 
 test("form-data impede injetar cabeçalhos pelo nome do campo ou do arquivo", () => {
   const superagentRequire = createRequire(apiRequire.resolve("superagent"));
