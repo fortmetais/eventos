@@ -56,4 +56,44 @@ describe("Vitrine de eventos", () => {
       screen.getByRole("link", { name: /Trabalhar na equipe/ }),
     ).toBeInTheDocument();
   });
+  it("mantém o evento consultável quando não há inscrições abertas", () => {
+    const closed = event.campaigns.map((campaign) => ({
+      ...campaign,
+      open: false,
+    }));
+    render(
+      <MemoryRouter>
+        <EventCard event={{ ...event, slug: "fac-2027", campaigns: closed }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Inscrições fechadas")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Ver detalhes do evento" }),
+    ).toHaveAttribute("href", "/eventos/fac-2027");
+    expect(
+      screen.queryByRole("link", {
+        name: /Participar do evento|Trabalhar na equipe/,
+      }),
+    ).not.toBeInTheDocument();
+  });
+  it("informa quando uma ficha ainda vai abrir", () => {
+    render(
+      <MemoryRouter>
+        <EventCard
+          event={{
+            ...event,
+            campaigns: [
+              {
+                ...event.campaigns[0],
+                open: false,
+                paused: false,
+                opensAt: "2099-01-01T12:00:00Z",
+              },
+            ],
+          }}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Inscrições em breve")).toBeInTheDocument();
+  });
 });
