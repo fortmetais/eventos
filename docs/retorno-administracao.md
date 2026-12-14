@@ -1,12 +1,12 @@
 # Retorno da Administração com segurança de contas preservada
 
-O retorno compatível usa a aplicação anterior à Administração ampliada (`f013bb2089f7eccc6dce62d44d3826138a65cfa8`) com um conjunto mínimo de segurança no backend. A interface e as rotas novas da Administração não fazem parte desse retorno. Os controles de bloqueio, corte de sessões e último administrador ativo continuam obrigatórios.
+O retorno compatível usa a aplicação anterior à Administração ampliada (`279adb29c37b812351eece2381b1c455c6d79bcc`) com um conjunto mínimo de segurança no backend. A interface e as rotas novas da Administração não fazem parte desse retorno. Os controles de bloqueio, corte de sessões e último administrador ativo continuam obrigatórios.
 
 Este documento descreve um procedimento de recuperação. Não executa publicação, SQL ou alterações em contas.
 
 ## Ponto de retorno recomendado
 
-A referência de retorno deve ser o commit validado da branch compatível preparada sobre `f013bb2`, e não simplesmente a tag do código antigo. O responsável pela publicação deve registrar no relatório de entrega o nome da branch, a tag e o SHA efetivamente compilados e testados.
+A referência de retorno deve ser o commit validado da branch compatível preparada sobre `279adb2`, e não simplesmente a tag do código antigo. O responsável pela publicação deve registrar no relatório de entrega o nome da branch, a tag e o SHA efetivamente compilados e testados.
 
 O conjunto mínimo preservado contém:
 
@@ -20,7 +20,7 @@ O conjunto mínimo preservado contém:
 
 O schema completo mantém também as conquistas já publicadas. A identidade preserva `createdAt`/`identityCreatedAt`, usados por essas conquistas, e passa a preservar a data original do login por senha. Nenhuma dependência nova de pacote, variável de ambiente ou bucket é necessária.
 
-As dependências importadas por esses arquivos já pertencem à base `f013bb2`, com exceção de `account-security-state.ts`, incluído no conjunto. Não é preciso copiar `app.ts`, os serviços/rotas da Administração ampliada ou seus componentes de frontend para conservar os controles de segurança.
+As dependências importadas por esses arquivos já pertencem à base `279adb2`, com exceção de `account-security-state.ts`, incluído no conjunto. Não é preciso copiar `app.ts`, os serviços/rotas da Administração ampliada ou seus componentes de frontend para conservar os controles de segurança.
 
 ## Condições antes da troca
 
