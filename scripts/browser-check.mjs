@@ -24,7 +24,7 @@ const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 try {
   await page.goto(target, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { name: /Eventos abertos/ }).waitFor();
+  await page.getByRole("heading", { name: /Próximos eventos/ }).waitFor();
   await page.getByRole("heading", { name: /2º Acampamento FAC/ }).waitFor();
   const desktopOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,

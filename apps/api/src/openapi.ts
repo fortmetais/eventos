@@ -720,7 +720,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/public/events",
-    summary: "Listar eventos com campanhas abertas",
+    summary: "Listar próximos eventos publicados",
     query: ["q", "city", "organizationId", "page", "pageSize"],
   },
   {

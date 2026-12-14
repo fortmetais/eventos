@@ -325,5 +325,110 @@ const url = process.env.TEST_DATABASE_URL;
         data: { active: true },
       });
     });
+
+    it("lista eventos publicados até o último dia mesmo com inscrições encerradas ou pausadas", async () => {
+      const future = new Date();
+      future.setUTCFullYear(future.getUTCFullYear() + 1);
+      const endDay = new Date(
+        `${new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Sao_Paulo" }).format(new Date())}T00:00:00Z`,
+      );
+      const past = new Date(endDay.getTime() - 86_400_000);
+      const type = await db.eventType.findFirstOrThrow({
+        where: { organizationId: org },
+      });
+      const eventData = {
+        organizationId: org,
+        typeId: type.id,
+        name: "Lista pública de teste",
+        location: "Salão",
+        city: "Loanda",
+        description: "Fictício",
+      };
+      const published = await db.event.create({
+        data: {
+          ...eventData,
+          startsAt: future,
+          endsAt: future,
+          status: "PUBLISHED",
+        },
+      });
+      const today = await db.event.create({
+        data: {
+          ...eventData,
+          startsAt: past,
+          endsAt: endDay,
+          status: "PUBLISHED",
+        },
+      });
+      await db.event.createMany({
+        data: [
+          { ...eventData, startsAt: past, endsAt: past, status: "PUBLISHED" },
+          { ...eventData, startsAt: future, endsAt: future, status: "DRAFT" },
+          {
+            ...eventData,
+            startsAt: future,
+            endsAt: future,
+            status: "CANCELLED",
+          },
+        ],
+      });
+      const closed = await db.campaign.create({
+        data: {
+          eventId: published.id,
+          kind: "VOLUNTEER",
+          opensAt: new Date(past.getTime() - 86_400_000),
+          closesAt: past,
+        },
+      });
+      const paused = await db.campaign.create({
+        data: {
+          eventId: published.id,
+          kind: "CAMPER",
+          opensAt: past,
+          closesAt: future,
+          paused: true,
+          capacity: 20,
+        },
+      });
+      await db.formVersion.createMany({
+        data: [closed, paused].map(({ id }) => ({
+          campaignId: id,
+          version: 1,
+          publishedAt: past,
+          config: {},
+        })),
+      });
+
+      const { body } = await request(app)
+        .get("/api/v1/public/events")
+        .query({ organizationId: org, q: "Lista pública de teste" })
+        .expect(200);
+      expect(body.items.map(({ id }: { id: string }) => id)).toEqual([
+        today.id,
+        published.id,
+      ]);
+      expect(body.total).toBe(2);
+      expect(body.items[1].campaigns).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: closed.id, open: false }),
+          expect.objectContaining({ id: paused.id, open: false }),
+        ]),
+      );
+      const details = await request(app)
+        .get(`/api/v1/public/events/${published.id}`)
+        .expect(200);
+      expect(
+        details.body.campaigns.every(
+          (campaign: { open: boolean }) => !campaign.open,
+        ),
+      ).toBe(true);
+      const gradualList = await request(gradual)
+        .get("/api/v1/public/events")
+        .query({ organizationId: org, q: "Lista pública de teste" })
+        .expect(200);
+      expect(
+        gradualList.body.items.map(({ id }: { id: string }) => id),
+      ).toEqual([today.id, published.id]);
+    });
   },
 );

@@ -127,7 +127,7 @@ Os detalhes públicos aceitam UUID ou `slug` em `/public/events/:eventId`. Ediç
 
 | Método e caminho                                                                  | Uso                                                  |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| GET `/public/events?q=&city=&organizationId=&page=&pageSize=`                     | Vitrine de edições com campanhas abertas             |
+| GET `/public/events?q=&city=&organizationId=&page=&pageSize=`                     | Vitrine de edições publicadas até o último dia do evento, inclusive com inscrições fechadas |
 | GET `/public/events/:eventId`                                                     | Detalhes publicados                                  |
 | GET `/public/campaigns/:campaignId`                                               | Campanha e ficha publicada mais recente              |
 | GET/POST `/organizations/:organizationId/events`                                  | Listar / cadastrar edição                            |

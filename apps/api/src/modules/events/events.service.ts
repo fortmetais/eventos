@@ -38,6 +38,10 @@ import {
 import { z } from "zod";
 import { logOperationalEvent } from "../../core/operational-log.js";
 
+const brazilEventDay = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Sao_Paulo",
+});
+
 export class EventsService {
   constructor(
     private repo: EventsRepository,
@@ -776,8 +780,10 @@ export class EventsService {
     pageSize: number,
   ) {
     const now = new Date();
+    const today = new Date(`${brazilEventDay.format(now)}T00:00:00Z`);
     const where: Prisma.EventWhereInput = {
       status: "PUBLISHED",
+      endsAt: { gte: today },
       organization: { active: true },
       ...(filters.organizationId
         ? { organizationId: filters.organizationId }
@@ -797,15 +803,6 @@ export class EventsService {
             ],
           }
         : {}),
-      campaigns: {
-        some: {
-          ...(this.volunteersOnly ? { kind: "VOLUNTEER" } : {}),
-          paused: false,
-          opensAt: { lte: now },
-          closesAt: { gt: now },
-          forms: { some: { publishedAt: { not: null } } },
-        },
-      },
     };
     const [items, total] = await this.repo.publicList(
       where,

@@ -239,10 +239,10 @@ svg {
 }
 .hero {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
-  gap: 55px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: clamp(14px, 3vw, 44px);
   align-items: center;
-  padding: 60px 0 50px;
+  padding: 48px 0 46px;
 }
 .eyebrow {
   font-size: 10px;
@@ -302,93 +302,11 @@ svg {
   color: #9b94c6;
 }
 .hero-art {
-  height: 278px;
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(145deg, #f0edf9, #e7e2f3);
-  border-radius: 150px 150px 24px 24px;
-  margin: 0 25px 0 30px;
-  border: 1px solid #e4def2;
-}
-.art-sun {
-  position: absolute;
-  background: #faf7ec;
-  width: 56px;
-  height: 56px;
-  left: 60px;
-  top: 40px;
-  border-radius: 50%;
-}
-.art-orbit {
-  position: absolute;
-  border: 1px solid #d6d0e8;
-  width: 240px;
-  height: 240px;
-  left: calc(50% - 120px);
-  top: 10px;
-  border-radius: 50%;
-}
-.art-hill {
-  position: absolute;
-  border-radius: 50% 50% 0 0;
-  bottom: -50px;
-  width: 420px;
-  height: 165px;
-  transform: rotate(-12deg);
-}
-.art-hill.back {
-  background: #d2dbd5;
-  left: -100px;
-}
-.art-hill.front {
-  background: #b5c9c3;
-  right: -190px;
-  bottom: -70px;
-  height: 170px;
-  transform: rotate(13deg);
-}
-.art-chapel {
-  position: absolute;
-  top: 69px;
-  left: calc(50% - 65px);
-  color: #73668f;
-  background: #faf9f780;
-  padding: 10px 6px 0;
-  border-radius: 18px 18px 0 0;
-  transform: rotate(-2deg);
-}
-.floating-note {
-  position: absolute;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  background: #fffdf9;
-  border: 1px solid #f0edf5;
-  border-radius: 8px;
-  padding: 10px 13px;
-  font-size: 9px;
-  color: #6b6880;
-  box-shadow: 0 4px 10px #33333305;
-}
-.floating-note.top {
-  right: 16px;
-  top: 41px;
-  transform: rotate(5deg);
-}
-.floating-note.top svg {
-  color: #9c85c0;
-}
-.floating-note.bottom {
-  left: 16px;
-  bottom: 34px;
-  transform: rotate(-4deg);
-}
-.art-star {
-  position: absolute;
-  right: 25px;
-  bottom: 21px;
-  color: #faf8ee;
-  font-size: 46px;
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0 22px 22px 0;
+  mask-image: linear-gradient(to right, transparent 1%, #0005 8%, #000 24%);
 }
 .events-section {
   scroll-margin-top: 20px;
@@ -419,11 +337,6 @@ svg {
   font-size: 12px;
   letter-spacing: 0;
   padding: 5px 9px;
-}
-.section-caption {
-  color: #9ca3b2;
-  font-size: 11px;
-  padding-bottom: 3px;
 }
 .filter-bar {
   display: flex;
@@ -580,6 +493,11 @@ svg {
 }
 .event-actions .button svg:last-child {
   margin-left: auto;
+}
+.event-registration-status {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
 }
 .community-banner {
   background: #eeeaf8;
@@ -1798,14 +1716,8 @@ td strong {
   .header-inner {
     gap: 35px;
   }
-  .hero {
-    gap: 10px;
-  }
   .hero h1 {
     font-size: 38px;
-  }
-  .hero-art {
-    margin: 0 5px 0 20px;
   }
   .event-card {
     padding: 20px 17px;
@@ -1825,9 +1737,6 @@ td strong {
   .org-admin-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  .section-caption {
-    display: none;
-  }
   .admin-shell {
     gap: 20px;
     grid-template-columns: 200px minmax(0, 1fr);
@@ -1839,9 +1748,6 @@ td strong {
   }
   .header-inner {
     gap: 25px;
-  }
-  .hero-art {
-    height: 240px;
   }
   .hero h1 {
     font-size: 32px;
@@ -1863,14 +1769,6 @@ td strong {
   }
   .hero-copy > p {
     font-size: 13px;
-  }
-  .floating-note.top {
-    font-size: 8px;
-    right: 10px;
-    padding: 8px;
-  }
-  .floating-note.bottom {
-    font-size: 8px;
   }
   .site-footer {
     align-items: flex-start;
@@ -1952,8 +1850,9 @@ td strong {
     padding: 0 20px;
   }
   .hero {
-    display: block;
-    padding: 35px 0 34px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+    padding: 35px 0 29px;
   }
   .hero h1 {
     font-size: 34px;
@@ -1966,7 +1865,8 @@ td strong {
     line-height: 1.85;
   }
   .hero-art {
-    display: none;
+    border-radius: 0 0 16px 16px;
+    mask-image: linear-gradient(to bottom, transparent, #0005 9%, #000 27%);
   }
   .eyebrow {
     font-size: 8px;

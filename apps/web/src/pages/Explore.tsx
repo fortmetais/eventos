@@ -16,8 +16,17 @@ import type { EventEdition, Page } from "../lib/types";
 import { date } from "../lib/types";
 import { publicEventPath } from "../lib/event-presentation";
 import { Empty, Loading, Notice, OrganizationAvatar } from "../components/ui";
+
+const exploreHero = new URL(
+  "../assets/explore-hero-caminhada.webp",
+  import.meta.url,
+).href;
 export function EventCard({ event }: { event: EventEdition }) {
   const organization = event.organization!;
+  const openCampaigns = event.campaigns.filter((campaign) => campaign.open);
+  const pendingOpening = event.campaigns.some(
+    (campaign) => !campaign.paused && Date.parse(campaign.opensAt) > Date.now(),
+  );
   return (
     <article className="event-card">
       <div className="card-top">
@@ -49,21 +58,29 @@ export function EventCard({ event }: { event: EventEdition }) {
         </p>
       </div>
       <div className="event-actions">
-        {event.campaigns
-          .filter((c) => c.open)
-          .map((c) => (
-            <Link
-              className={`button ${c.kind === "CAMPER" ? "primary" : "outline"}`}
-              key={c.id}
-              to={`/inscricao/${c.id}`}
-            >
-              {c.kind === "CAMPER" ? <Users size={17} /> : <Heart size={17} />}{" "}
-              {c.kind === "CAMPER"
-                ? "Participar do evento"
-                : "Trabalhar na equipe"}
-              <ArrowRight size={16} />
+        {openCampaigns.map((c) => (
+          <Link
+            className={`button ${c.kind === "CAMPER" ? "primary" : "outline"}`}
+            key={c.id}
+            to={`/inscricao/${c.id}`}
+          >
+            {c.kind === "CAMPER" ? <Users size={17} /> : <Heart size={17} />}{" "}
+            {c.kind === "CAMPER"
+              ? "Participar do evento"
+              : "Trabalhar na equipe"}
+            <ArrowRight size={16} />
+          </Link>
+        ))}
+        {openCampaigns.length === 0 && (
+          <>
+            <span className="event-registration-status">
+              {pendingOpening ? "Inscrições em breve" : "Inscrições fechadas"}
+            </span>
+            <Link className="button outline" to={publicEventPath(event)}>
+              Ver detalhes do evento <ArrowRight size={16} />
             </Link>
-          ))}
+          </>
+        )}
       </div>
     </article>
   );
@@ -187,35 +204,25 @@ function EventExplore() {
             </span>
           </div>
         </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="art-sun" />
-          <div className="art-orbit" />
-          <div className="art-hill back" />
-          <div className="art-hill front" />
-          <div className="art-chapel">
-            <Church size={118} strokeWidth={1.1} />
-          </div>
-          <span className="floating-note top">
-            <Heart size={16} /> Bons encontros, novas histórias
-          </span>
-          <span className="floating-note bottom">
-            <span className="little-dot" /> Sua comunidade está aqui
-          </span>
-          <div className="art-star">✦</div>
-        </div>
+        <img
+          className="hero-art"
+          src={exploreHero}
+          width={1440}
+          height={810}
+          alt=""
+          fetchPriority="high"
+          decoding="async"
+        />
       </section>
       <section id="eventos" className="events-section">
         <div className="section-heading">
           <div>
             <span className="eyebrow">ESCOLHA SUA PRÓXIMA EXPERIÊNCIA</span>
             <h2>
-              Eventos abertos para inscrição{" "}
+              Próximos eventos{" "}
               <span className="count">{events.data?.total ?? "—"}</span>
             </h2>
           </div>
-          <span className="section-caption">
-            Campistas e voluntários são bem-vindos
-          </span>
         </div>
         <div className="filter-bar">
           <label className="search-field">
@@ -276,7 +283,7 @@ function EventExplore() {
           >
             {search || city
               ? "Tente outro nome ou cidade."
-              : "Quando as inscrições abrirem, você poderá encontrar seu próximo acampamento aqui."}
+              : "Os encontros publicados aparecerão aqui."}
           </Empty>
         )}
         {events.data && events.data.total > 9 && (
