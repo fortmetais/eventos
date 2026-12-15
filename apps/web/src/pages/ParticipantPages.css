@@ -194,23 +194,6 @@
   accent-color: var(--purple-dark);
 }
 
-.participant-profile .history-card-link:hover {
-  border-color: var(--purple);
-}
-
-.participant-profile .history-card-link:focus-visible {
-  outline: 3px solid var(--purple);
-  outline-offset: 3px;
-}
-
-.participant-profile .history-card-action {
-  display: block;
-  margin-top: 10px;
-  color: var(--purple);
-  font-size: 13px;
-  font-weight: 600;
-}
-
 @media screen and (max-width: 600px) {
   .participant-page.auth-shell,
   .participant-registration.wizard-shell {
@@ -350,28 +333,6 @@
   .profile-edit-trigger {
     width: 44px;
     height: 44px;
-  }
-
-  .participant-profile .history-card {
-    display: grid;
-    grid-template-columns: 36px minmax(0, 1fr);
-    gap: 6px 10px;
-  }
-
-  .participant-profile .history-icon {
-    width: 36px;
-    height: 36px;
-  }
-
-  .participant-profile .history-icon svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  .participant-profile .history-card > .badge {
-    grid-column: 2;
-    justify-self: start;
-    margin: 0;
   }
 }
 

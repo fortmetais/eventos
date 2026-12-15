@@ -10,14 +10,14 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { UnsavedChangesProvider } from "../lib/unsaved-changes";
-import type { Profile as ProfileData } from "../lib/types";
+import type { OwnRegistration, Profile as ProfileData } from "../lib/types";
 import { Profile } from "./Profile";
 
 const mocks = vi.hoisted(() => ({ api: vi.fn(), refresh: vi.fn() }));
 vi.mock("../lib/api", () => ({ api: mocks.api }));
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
-    access: { account: { id: "account", platformAdmin } },
+    access: { account: { id: "account", platformAdmin }, organizations: [] },
     eventsEnabled: false,
     volunteerRegistrationsReady: true,
     refresh: mocks.refresh,
@@ -63,11 +63,13 @@ const releasedMedals = [
   },
 ];
 let medals: typeof releasedMedals;
+let registrations: OwnRegistration[];
 beforeEach(() => {
   updateError = null;
   platformAdmin = false;
   achievements = null;
   medals = [];
+  registrations = [];
   saved = { name: "Pessoa Teste", city: "Loanda" };
   uploadResult = async () => {
     return { id: photoId, url: "/new-photo.jpg" };
@@ -93,7 +95,7 @@ beforeEach(() => {
           email: "pessoa@example.com",
           profile: { ...saved },
         };
-      if (path === "/me/registrations") return [];
+      if (path === "/me/registrations") return registrations;
       if (path === "/me/event-medals") return medals;
       if (path === "/me/platform-achievements") return achievements;
       if (path === "/me/photo") {
@@ -186,6 +188,92 @@ async function capturePhoto() {
   await userEvent.click(screen.getByRole("button", { name: "Capturar foto" }));
   await loadPreview();
 }
+
+function ownRegistration(): OwnRegistration {
+  return {
+    id: "registration",
+    protocol: "INS-TESTE-001",
+    status: "CANCELLED",
+    createdAt: "2026-12-01T12:00:00Z",
+    snapshot: {},
+    team: { name: "Secretaria" },
+    campaign: {
+      kind: "VOLUNTEER",
+      event: {
+        id: "event",
+        slug: "fac-2027",
+        name: "3º Acampamento FAC",
+        imageThumbnailUrl: "/capa-miniatura.webp",
+        imageUrl: "/capa.webp",
+        mobileImageUrl: "/capa-vertical.webp",
+        startsAt: "2027-02-05",
+        endsAt: "2027-02-09",
+        organization: {
+          id: "organization",
+          slug: "paroquia-fac",
+          name: "Paróquia de teste",
+        },
+      },
+    },
+  };
+}
+
+describe("Cards de Meus encontros", () => {
+  it.each([false, true])(
+    "mostra capa, situação e informações preservando o destino (administrador: %s)",
+    async (administrator) => {
+      platformAdmin = administrator;
+      registrations = [ownRegistration()];
+      view();
+      const action = administrator ? "Abrir visão geral" : "Ver evento";
+      const card = await screen.findByRole("link", {
+        name: `${action}: 3º Acampamento FAC`,
+      });
+      expect(card).toHaveAttribute(
+        "href",
+        administrator
+          ? "/organizacao/paroquia-fac?evento=fac-2027"
+          : "/eventos/fac-2027",
+      );
+      expect(card).toHaveAccessibleDescription(
+        "Situação da inscrição: Cancelada",
+      );
+      expect(
+        screen.getByRole("img", { name: "Capa do evento 3º Acampamento FAC" }),
+      ).toHaveAttribute("src", "/capa-miniatura.webp");
+      expect(screen.getByText("Servo · Secretaria")).toBeVisible();
+      expect(screen.getByText("Paróquia de teste")).toBeVisible();
+      expect(screen.getByText("05/02/2027 até 09/02/2027")).toBeVisible();
+      expect(screen.getByText("INS-TESTE-001")).toBeVisible();
+    },
+  );
+
+  it("preserva o card e seu acesso quando todas as imagens falham", async () => {
+    registrations = [ownRegistration()];
+    registrations[0].campaign.kind = "CAMPER";
+    view();
+    const imageName = "Capa do evento 3º Acampamento FAC";
+    fireEvent.error(await screen.findByRole("img", { name: imageName }));
+    expect(screen.getByRole("img", { name: imageName })).toHaveAttribute(
+      "src",
+      "/capa.webp",
+    );
+    fireEvent.error(screen.getByRole("img", { name: imageName }));
+    expect(screen.getByRole("img", { name: imageName })).toHaveAttribute(
+      "src",
+      "/capa-vertical.webp",
+    );
+    fireEvent.error(screen.getByRole("img", { name: imageName }));
+    expect(
+      screen.queryByRole("img", { name: imageName }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Ver evento: 3º Acampamento FAC" }),
+    ).toBeVisible();
+    expect(screen.getByText("Campista · Secretaria")).toBeVisible();
+    expect(screen.getByText("Cancelada")).toBeVisible();
+  });
+});
 
 describe("Persistência da foto do perfil", () => {
   it("aguarda o perfil inicial antes de permitir editar e confirmar uma foto", async () => {

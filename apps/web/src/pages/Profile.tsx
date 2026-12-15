@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Heart, CalendarDays, Pencil, UserRound } from "lucide-react";
+import { Heart, Pencil, UserRound } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 import { api } from "../lib/api";
 import type { OwnRegistration, Profile as ProfileData } from "../lib/types";
-import { date } from "../lib/types";
-import { Badge, Empty, Field, Loading, Notice } from "../components/ui";
+import { Empty, Field, Loading, Notice } from "../components/ui";
 import { Modal } from "../components/Modal";
 import { ProfileMedals } from "../components/ProfileMedals";
 import { PhotoPicker, type PhotoPickerHandle } from "../components/PhotoPicker";
@@ -14,6 +13,7 @@ import { CityAutocomplete } from "../components/CityAutocomplete";
 import { formatBrazilianPhone } from "../lib/phone";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { profileMeetingDestination } from "../lib/profile-meetings";
+import { ProfileEventCard } from "../components/ProfileEventCard";
 import "./ParticipantPages.css";
 
 const profileMonth = new Intl.DateTimeFormat("pt-BR", {
@@ -294,7 +294,7 @@ export function Profile() {
       ) : registrations.error ? (
         <Notice>{registrations.error}</Notice>
       ) : registrations.data?.length ? (
-        <div className="history-list">
+        <div className="profile-event-grid">
           {registrations.data.map((r) => {
             const destination = profileMeetingDestination(r, auth.access, auth);
             const action =
@@ -302,33 +302,12 @@ export function Profile() {
                 ? "Abrir visão geral"
                 : "Ver evento";
             return (
-              <Link
-                className="panel history-card history-card-link"
+              <ProfileEventCard
                 key={r.id}
+                registration={r}
                 to={destination.to}
-                aria-label={`${action}: ${r.campaign.event.name}`}
-              >
-                <div className="history-icon">
-                  <CalendarDays size={25} />
-                </div>
-                <div>
-                  <span className="eyebrow">
-                    {r.campaign.kind === "CAMPER" ? "CAMPISTA" : "SERVO"}
-                    {r.team ? ` · ${r.team.name}` : ""}
-                  </span>
-                  <h3>{r.campaign.event.name}</h3>
-                  <p>{r.campaign.event.organization.name}</p>
-                  <p>
-                    {date(r.campaign.event.startsAt)} até{" "}
-                    {date(r.campaign.event.endsAt)}
-                  </p>
-                  <small>{r.protocol}</small>
-                  <span className="history-card-action">
-                    {action} <span aria-hidden="true">→</span>
-                  </span>
-                </div>
-                <Badge status={r.status} />
-              </Link>
+                action={action}
+              />
             );
           })}
         </div>

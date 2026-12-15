@@ -1,6 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
 import { organizationSlugs } from "../../core/organization-addresses.js";
+import { eventThumbnail } from "../../core/image-thumbnails.js";
 import { normalizeRegistrationTeam } from "../registrations/registration-team.js";
 
 const ownProfileFields = {
@@ -65,6 +66,10 @@ export class ProfilesRepository {
                 id: true,
                 slug: true,
                 name: true,
+                imageUrl: true,
+                imageKey: true,
+                imageThumbnailKey: true,
+                mobileImageUrl: true,
                 startsAt: true,
                 endsAt: true,
                 organization: { select: { id: true, name: true } },
@@ -83,12 +88,19 @@ export class ProfilesRepository {
     const slugs = await organizationSlugs(this.db, organizations);
     return registrations.map((item) => {
       const event = item.campaign.event;
+      const { imageKey, imageThumbnailKey, ...eventData } = event;
+      const { imageThumbnailUrl } = eventThumbnail({
+        imageUrl: event.imageUrl,
+        imageKey,
+        imageThumbnailKey,
+      });
       return normalizeRegistrationTeam({
         ...item,
         campaign: {
           ...item.campaign,
           event: {
-            ...event,
+            ...eventData,
+            imageThumbnailUrl,
             organization: {
               ...event.organization,
               slug: slugs.get(event.organization.id) ?? null,

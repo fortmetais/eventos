@@ -358,6 +358,9 @@ export interface OwnRegistration {
       id: string;
       slug?: string | null;
       name: string;
+      imageUrl?: string | null;
+      imageThumbnailUrl?: string | null;
+      mobileImageUrl?: string | null;
       startsAt: string;
       endsAt: string;
       organization: { id?: string; slug?: string | null; name: string };

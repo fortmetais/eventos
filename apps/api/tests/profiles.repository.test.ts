@@ -12,6 +12,10 @@ const event = {
   id: "event",
   slug: "acampamento-fac",
   name: "Acampamento FAC",
+  imageUrl: "https://storage.test/artwork/event.webp",
+  imageKey: "event.webp",
+  imageThumbnailKey: "event-thumb.webp",
+  mobileImageUrl: "https://storage.test/artwork/event-mobile.webp",
   startsAt: new Date("2027-02-05T00:00:00Z"),
   endsAt: new Date("2027-02-09T00:00:00Z"),
   organization: { id: "organization", name: "Paróquia de teste" },
@@ -40,7 +44,7 @@ beforeEach(() => {
 });
 
 describe("encontros vinculados ao perfil", () => {
-  it("mantém a consulta restrita à conta e acrescenta somente os endereços do evento e da organização", async () => {
+  it("mantém a consulta restrita à conta e retorna capa pública sem chaves de armazenamento", async () => {
     const { repo, db, findMany } = repository();
     const [item] = await repo.registrations(participantId);
     const query = findMany.mock.calls[0][0];
@@ -48,14 +52,29 @@ describe("encontros vinculados ao perfil", () => {
     expect(query).not.toHaveProperty("include");
     expect(query.select).not.toHaveProperty("health");
     expect(query.select).not.toHaveProperty("person");
+    expect(query.select.campaign.select.event.select).toMatchObject({
+      imageUrl: true,
+      imageKey: true,
+      imageThumbnailKey: true,
+      mobileImageUrl: true,
+    });
     expect(query.select.campaign.select.event.select.organization).toEqual({
       select: { id: true, name: true },
     });
     expect(mocks.slugs).toHaveBeenCalledExactlyOnceWith(db, ["organization"]);
     expect(item.campaign.event).toEqual({
-      ...event,
+      id: event.id,
+      slug: event.slug,
+      name: event.name,
+      imageUrl: event.imageUrl,
+      imageThumbnailUrl: "https://storage.test/artwork/event-thumb.webp",
+      mobileImageUrl: event.mobileImageUrl,
+      startsAt: event.startsAt,
+      endsAt: event.endsAt,
       organization: { ...event.organization, slug: "paroquia-fac" },
     });
+    expect(item.campaign.event).not.toHaveProperty("imageKey");
+    expect(item.campaign.event).not.toHaveProperty("imageThumbnailKey");
     expect(item.snapshot).toEqual(registration().snapshot);
     expect(item.team).toEqual({ name: "Cozinha" });
     expect(item).not.toHaveProperty("camperTeam");

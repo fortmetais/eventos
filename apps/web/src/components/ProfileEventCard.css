@@ -1,0 +1,84 @@
+.profile-event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 22px;
+}
+
+.profile-event-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profile-event-card:focus-visible {
+  outline: 3px solid var(--purple);
+  outline-offset: 3px;
+}
+
+.profile-event-card .review-event-art {
+  flex: 0 0 145px;
+}
+
+.profile-event-card-status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  max-width: calc(100% - 24px);
+}
+
+.profile-event-card-status .badge {
+  margin: 0;
+}
+
+.profile-event-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-event-kind {
+  color: var(--purple);
+  font-size: 12px;
+}
+
+.profile-event-card h3 {
+  margin: 7px 0 16px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.profile-event-card-body p {
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.6;
+}
+
+.profile-event-card-body p svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.profile-event-card .profile-event-protocol {
+  display: block;
+  margin: 12px 0 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.profile-event-card-footer {
+  gap: 12px;
+  min-height: 54px;
+  margin-top: auto;
+}
+
+.profile-event-card-footer svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 520px) {
+  .profile-event-card-body {
+    padding: 18px;
+  }
+}

@@ -29,6 +29,8 @@ const event = {
   organizationId,
   organization,
   name: "Encontro do teste",
+  imageUrl: "/__fixture/event-art.svg",
+  imageThumbnailUrl: "/__fixture/event-art.svg",
   description: "Informações públicas do encontro usado na verificação.",
   type: { name: "Acampamento" },
   location: "Comunidade de teste",
@@ -243,6 +245,7 @@ try {
             "O percurso não pode alterar dados.",
           );
           reads.push(path);
+          if (path === "/api/v1/platform-info") return json({ name: "FAC" });
           if (path === "/api/v1/config")
             return json({
               supabaseUrl: `https://${authHost}`,
@@ -305,6 +308,14 @@ try {
           errors.push(`${req.method()} ${path}`);
           return route.fulfill({ status: 404, json: {} });
         }
+        if (
+          url.origin === origin &&
+          url.pathname === "/__fixture/event-art.svg"
+        )
+          return route.fulfill({
+            contentType: "image/svg+xml",
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="360"><rect width="900" height="360" fill="#152d49"/><path d="M0 360L350 100L600 360L760 170L900 360" fill="#556b67"/><text x="450" y="100" text-anchor="middle" fill="#f5d79d" font-size="40" font-family="sans-serif">Encontro da comunidade</text></svg>',
+          });
         if (url.origin === origin) return route.continue();
         return route.abort();
       });
@@ -314,8 +325,18 @@ try {
       await expect(
         page.getByRole("heading", { name: "Meus encontros" }),
       ).toBeVisible();
-      const card = page.locator(".history-card");
+      const card = page.locator(".profile-event-card");
       await expect(card).toHaveCount(1);
+      await expect(
+        card.getByRole("img", { name: `Capa do evento ${event.name}` }),
+      ).toBeVisible();
+      await expect
+        .poll(() =>
+          card
+            .locator("img")
+            .evaluate((image) => image.complete && image.naturalWidth > 0),
+        )
+        .toBe(true);
       await expect(card).toHaveAttribute(
         "href",
         manages
@@ -332,6 +353,24 @@ try {
         ),
         "O perfil não pode ter rolagem horizontal.",
       );
+      if (mobile && scenario === "participant") {
+        for (const width of [320, 390, 430, 768]) {
+          await page.setViewportSize({ width, height: 1000 });
+          await expect(card).toBeVisible();
+          assert(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= innerWidth,
+            ),
+            `O card de Meus encontros precisa caber em ${width}px.`,
+          );
+          if (width === 320)
+            await page.screenshot({
+              path: ".local/screenshots/profile-meetings-card-320.png",
+              fullPage: true,
+            });
+        }
+        await page.setViewportSize({ width: 390, height: 844 });
+      }
       await card.focus();
       if (["participant", "team-coordinator"].includes(scenario))
         await page.screenshot({
