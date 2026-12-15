@@ -16,6 +16,7 @@ import type { EventEdition, Page } from "../lib/types";
 import { date } from "../lib/types";
 import { publicEventPath } from "../lib/event-presentation";
 import { Empty, Loading, Notice, OrganizationAvatar } from "../components/ui";
+import { EventCardArtwork } from "../components/EventCardArtwork";
 import "./Explore.css";
 
 const exploreHero = new URL(
@@ -24,12 +25,6 @@ const exploreHero = new URL(
 ).href;
 export function EventCard({ event }: { event: EventEdition }) {
   const organization = event.organization!;
-  const [unavailableArtwork, setUnavailableArtwork] = useState<string[]>([]);
-  const artwork = [
-    event.imageThumbnailUrl,
-    event.imageUrl,
-    event.mobileImageUrl,
-  ].find((url) => url && !unavailableArtwork.includes(url));
   const openCampaigns = event.campaigns.filter((campaign) => campaign.open);
   const pendingOpening = event.campaigns.some(
     (campaign) => !campaign.paused && Date.parse(campaign.opensAt) > Date.now(),
@@ -48,28 +43,17 @@ export function EventCard({ event }: { event: EventEdition }) {
       className="event-card review-event-card public-event-card"
       aria-labelledby={titleId}
     >
-      <div className="review-event-art public-event-card-art">
-        {artwork ? (
-          <img
-            src={artwork}
-            alt={`Capa do evento ${event.name}`}
-            loading="lazy"
-            decoding="async"
-            onError={() =>
-              setUnavailableArtwork((previous) =>
-                previous.includes(artwork) ? previous : [...previous, artwork],
-              )
-            }
-          />
-        ) : (
-          <OrganizationAvatar organization={organization} />
-        )}
+      <EventCardArtwork
+        event={event}
+        className="public-event-card-art"
+        fallback={<OrganizationAvatar organization={organization} />}
+      >
         <span
           className={`review-event-status public-event-registration-status ${openCampaigns.length ? "is-open" : pendingOpening ? "is-upcoming" : "is-closed"}`}
         >
           {registrationStatus}
         </span>
-      </div>
+      </EventCardArtwork>
       <div className="review-event-card-body public-event-card-body">
         <header>
           <small className="public-event-type">{event.type.name}</small>

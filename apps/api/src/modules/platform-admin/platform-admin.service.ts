@@ -1,7 +1,10 @@
 import { Prisma, type PrismaClient, type EventStatus } from "@prisma/client";
 import { AppError, assert } from "../../core/errors.js";
 import { organizationSlugs } from "../../core/organization-addresses.js";
-import { organizationThumbnail } from "../../core/image-thumbnails.js";
+import {
+  organizationThumbnail,
+  publicThumbnailUrl,
+} from "../../core/image-thumbnails.js";
 import { validateMessageTemplate } from "../registrations/event-messages.service.js";
 import { readAdminAudit } from "./platform-admin.audit.js";
 import {
@@ -494,6 +497,10 @@ export class PlatformAdminService {
           name: true,
           slug: true,
           status: true,
+          imageUrl: true,
+          imageKey: true,
+          imageThumbnailKey: true,
+          mobileImageUrl: true,
           startsAt: true,
           endsAt: true,
           city: true,
@@ -523,6 +530,13 @@ export class PlatformAdminService {
         id: item.id,
         name: item.name,
         slug: item.slug,
+        imageUrl: item.imageUrl,
+        imageThumbnailUrl: publicThumbnailUrl(
+          item.imageUrl,
+          item.imageKey,
+          item.imageThumbnailKey,
+        ),
+        mobileImageUrl: item.mobileImageUrl,
         status: item.status,
         startDate: item.startsAt.toISOString().slice(0, 10),
         endDate: item.endsAt.toISOString().slice(0, 10),

@@ -69,6 +69,9 @@ export interface AdminEvent {
   id: string;
   name: string;
   slug: string | null;
+  imageUrl?: string | null;
+  imageThumbnailUrl?: string | null;
+  mobileImageUrl?: string | null;
   status: string;
   startDate: string;
   endDate: string;

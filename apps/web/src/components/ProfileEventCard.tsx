@@ -1,8 +1,8 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, CalendarDays, Church } from "lucide-react";
 import { date, type OwnRegistration } from "../lib/types";
 import { Badge } from "./ui";
+import { EventCardArtwork } from "./EventCardArtwork";
 import "./ProfileEventCard.css";
 
 export function ProfileEventCard({
@@ -15,12 +15,6 @@ export function ProfileEventCard({
   action: string;
 }) {
   const event = registration.campaign.event;
-  const [failedImages, setFailedImages] = useState<string[]>([]);
-  const artwork = [
-    event.imageThumbnailUrl,
-    event.imageUrl,
-    event.mobileImageUrl,
-  ].find((url) => url && !failedImages.includes(url));
   const statusId = `profile-event-status-${registration.id}`;
   return (
     <Link
@@ -29,27 +23,12 @@ export function ProfileEventCard({
       aria-label={`${action}: ${event.name}`}
       aria-describedby={statusId}
     >
-      <div className="review-event-art">
-        {artwork ? (
-          <img
-            src={artwork}
-            alt={`Capa do evento ${event.name}`}
-            loading="lazy"
-            decoding="async"
-            onError={() =>
-              setFailedImages((previous) =>
-                previous.includes(artwork) ? previous : [...previous, artwork],
-              )
-            }
-          />
-        ) : (
-          <CalendarDays size={38} aria-hidden="true" />
-        )}
+      <EventCardArtwork event={event}>
         <span className="profile-event-card-status" id={statusId}>
           <span className="sr-only">Situação da inscrição: </span>
           <Badge status={registration.status} />
         </span>
-      </div>
+      </EventCardArtwork>
       <div className="review-event-card-body profile-event-card-body">
         <span className="profile-event-kind">
           {registration.campaign.kind === "CAMPER" ? "Campista" : "Servo"}

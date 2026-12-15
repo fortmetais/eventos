@@ -53,6 +53,7 @@ import { RegistrationShareActions } from "../components/RegistrationShareActions
 import { useOrganization } from "./Organization";
 import { organizationPath } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
+import { EventCardArtwork } from "../components/EventCardArtwork";
 import { useRemote } from "../lib/hooks";
 import { useRemotePages } from "../lib/useRemotePages";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
@@ -1377,23 +1378,13 @@ export function ReviewRegistrations() {
                               : "Inscrições abertas";
                   const body = (
                     <>
-                      <div className="review-event-art">
-                        {event.imageThumbnailUrl || event.imageUrl ? (
-                          <img
-                            src={event.imageThumbnailUrl || event.imageUrl!}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                          />
-                        ) : (
-                          <CalendarDays size={38} />
-                        )}
+                      <EventCardArtwork event={event}>
                         <span
                           className={`review-event-status event-${event.status.toLowerCase()}`}
                         >
                           {state}
                         </span>
-                      </div>
+                      </EventCardArtwork>
                       <div className="review-event-card-body">
                         <small>
                           {event.type?.name} · <strong>{audience}</strong>
@@ -1493,9 +1484,7 @@ export function ReviewRegistrations() {
           </header>
           {events.error && <Notice>{events.error}</Notice>}
           {!events.loading && events.data && !edition && (
-            <Notice>
-              Evento indisponível ou sem acesso nesta paróquia.
-            </Notice>
+            <Notice>Evento indisponível ou sem acesso nesta paróquia.</Notice>
           )}
           <div className="review-section-navigation">
             <div

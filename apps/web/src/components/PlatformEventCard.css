@@ -1,0 +1,74 @@
+.platform-admin-event-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 16px;
+  padding: 20px;
+}
+
+.platform-event-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.review-event-card.platform-event-card:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.platform-event-card-status {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+.platform-event-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.platform-event-card-body > p {
+  align-items: flex-start;
+}
+
+.platform-event-card-body > p svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.platform-event-card-body .platform-event-card-count {
+  margin: 12px 0;
+  font-weight: 600;
+}
+
+.platform-event-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.platform-event-card-actions .button {
+  flex: 1 1 75px;
+  justify-content: center;
+  padding: 5px 6px;
+  font-size: 12px;
+  text-align: center;
+  white-space: normal;
+}
+
+@media (max-width: 520px) {
+  .platform-admin-event-grid {
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .platform-event-card-body {
+    padding: 17px;
+  }
+}

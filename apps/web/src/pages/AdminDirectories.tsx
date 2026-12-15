@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { date } from "../lib/types";
 import {
   coordinationRoleLabels,
   grantStatusLabels,
@@ -7,13 +6,12 @@ import {
 import { roleLabels } from "../lib/types";
 import { medalWorkflowLabels, medalKindLabels } from "../lib/medal-workflows";
 import { Link } from "react-router-dom";
-import { CalendarDays, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useRemote } from "../lib/hooks";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { organizationPath } from "../lib/organization-address";
-import { eventReference } from "../lib/event-presentation";
 import {
   adminDate,
   adminAuditActionLabel,
@@ -39,6 +37,7 @@ import {
 } from "../components/AdminUi";
 import { Empty, Field, Loading, Notice, PageHeading } from "../components/ui";
 import { Modal } from "../components/Modal";
+import { PlatformEventCard } from "../components/PlatformEventCard";
 
 export function AdminOrganizationFilter({
   value,
@@ -458,7 +457,7 @@ function AccountDetails({
 }
 export function AdminEvents() {
   const { params, setFilter } = useAdminFilters();
-  const state = useAdminPages<AdminEvent>(
+  const { key, ...state } = useAdminPages<AdminEvent>(
     `/admin/events?${adminQuery(params, ["q", "status", "organizationId", "from", "to"])}`,
   );
   return (
@@ -514,48 +513,18 @@ export function AdminEvents() {
           <strong>{state.total} eventos encontrados</strong>
         </div>
         <AdminListState
+          key={key}
           {...state}
           count={state.items.length}
           onMore={state.loadMore}
         >
-          {state.items.map((event) => (
-            <article className="platform-admin-row" key={event.id}>
-              <div className="platform-admin-row-main">
-                <h2>{event.name}</h2>
-                <p>{event.organization.name}</p>
-                <small>
-                  <CalendarDays size={14} aria-hidden="true" />
-                  {date(event.startDate)} a {date(event.endDate)} · {event.city}
-                </small>
-                <div className="button-row">
-                  <Link
-                    className="button text"
-                    to={`${organizationPath(event.organization)}?evento=${encodeURIComponent(eventReference(event))}`}
-                  >
-                    Visão geral
-                  </Link>
-                  <Link
-                    className="button text"
-                    to={`${organizationPath(event.organization, "/inscricoes")}?evento=${encodeURIComponent(eventReference(event))}`}
-                  >
-                    Inscrições
-                  </Link>
-                  <Link
-                    className="button text"
-                    to={organizationPath(event.organization, "/eventos")}
-                  >
-                    Gerir evento
-                  </Link>
-                </div>
-              </div>
-              <div className="platform-admin-row-badges">
-                <AdminBadge>
-                  {adminEventStatus[event.status] ?? event.status}
-                </AdminBadge>
-                <small>{event.registrations} inscrições</small>
-              </div>
-            </article>
-          ))}
+          {state.items.length > 0 && (
+            <div className="platform-admin-event-grid">
+              {state.items.map((event) => (
+                <PlatformEventCard event={event} key={event.id} />
+              ))}
+            </div>
+          )}
         </AdminListState>
       </section>
     </>

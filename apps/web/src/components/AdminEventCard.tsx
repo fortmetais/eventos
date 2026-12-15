@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CalendarDays, ChevronDown, MapPin } from "lucide-react";
 import { date, dateTime, type EventEdition } from "../lib/types";
 import { Notice } from "./ui";
+import { EventCardArtwork } from "./EventCardArtwork";
 import "./AdminEventCard.css";
 
 const statusLabels = {
@@ -28,7 +29,6 @@ export function AdminEventCard({
   lifecycleActions,
   configuration,
 }: AdminEventCardProps) {
-  const artwork = event.imageThumbnailUrl || event.imageUrl;
   const place = [event.location, event.city].filter(Boolean).join(" · ");
   const teams = event.teams ?? [];
 
@@ -37,18 +37,13 @@ export function AdminEventCard({
       className={`review-event-card admin-event-card${configuration ? " admin-event-card-expanded" : ""}`}
       aria-labelledby={`admin-event-title-${event.id}`}
     >
-      <div className="review-event-art">
-        {artwork ? (
-          <img src={artwork} loading="lazy" decoding="async" alt="" />
-        ) : (
-          <CalendarDays size={38} aria-hidden="true" />
-        )}
+      <EventCardArtwork event={event}>
         <span
           className={`review-event-status event-${event.status.toLowerCase()}`}
         >
           {event.status === "DRAFT" ? draftLabel : statusLabels[event.status]}
         </span>
-      </div>
+      </EventCardArtwork>
       <div className="review-event-card-body admin-event-card-body">
         <small>{event.type.name}</small>
         <h2 id={`admin-event-title-${event.id}`}>{event.name}</h2>

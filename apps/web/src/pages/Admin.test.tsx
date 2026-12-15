@@ -357,7 +357,7 @@ describe("Administração global", () => {
       screen.getByRole("button", { name: "Bloquear conta" }),
     ).toBeDisabled();
   });
-  it("mantém a data civil do evento e usa os endereços curtos da paróquia", async () => {
+  it("mostra capa e informações do evento, mantendo as datas e os três atalhos da paróquia", async () => {
     mocks.api.mockImplementation(async (path: string) =>
       path.startsWith("/admin/events?")
         ? page([
@@ -365,6 +365,9 @@ describe("Administração global", () => {
               id: "event",
               name: "Acampamento da Esperança",
               slug: "esperanca-2027",
+              typeName: "Acampamento de jovens",
+              imageUrl: "https://example.test/event.webp",
+              imageThumbnailUrl: "https://example.test/event-thumb.webp",
               status: "PUBLISHED",
               startDate: "2027-02-05T00:00:00Z",
               endDate: "2027-02-09T00:00:00Z",
@@ -380,10 +383,31 @@ describe("Administração global", () => {
     expect(
       await screen.findByText("Acampamento da Esperança"),
     ).toBeInTheDocument();
+    const card = within(
+      screen.getByRole("article", { name: "Acampamento da Esperança" }),
+    );
+    expect(
+      card.getByRole("img", {
+        name: "Capa do evento Acampamento da Esperança",
+      }),
+    ).toHaveAttribute("src", "https://example.test/event-thumb.webp");
+    expect(card.getByText("Acampamento de jovens")).toBeInTheDocument();
+    expect(card.getByText(organization.name)).toBeInTheDocument();
+    expect(card.getByText("Loanda")).toBeInTheDocument();
+    expect(card.getByText("Publicado")).toBeInTheDocument();
+    expect(card.getByText("20 inscrições")).toBeInTheDocument();
     expect(screen.getByText(/05\/02\/2027 a 09\/02\/2027/)).toBeInTheDocument();
+    expect(card.getByRole("link", { name: "Visão geral" })).toHaveAttribute(
+      "href",
+      "/organizacao/esperanca?evento=esperanca-2027",
+    );
     expect(screen.getByRole("link", { name: "Inscrições" })).toHaveAttribute(
       "href",
       "/organizacao/esperanca/inscricoes?evento=esperanca-2027",
+    );
+    expect(card.getByRole("link", { name: "Gerir evento" })).toHaveAttribute(
+      "href",
+      "/organizacao/esperanca/eventos",
     );
   });
   it("exibe o estado de preparação das solicitações sem tratá-lo como zero", async () => {

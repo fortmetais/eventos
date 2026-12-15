@@ -194,4 +194,120 @@ describe("Administração global: contratos e limites", () => {
       }),
     );
   });
+  it.each([
+    {
+      imageUrl: "https://example.test/public/org/event.webp",
+      imageKey: "org/event.webp",
+      imageThumbnailKey: "org/event-thumb.webp",
+      mobileImageUrl: "https://example.test/public/org/mobile.webp",
+      expectedThumbnail: "https://example.test/public/org/event-thumb.webp",
+    },
+    {
+      imageUrl: "https://example.test/legacy.webp",
+      imageKey: null,
+      imageThumbnailKey: null,
+      mobileImageUrl: null,
+      expectedThumbnail: null,
+    },
+    {
+      imageUrl: null,
+      imageKey: null,
+      imageThumbnailKey: null,
+      mobileImageUrl: "https://example.test/mobile-only.webp",
+      expectedThumbnail: null,
+    },
+  ])(
+    "lista capas sem expor suas chaves e mantém os filtros e a paginação ($imageUrl)",
+    async (artwork) => {
+      const organizationId = "00000000-0000-4000-8000-000000000002";
+      const event = {
+        id: "event",
+        name: "Acampamento",
+        slug: "acampamento-2027",
+        status: "PUBLISHED",
+        startsAt: new Date("2027-02-05T00:00:00Z"),
+        endsAt: new Date("2027-02-09T00:00:00Z"),
+        city: "Loanda",
+        type: { name: "Jovens" },
+        organization: { id: organizationId, name: "Esperança" },
+        campaigns: [
+          {
+            id: "camper",
+            kind: "CAMPER",
+            paused: false,
+            _count: { registrations: 5 },
+          },
+          {
+            id: "volunteer",
+            kind: "VOLUNTEER",
+            paused: true,
+            _count: { registrations: 3 },
+          },
+        ],
+        ...artwork,
+      };
+      const findMany = vi.fn().mockResolvedValue([event]);
+      const count = vi.fn().mockResolvedValue(26);
+      const db = {
+        $queryRaw: vi
+          .fn()
+          .mockResolvedValueOnce([{ ready: true }])
+          .mockResolvedValueOnce([{ ready: false }]),
+        $transaction: (queries: Promise<unknown>[]) => Promise.all(queries),
+        event: { findMany, count },
+      } as unknown as PrismaClient;
+      const result = await new PlatformAdminService(db).events({
+        organizationId,
+        status: "PUBLISHED",
+        from: "2027-01-01",
+        to: "2027-12-31",
+        page: 2,
+        pageSize: 25,
+      });
+      expect(result).toMatchObject({ total: 26, page: 2, pageSize: 25 });
+      expect(result.items[0]).toMatchObject({
+        id: event.id,
+        imageUrl: artwork.imageUrl,
+        imageThumbnailUrl: artwork.expectedThumbnail,
+        mobileImageUrl: artwork.mobileImageUrl,
+        startDate: "2027-02-05",
+        endDate: "2027-02-09",
+        registrations: 8,
+        typeName: "Jovens",
+        campaigns: [
+          { id: "camper", kind: "CAMPER", paused: false, registrations: 5 },
+          {
+            id: "volunteer",
+            kind: "VOLUNTEER",
+            paused: true,
+            registrations: 3,
+          },
+        ],
+      });
+      expect(result.items[0]).not.toHaveProperty("imageKey");
+      expect(result.items[0]).not.toHaveProperty("imageThumbnailKey");
+      expect(findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            organizationId,
+            status: "PUBLISHED",
+            endsAt: { gte: new Date("2027-01-01") },
+            startsAt: { lte: new Date("2027-12-31") },
+          },
+          select: expect.objectContaining({
+            imageUrl: true,
+            imageKey: true,
+            imageThumbnailKey: true,
+            mobileImageUrl: true,
+          }),
+          orderBy: [{ startsAt: "desc" }, { id: "asc" }],
+          skip: 25,
+          take: 25,
+        }),
+      );
+      expect(count).toHaveBeenCalledWith({
+        where: findMany.mock.calls[0][0].where,
+      });
+    },
+  );
 });
