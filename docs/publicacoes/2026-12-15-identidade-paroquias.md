@@ -19,7 +19,7 @@ Percursos no Chrome com dados fictícios: senha/recuperação, autorização de 
 
 A validação de produção é somente leitura: conferir o build concluído no SHA publicado, `/eventos`, navegação ao evento, favicon, capa e saúde da API. Não usar contas reais para testar bloqueios, convites ou alterações de fichas.
 
-Um ajuste novo no diagnóstico da Administração, iniciado em outra tarefa após a captura desta versão, permaneceu local. Esta publicação usa a captura validada de logo, banner e terminologia.
+Durante os testes, outra publicação integrou o mesmo pacote visual e um ajuste do diagnóstico na main (69cb14164dc681d41e016d9264d299456db11d0a). Essa publicação foi integrada sem descartar alterações. Os testes e a compilação do diagnóstico foram revalidados na integração final.
 
 ## Retorno
 
@@ -29,7 +29,9 @@ Tag: `rollback-identidade-paroquias-20261215`.
 
 Branch fixa: `codex/rollback-identidade-paroquias-20261215`.
 
-Build anterior: `01a27948-4fff-7abc-9e35-8830cee1e39b`.
+Build anterior à atualização visual: `01a27948-4fff-7abc-9e35-8830cee1e39b`.
+
+Ponto adicional imediatamente anterior à integração final: `69cb14164dc681d41e016d9264d299456db11d0a`, tag `rollback-integracao-fac-20261215` e branch `codex/rollback-integracao-fac-20261215`. Build correspondente: `01a27965-b021-771e-9423-9a7341d849ba`.
 
 Para voltar, publicar essa branch no domínio `facnsaloanda.com.br`, preservando a configuração: Node 24, Express, build `build:hostinger`, entrada `apps/api/dist/index.js` e todas as variáveis atuais. A branch já contém a Administração com os controles de segurança de contas e o card público anterior. Não modificar o banco.
 
