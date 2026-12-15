@@ -15,7 +15,7 @@ export const organizationSlug = z
   )
   .refine(
     (value) => !id.safeParse(value).success,
-    "Escolha um endereço diferente do identificador da organização.",
+    "Escolha um endereço diferente do identificador da paróquia.",
   );
 export const organizationAddressInput = z
   .object({

@@ -27,15 +27,15 @@ beforeEach(() => {
 
 describe("Navegação pública com cartaz no início", () => {
   it.each([
-    [[], ["org-evento"], "Minha organização", "/organizacao/org-evento"],
+    [[], ["org-evento"], "Minha paróquia", "/organizacao/org-evento"],
     [
       ["org-evento"],
       ["org-evento"],
-      "Minha organização",
+      "Minha paróquia",
       "/organizacao/org-evento",
     ],
-    [["org-legada"], ["org-evento"], "Minhas organizações", "/organizacao"],
-    [[], ["org-a", "org-b"], "Minhas organizações", "/organizacao"],
+    [["org-legada"], ["org-evento"], "Minhas paróquias", "/organizacao"],
+    [[], ["org-a", "org-b"], "Minhas paróquias", "/organizacao"],
   ])(
     "mantém o atalho com vínculos legados %j e escopos %j",
     (legacy, scoped, label, destination) => {
@@ -63,9 +63,9 @@ describe("Navegação pública com cartaz no início", () => {
       expect(
         screen.queryByRole("link", {
           name:
-            label === "Minha organização"
-              ? "Minhas organizações"
-              : "Minha organização",
+            label === "Minha paróquia"
+              ? "Minhas paróquias"
+              : "Minha paróquia",
         }),
       ).not.toBeInTheDocument();
     },

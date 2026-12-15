@@ -126,18 +126,10 @@ svg {
   margin-left: -9px;
 }
 .brand-symbol {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  background: var(--purple);
-  color: white;
-  border-radius: 12px;
-  margin-right: 2px;
-  transform: rotate(-5deg);
-}
-.brand-symbol svg {
-  transform: rotate(5deg);
+  display: block;
+  flex: none;
+  width: 56px;
+  height: auto;
 }
 .header-inner nav {
   display: flex;
@@ -347,7 +339,7 @@ svg {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 57%;
+  object-position: right 44%;
 }
 .events-section {
   scroll-margin-top: 20px;
@@ -1862,14 +1854,6 @@ td strong {
   .brand {
     font-size: 23px;
   }
-  .brand-symbol {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
-  }
-  .brand-symbol svg {
-    width: 20px;
-  }
   .header-inner nav {
     display: none;
   }
@@ -1885,34 +1869,37 @@ td strong {
     padding: 0 20px;
   }
   .hero {
-    min-height: 440px;
+    min-height: 445px;
     align-items: start;
-    padding: 32px 22px 110px;
+    padding: 26px clamp(16px, 5vw, 26px);
     border-radius: 16px;
   }
   .hero::before {
     background: linear-gradient(
-      180deg,
-      rgba(12, 21, 39, 0.87),
-      rgba(12, 21, 39, 0.77) calc(100% - 112px),
-      rgba(12, 21, 39, 0.1) 100%
+      90deg,
+      rgba(12, 21, 39, 0.93),
+      rgba(12, 21, 39, 0.8) 48%,
+      rgba(12, 21, 39, 0.56) 62%,
+      rgba(12, 21, 39, 0.12) 79%,
+      transparent 100%
     );
   }
   .hero-copy {
-    max-width: 100%;
+    max-width: 61%;
   }
   .hero h1 {
-    font-size: 34px;
-    letter-spacing: -1.2px;
-    line-height: 1.28;
-    margin: 18px 0;
+    font-size: clamp(22px, 6.8vw, 30px);
+    letter-spacing: -0.8px;
+    line-height: 1.16;
+    margin: 13px 0;
+    text-wrap: balance;
   }
   .hero-copy > p {
     font-size: 12px;
     line-height: 1.85;
   }
   .hero-art {
-    object-position: 57% center;
+    object-position: 93% center;
   }
   .eyebrow {
     font-size: 8px;
@@ -3591,14 +3578,6 @@ td strong {
   body:has(.admin-shell--registrations) .brand {
     font-size: 20px;
     gap: 7px;
-  }
-  body:has(.admin-shell--registrations) .brand-symbol {
-    width: 28px;
-    height: 28px;
-  }
-  body:has(.admin-shell--registrations) .brand-symbol svg {
-    width: 18px;
-    height: 18px;
   }
   body:has(.admin-shell--registrations) .header-actions .button {
     padding: 8px 10px;

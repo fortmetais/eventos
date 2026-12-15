@@ -26,7 +26,7 @@ try {
     await expect(page.getByRole("link", { name: /Contas da plataforma/ })).toContainText("68");
     await page.screenshot({ path: resolve(directory, "overview-desktop.png"), fullPage: true });
   });
-  for (const [path, heading] of [["organizacoes", "Organizações e paróquias"], ["usuarios", "Usuários"], ["eventos", "Eventos"], ["auditoria", "Auditoria"], ["solicitacoes", "Solicitações"], ["conquistas", "Conquistas e medalhas"], ["configuracoes", "Configurações gerais"], ["diagnostico", "Diagnóstico"], ["acessos", "Gestão de acessos"]]) {
+  for (const [path, heading] of [["organizacoes", "Paróquias"], ["usuarios", "Usuários"], ["eventos", "Eventos"], ["auditoria", "Auditoria"], ["solicitacoes", "Solicitações"], ["conquistas", "Conquistas e medalhas"], ["configuracoes", "Configurações gerais"], ["diagnostico", "Diagnóstico"], ["acessos", "Gestão de acessos"]]) {
     await check(`navegação ${path}`, async () => {
       await open(`/admin/${path}`);
       await expect(page.getByRole("heading", { name: heading, exact: true }).first()).toBeVisible();

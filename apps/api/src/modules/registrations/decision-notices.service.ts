@@ -223,9 +223,9 @@ export class DecisionNoticesService {
           evento: event.name,
           organizacao: event.organization.name,
           data_evento: eventDate,
-          departamento: department ?? "A definir pela organização",
+          departamento: department ?? "A definir pela paróquia",
           ...(camper
-            ? { equipe: department ?? "A definir pela organização" }
+            ? { equipe: department ?? "A definir pela paróquia" }
             : {}),
           link: shortLink.toString(),
           validade: expiry,
@@ -690,12 +690,12 @@ export class DecisionNoticesService {
     assert(
       this.active(notice),
       410,
-      "Este aviso não está mais disponível. Procure a organização.",
+      "Este aviso não está mais disponível. Procure a paróquia.",
     );
     assert(
       notice.confirmedAt || notice.expiresAt > new Date(),
       410,
-      "Este link expirou. Solicite um novo link à organização.",
+      "Este link expirou. Solicite um novo link à paróquia.",
     );
     return notice;
   }
@@ -742,7 +742,7 @@ export class DecisionNoticesService {
       assert(
         current.expiresAt > new Date(),
         410,
-        "Este link expirou. Procure a organização para alterar sua resposta.",
+        "Este link expirou. Procure a paróquia para alterar sua resposta.",
       );
       const previous = current.confirmedAt
         ? "VOU"
@@ -798,7 +798,7 @@ export class DecisionNoticesService {
       assert(
         current.expiresAt > new Date(),
         410,
-        "Este link expirou. Procure a organização para alterar sua resposta.",
+        "Este link expirou. Procure a paróquia para alterar sua resposta.",
       );
       const registration = current.registration;
       const startsAt = registration.campaign.event.spiritualityStartsAt;

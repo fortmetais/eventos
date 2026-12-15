@@ -69,7 +69,7 @@ function authState(overrides: Partial<ReturnType<typeof useAuth>> = {}) {
   return state;
 }
 function OrganizationPanel() {
-  return <h1>Painel da organização {useParams().organizationId}</h1>;
+  return <h1>Painel da paróquia {useParams().organizationId}</h1>;
 }
 function Flow({ path }: { path: string }) {
   return (
@@ -86,7 +86,7 @@ function Flow({ path }: { path: string }) {
           />
           <Route
             path="/organizacao"
-            element={<h1>Selecionar organização</h1>}
+            element={<h1>Selecionar paróquia</h1>}
           />
           <Route path="/admin" element={<h1>Administração da plataforma</h1>} />
           <Route path="/meu-perfil" element={<h1>Perfil pessoal</h1>} />
@@ -108,7 +108,7 @@ describe("Entrada de organizadores", () => {
     authState({ session, access: access(["a"]) });
     render(<Flow path="/" />);
     expect(
-      await screen.findByRole("heading", { name: "Painel da organização a" }),
+      await screen.findByRole("heading", { name: "Painel da paróquia a" }),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("Comece pela sua comunidade."),
@@ -118,7 +118,7 @@ describe("Entrada de organizadores", () => {
     authState({ session, access: access(["a", "b"]) });
     render(<Flow path="/" />);
     expect(
-      await screen.findByRole("heading", { name: "Selecionar organização" }),
+      await screen.findByRole("heading", { name: "Selecionar paróquia" }),
     ).toBeInTheDocument();
   });
   it("mantém o cadastro de paróquias na entrada do administrador da plataforma", () => {
@@ -128,7 +128,7 @@ describe("Entrada de organizadores", () => {
       screen.getByRole("heading", { name: "Comece pela sua comunidade." }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "Administrar organizações" }),
+      screen.getByRole("link", { name: "Administrar paróquias" }),
     ).toHaveAttribute("href", "/admin");
   });
   it("orienta uma conta sem vínculo a aceitar seu convite sem oferecer cadastro de paróquias", () => {
@@ -139,7 +139,7 @@ describe("Entrada de organizadores", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/Cadastre as paróquias/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: "Minhas organizações" }),
+      screen.queryByRole("link", { name: "Minhas paróquias" }),
     ).not.toBeInTheDocument();
   });
   it("retoma o convite na mesma aba quando o link de acesso volta ao início", async () => {
@@ -206,7 +206,7 @@ describe("Entrada de organizadores", () => {
       if (accepted) {
         expect(
           await screen.findByRole("heading", {
-            name: "Painel da organização b",
+            name: "Painel da paróquia b",
           }),
         ).toBeInTheDocument();
       } else {
@@ -334,7 +334,7 @@ describe("Entrada de organizadores", () => {
     ).toBeInTheDocument();
     expect(mocks.api).not.toHaveBeenCalled();
   });
-  it("abre a organização que enviou o convite mesmo quando já existe outro vínculo", async () => {
+  it("abre a paróquia que enviou o convite mesmo quando já existe outro vínculo", async () => {
     const auth = authState({ session, access: access(["a"]) });
     auth.refresh = vi.fn().mockImplementation(async () => {
       mocks.useAuth.mockReturnValue({ ...auth, access: access(["a", "b"]) });
@@ -348,7 +348,7 @@ describe("Entrada de organizadores", () => {
       method: "POST",
     });
     expect(
-      await screen.findByRole("heading", { name: "Painel da organização b" }),
+      await screen.findByRole("heading", { name: "Painel da paróquia b" }),
     ).toBeInTheDocument();
     expect(auth.refresh).toHaveBeenCalledOnce();
     expect(pendingInvitation()).toBeNull();
@@ -365,7 +365,7 @@ describe("Entrada de organizadores", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Entre com o e-mail que recebeu o convite.",
     );
-    expect(screen.queryByText(/Painel da organização/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Painel da paróquia/)).not.toBeInTheDocument();
   });
   it.each([
     "https://outro.example",
@@ -376,7 +376,7 @@ describe("Entrada de organizadores", () => {
     authState({ session, access: access(["a"]) });
     render(<Flow path={`/entrar?next=${encodeURIComponent(next)}`} />);
     expect(
-      await screen.findByRole("heading", { name: "Painel da organização a" }),
+      await screen.findByRole("heading", { name: "Painel da paróquia a" }),
     ).toBeInTheDocument();
   });
 });

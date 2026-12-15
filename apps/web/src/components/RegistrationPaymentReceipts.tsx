@@ -666,7 +666,7 @@ function PaymentReceiptPanel({
                 )}
                 <p>
                   {fileSize(receipt.size)} ·{" "}
-                  {receipt.authorName || "Conta da organização"}
+                  {receipt.authorName || "Conta da paróquia"}
                   {" · "}
                   <time dateTime={receipt.createdAt}>
                     {dateTime(receipt.createdAt)}

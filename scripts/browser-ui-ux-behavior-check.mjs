@@ -19,7 +19,7 @@ chromium.launch = async (...args) => {
         const original = await editor.inputValue(), eventId = await select.inputValue();
         const originalViewport = page.viewportSize();
         const openOrganizationMenu = async () => {
-          const button = page.getByRole("button", { name: "Menu da organização", exact: true });
+          const button = page.getByRole("button", { name: "Menu da paróquia", exact: true });
           if (await button.isVisible() && await button.getAttribute("aria-expanded") !== "true") await button.click();
         };
         // Create a real SPA history entry while clean, without changing to an unrelated module.

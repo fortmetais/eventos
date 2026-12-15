@@ -183,7 +183,7 @@ function TemporaryAccessDialog({
     const text =
       kind === "password"
         ? result.temporaryPassword
-        : `Acesse: ${result.loginUrl}\nE-mail: ${result.email}\nSenha temporária: ${result.temporaryPassword}\nAo entrar, defina uma nova senha pessoal. Nenhum e-mail foi enviado.\nApós criar sua senha pessoal, abra o link do convite fornecido pela organização para aceitar sua participação.`;
+        : `Acesse: ${result.loginUrl}\nE-mail: ${result.email}\nSenha temporária: ${result.temporaryPassword}\nAo entrar, defina uma nova senha pessoal. Nenhum e-mail foi enviado.\nApós criar sua senha pessoal, abra o link do convite fornecido pela paróquia para aceitar sua participação.`;
     try {
       await navigator.clipboard.writeText(text);
       setCopyMessage(

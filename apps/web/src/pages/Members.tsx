@@ -100,7 +100,7 @@ export function Members() {
     setInfo("");
     try {
       if (!selectedFunction)
-        throw new Error("Selecione uma função ativa da organização.");
+        throw new Error("Selecione uma função ativa da paróquia.");
       const response = await api<{ delivery: string; link: string }>(
         `/organizations/${organizationId}/invitations`,
         { method: "POST", body: { email, functionId: selectedFunction.id } },
@@ -470,7 +470,7 @@ export function AdminMembers() {
   return (
     <div className="narrow-shell">
       <Link className="back-link" to="/admin">
-        ← Organizações
+        ← Paróquias
       </Link>
       <Members />
     </div>

@@ -284,7 +284,7 @@ try {
           .click();
         await expect(
           page.getByRole("heading", {
-            name: "Sua organização está pronta para começar.",
+            name: "Sua paróquia está pronta para começar.",
           }),
         ).toBeVisible();
         assert.equal(

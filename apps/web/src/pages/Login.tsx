@@ -25,7 +25,7 @@ const modeCopy = {
   signup: {
     title: "Criar conta com senha",
     description:
-      "Use o e-mail do convite e crie uma senha para acessar a organização.",
+      "Use o e-mail do convite e crie uma senha para acessar a paróquia.",
     action: "Criar conta e aceitar convite",
   },
   recovery: {
@@ -72,7 +72,7 @@ function signupFailure(error: unknown) {
   if (rateLimited(error)) return signupLimitMessage;
   if (typeof error === "object" && error && "status" in error) {
     if (error.status === 410)
-      return "O convite expirou, foi usado ou é inválido. Peça um novo à organização.";
+      return "O convite expirou, foi usado ou é inválido. Peça um novo à paróquia.";
     if (error.status === 403) return "Use o e-mail que recebeu o convite.";
   }
   return signupErrorMessage;

@@ -72,7 +72,7 @@ const field = (name: string) =>
 function fileInput() {
   return screen.getByLabelText(/Arquivo do logotipo/);
 }
-describe("Ficha da organização e envio de logotipo", () => {
+describe("Ficha da paróquia e envio de logotipo", () => {
   it("preenche os dados existentes e salva a edição sem apagar o logotipo", async () => {
     show();
     expect(field("CNPJ")).toHaveValue("12.345.678/0001-95");
@@ -86,7 +86,7 @@ describe("Ficha da organização e envio de logotipo", () => {
     expect(screen.queryByLabelText(/URL HTTPS/)).not.toBeInTheDocument();
     fireEvent.change(field("Rua / avenida"), { target: { value: "Nova rua" } });
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(mocks.api).toHaveBeenCalledWith("/admin/organizations/org", {
       method: "PUT",
@@ -124,7 +124,7 @@ describe("Ficha da organização e envio de logotipo", () => {
       "blob:logo-test",
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Cadastrar organização" }),
+      screen.getByRole("button", { name: "Cadastrar paróquia" }),
     );
     const options = mocks.api.mock.calls[0][1];
     expect(options.method).toBe("POST");
@@ -151,7 +151,7 @@ describe("Ficha da organização e envio de logotipo", () => {
       postalCode: null,
     });
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(mocks.api.mock.calls[0][1].body).toMatchObject({
       cnpj: null,
@@ -167,7 +167,7 @@ describe("Ficha da organização e envio de logotipo", () => {
     const file = new File(["png"], "logo.png", { type: "image/png" });
     await userEvent.upload(fileInput(), file);
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Não foi possível guardar o logotipo.",
@@ -179,7 +179,7 @@ describe("Ficha da organização e envio de logotipo", () => {
       "blob:logo-test",
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(mocks.api.mock.calls[1][1].body.get("logo")).toBe(file);
     expect(onSaved).toHaveBeenCalledOnce();
@@ -191,7 +191,7 @@ describe("Ficha da organização e envio de logotipo", () => {
     await userEvent.upload(fileInput(), large);
     expect(screen.getByRole("alert")).toHaveTextContent("até 10 MB");
     expect(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     ).toBeDisabled();
     await userEvent.click(
       screen.getByRole("button", { name: "Descartar arquivo selecionado" }),
@@ -201,7 +201,7 @@ describe("Ficha da organização e envio de logotipo", () => {
       org.logoUrl,
     );
     expect(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     ).toBeEnabled();
   });
   it("bloqueia prévia ilegível para não salvar sem a imagem escolhida", async () => {
@@ -212,7 +212,7 @@ describe("Ficha da organização e envio de logotipo", () => {
     );
     fireEvent.error(screen.getByAltText("Prévia do logotipo"));
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(mocks.api).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Escolha outra imagem");
@@ -227,7 +227,7 @@ describe("Ficha da organização e envio de logotipo", () => {
     );
     show();
     const form = screen
-      .getByRole("button", { name: "Salvar organização" })
+      .getByRole("button", { name: "Salvar paróquia" })
       .closest("form")!;
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -260,7 +260,7 @@ function unsavedOrganization() {
   window.dispatchEvent(event);
   return event.defaultPrevented;
 }
-describe("Alterações não salvas da organização", () => {
+describe("Alterações não salvas da paróquia", () => {
   it("compara a ficha e as máscaras com os valores iniciais reais e confirma antes de fechar", async () => {
     showGuardedOrganization();
     expect(unsavedOrganization()).toBe(false);
@@ -307,14 +307,14 @@ describe("Alterações não salvas da organização", () => {
       target: { value: "Nome revisado" },
     });
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Falha no salvamento.",
     );
     expect(unsavedOrganization()).toBe(true);
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(unsavedOrganization()).toBe(false);

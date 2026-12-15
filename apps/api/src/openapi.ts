@@ -56,12 +56,12 @@ const operations: Operation[] = [
   {
     method: "post",
     path: "/public/accounts",
-    summary: "Criar conta com o convite individual da organização",
+    summary: "Criar conta com o convite individual da paróquia",
     body: "OrganizationPasswordAccountRequest",
     success: {
       "201": {
         description:
-          "Conta processada. O identificador da organização é retornado quando há associação nesta operação.",
+          "Conta processada. O identificador da paróquia é retornado quando há associação nesta operação.",
         schema: "OrganizationPasswordAccountCreated",
       },
     },
@@ -308,7 +308,7 @@ const operations: Operation[] = [
     path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}/photo",
     security: "account",
     summary:
-      "Adicionar ou substituir a foto da ficha pela administração, organização, coordenação geral do evento ou coordenação do departamento atual. Registra auditoria e preserva a chamada.",
+      "Adicionar ou substituir a foto da ficha pela administração, paróquia, coordenação geral do evento ou coordenação do departamento atual. Registra auditoria e preserva a chamada.",
     query: ["version"],
     requiredQuery: ["version"],
     multipart: true,
@@ -359,14 +359,14 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/authorization-context",
     security: "account",
-    summary: "Consultar capacidades efetivas do usuário na organização",
+    summary: "Consultar capacidades efetivas do usuário na paróquia",
   },
   {
     method: "get",
     path: "/organizations/resolve/{reference}",
     security: "account",
     summary:
-      "Resolver UUID, endereço atual ou endereço antigo de uma organização visível para a conta. Retorna 404 fora do alcance.",
+      "Resolver UUID, endereço atual ou endereço antigo de uma paróquia visível para a conta. Retorna 404 fora do alcance.",
     response: "OrganizationAddress",
   },
   {
@@ -374,7 +374,7 @@ const operations: Operation[] = [
     path: "/organizations/{organizationId}/url",
     security: "account",
     summary:
-      "Alterar o endereço da organização com conferência do valor esperado, preservando todos os endereços anteriores.",
+      "Alterar o endereço da paróquia com conferência do valor esperado, preservando todos os endereços anteriores.",
     body: "OrganizationAddressUpdate",
     response: "OrganizationAddress",
     errors: {
@@ -489,7 +489,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/previous-participants",
-    summary: "Buscar cadastros anteriores da organização",
+    summary: "Buscar cadastros anteriores da paróquia",
     security: "account",
     query: ["search", "page", "pageSize"],
   },
@@ -632,21 +632,21 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/admin/organizations",
-    summary: "Listar organizações como administrador",
+    summary: "Listar paróquias como administrador",
     security: "account",
     query: ["page", "pageSize"],
   },
   {
     method: "post",
     path: "/admin/organizations",
-    summary: "Cadastrar organização como administrador",
+    summary: "Cadastrar paróquia como administrador",
     security: "account",
     body: "Organization",
   },
   {
     method: "put",
     path: "/admin/organizations/{organizationId}",
-    summary: "Atualizar organização e estado ativo",
+    summary: "Atualizar paróquia e situação",
     security: "account",
     body: "OrganizationUpdate",
   },
@@ -659,7 +659,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/functions",
-    summary: "Listar funções e vínculos da organização",
+    summary: "Listar funções e vínculos da paróquia",
     security: "account",
   },
   {
@@ -736,7 +736,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/events",
-    summary: "Listar edições da organização",
+    summary: "Listar edições da paróquia",
     security: "account",
   },
   {
@@ -993,7 +993,7 @@ const operations: Operation[] = [
     method: "delete",
     path: `${paymentReceiptsPath}/{receiptId}`,
     summary:
-      "Retirar o acesso ao comprovante, somente para administradores ou organizadores da organização. A resposta indica se a exclusão física do arquivo precisa ser repetida.",
+      "Retirar o acesso ao comprovante, somente para administradores ou responsáveis da paróquia. A resposta indica se a exclusão física do arquivo precisa ser repetida.",
     security: "account",
     response: "RegistrationPaymentReceiptRemoval",
     errors: { "503": paymentReceiptSetupError },
@@ -1016,7 +1016,7 @@ const operations: Operation[] = [
     method: "patch",
     path: "/organizations/{organizationId}/events/{eventId}/teams/{teamId}",
     summary:
-      "Renomear um departamento de servos, somente para administrador ou organizador da organização. Mantém o identificador, vagas, vínculos e versões de fichas publicadas. Não altera equipes de campistas. Eventos publicados ou em preparação permitem renomear mesmo com participantes alocados; operação auditada sem enviar mensagens.",
+      "Renomear um departamento de servos, somente para administrador ou responsável da paróquia. Mantém o identificador, vagas, vínculos e versões de fichas publicadas. Não altera equipes de campistas. Eventos publicados ou em preparação permitem renomear mesmo com participantes alocados. A operação é auditada e não envia mensagens.",
     security: "account",
     body: "DepartmentRename",
     response: "Department",
@@ -1062,7 +1062,7 @@ const operations: Operation[] = [
   {
     method: "get",
     path: "/organizations/{organizationId}/registrations/{registrationId}/photo",
-    summary: "Consultar foto da organização",
+    summary: "Consultar foto da paróquia",
     security: "account",
   },
   {
@@ -1524,7 +1524,7 @@ const schemas = {
           event: {
             type: "object",
             description:
-              "Dados públicos do evento, da organização e dos departamentos de servos.",
+              "Dados públicos do evento, da paróquia e dos departamentos de servos.",
           },
           open: boolean,
           form: formVersion,
@@ -2646,7 +2646,7 @@ export const openapi = {
     title: "FAC — API de eventos",
     version: "0.1.0",
     description:
-      "Conta global, organizações isoladas e inscrições sem conta obrigatória. Contratos detalhados em docs/api.md.",
+      "Conta global, paróquias isoladas e inscrições sem conta obrigatória. Contratos detalhados em docs/api.md.",
   },
   servers: [{ url: "/api/v1" }],
   paths,

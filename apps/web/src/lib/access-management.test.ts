@@ -16,7 +16,7 @@ function response(): AccessManagementResponse {
     organizations: [
       {
         id: "org",
-        name: "Organização de teste",
+        name: "Paróquia de teste",
         active: true,
         canManageOrganization: true,
       },
@@ -129,7 +129,7 @@ describe("Pesquisa de pessoas na hierarquia de acessos", () => {
     expect(nodes.map((node) => node.label)).toEqual(
       expect.arrayContaining([
         "Administração",
-        "Organização de teste",
+        "Paróquia de teste",
         "Evento de teste",
         "Equipes · Campistas",
         "Equipe Azul",
@@ -145,16 +145,16 @@ describe("Pesquisa de pessoas na hierarquia de acessos", () => {
     expect(
       nodes.filter((node) => node.subject).map((node) => node.label),
     ).toEqual(["João Coordenador"]);
-    expect(nodes.some((node) => node.label === "Organização de teste")).toBe(
+    expect(nodes.some((node) => node.label === "Paróquia de teste")).toBe(
       true,
     );
     expect(nodes.some((node) => node.label === "Administração")).toBe(false);
   });
-  it("não usa nomes de organização, departamento, equipe ou cargo como correspondência de pessoa", () => {
+  it("não usa nomes de paróquia, departamento, equipe ou cargo como correspondência de pessoa", () => {
     for (const query of [
       "ANJOS",
       "Equipe Azul",
-      "Organização de teste",
+      "Paróquia de teste",
       "Coordenação de equipe",
     ])
       expect(accessTree(response(), query)).toEqual([]);
@@ -184,7 +184,7 @@ describe("Pesquisa de pessoas na hierarquia de acessos", () => {
     ).toEqual(["Pessoa encontrada pelo servidor"]);
     expect(nodes.map((node) => node.label)).toEqual(
       expect.arrayContaining([
-        "Organização de teste",
+        "Paróquia de teste",
         "Evento de teste",
         "Equipe Azul",
       ]),

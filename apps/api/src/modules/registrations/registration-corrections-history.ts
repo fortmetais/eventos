@@ -270,7 +270,7 @@ export function registrationHistoryActor(row: RegistrationHistoryRecord) {
     name:
       row.actorName?.trim().slice(0, 150) ||
       row.actorEmail ||
-      "Conta da organização",
+      "Conta da paróquia",
     email: row.actorEmail,
   };
 }

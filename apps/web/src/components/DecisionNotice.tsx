@@ -152,7 +152,7 @@ export function DecisionNotice({
     return (
       <Notice kind="info">
         {presenceMessage ??
-          "Esta decisão não possui aviso. A confirmação pode ser combinada diretamente com a organização."}
+          "Esta decisão não possui aviso. A confirmação pode ser combinada diretamente com a equipe organizadora."}
       </Notice>
     );
   return (

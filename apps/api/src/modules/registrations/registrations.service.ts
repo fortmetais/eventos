@@ -443,7 +443,7 @@ export class RegistrationsService {
         assert(
           !duplicate,
           409,
-          "Já existe uma inscrição ativa com esses dados. Procure a organização para conferir.",
+          "Já existe uma inscrição ativa com esses dados. Procure a paróquia para conferir.",
           "DUPLICATE_REGISTRATION",
         );
         // Cada envio cria um cadastro local. Nunca unir pessoas/históricos por identificadores não verificados.

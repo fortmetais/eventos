@@ -51,7 +51,7 @@ async function pendingInvitation(
       invitation.organizationId === organizationId &&
       invitation.organization.active,
     404,
-    "Convite indisponível para esta organização.",
+    "Convite indisponível para esta paróquia.",
   );
   assert(
     !invitation.acceptedAt &&

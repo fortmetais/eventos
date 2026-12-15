@@ -16,6 +16,7 @@ import type { EventEdition, Page } from "../lib/types";
 import { date } from "../lib/types";
 import { publicEventPath } from "../lib/event-presentation";
 import { Empty, Loading, Notice, OrganizationAvatar } from "../components/ui";
+import "./Explore.css";
 
 const exploreHero = new URL(
   "../assets/explore-hero-caminhada.webp",
@@ -23,64 +24,105 @@ const exploreHero = new URL(
 ).href;
 export function EventCard({ event }: { event: EventEdition }) {
   const organization = event.organization!;
+  const [unavailableArtwork, setUnavailableArtwork] = useState<string[]>([]);
+  const artwork = [
+    event.imageThumbnailUrl,
+    event.imageUrl,
+    event.mobileImageUrl,
+  ].find((url) => url && !unavailableArtwork.includes(url));
   const openCampaigns = event.campaigns.filter((campaign) => campaign.open);
   const pendingOpening = event.campaigns.some(
     (campaign) => !campaign.paused && Date.parse(campaign.opensAt) > Date.now(),
   );
+  const registrationStatus = openCampaigns.length
+    ? "Inscrições abertas"
+    : pendingOpening
+      ? "Inscrições em breve"
+      : "Inscrições fechadas";
+  const place = [event.location, event.city, organization.state]
+    .filter(Boolean)
+    .join(" · ");
+  const titleId = `public-event-title-${event.id}`;
   return (
-    <article className="event-card">
-      <div className="card-top">
-        <OrganizationAvatar organization={organization} />
-        <div>
-          <span className="event-type">{event.type.name}</span>
-          <Link to={publicEventPath(event)}>
-            <h3>{event.name}</h3>
-          </Link>
-        </div>
-      </div>
-      <div className="event-facts">
-        <p>
-          <CalendarDays size={17} />
-          <strong>
-            {date(event.startsAt)} até {date(event.endsAt)}
-          </strong>
-        </p>
-        <p>
-          <Church size={17} />
-          <span>{organization.name}</span>
-        </p>
-        <p>
-          <MapPin size={17} />
-          <span>
-            {event.city}
-            {organization.state ? ` · ${organization.state}` : ""}
-          </span>
-        </p>
-      </div>
-      <div className="event-actions">
-        {openCampaigns.map((c) => (
-          <Link
-            className={`button ${c.kind === "CAMPER" ? "primary" : "outline"}`}
-            key={c.id}
-            to={`/inscricao/${c.id}`}
-          >
-            {c.kind === "CAMPER" ? <Users size={17} /> : <Heart size={17} />}{" "}
-            {c.kind === "CAMPER"
-              ? "Participar do evento"
-              : "Trabalhar na equipe"}
-            <ArrowRight size={16} />
-          </Link>
-        ))}
-        {openCampaigns.length === 0 && (
-          <>
-            <span className="event-registration-status">
-              {pendingOpening ? "Inscrições em breve" : "Inscrições fechadas"}
-            </span>
-            <Link className="button outline" to={publicEventPath(event)}>
-              Ver detalhes do evento <ArrowRight size={16} />
-            </Link>
-          </>
+    <article
+      className="event-card review-event-card public-event-card"
+      aria-labelledby={titleId}
+    >
+      <div className="review-event-art public-event-card-art">
+        {artwork ? (
+          <img
+            src={artwork}
+            alt={`Capa do evento ${event.name}`}
+            loading="lazy"
+            decoding="async"
+            onError={() =>
+              setUnavailableArtwork((previous) =>
+                previous.includes(artwork) ? previous : [...previous, artwork],
+              )
+            }
+          />
+        ) : (
+          <OrganizationAvatar organization={organization} />
         )}
+        <span
+          className={`review-event-status public-event-registration-status ${openCampaigns.length ? "is-open" : pendingOpening ? "is-upcoming" : "is-closed"}`}
+        >
+          {registrationStatus}
+        </span>
+      </div>
+      <div className="review-event-card-body public-event-card-body">
+        <header>
+          <small className="public-event-type">{event.type.name}</small>
+          <Link to={publicEventPath(event)}>
+            <h3 id={titleId}>{event.name}</h3>
+          </Link>
+        </header>
+        <div className="public-event-facts">
+          <p>
+            <CalendarDays size={15} aria-hidden="true" />
+            <span>
+              {date(event.startsAt)} até {date(event.endsAt)}
+            </span>
+          </p>
+          <p>
+            <Church size={15} aria-hidden="true" />
+            <span>{organization.name}</span>
+          </p>
+          {place && (
+            <p>
+              <MapPin size={15} aria-hidden="true" />
+              <span>{place}</span>
+            </p>
+          )}
+        </div>
+        <div className="public-event-card-bottom">
+          {openCampaigns.length > 0 && (
+            <div className="event-actions public-event-signup-actions">
+              {openCampaigns.map((c) => (
+                <Link
+                  className={`button ${c.kind === "CAMPER" ? "primary" : "outline"}`}
+                  key={c.id}
+                  to={`/inscricao/${c.id}`}
+                >
+                  {c.kind === "CAMPER" ? (
+                    <Users size={17} aria-hidden="true" />
+                  ) : (
+                    <Heart size={17} aria-hidden="true" />
+                  )}{" "}
+                  {c.kind === "CAMPER"
+                    ? "Participar do evento"
+                    : "Trabalhar na equipe"}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          )}
+          <footer className="review-event-card-footer public-event-card-footer">
+            <Link className="public-event-details" to={publicEventPath(event)}>
+              Ver detalhes do evento <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </footer>
+        </div>
       </div>
     </article>
   );
@@ -130,15 +172,15 @@ export function Explore() {
             {admin
               ? "Cadastre as paróquias, convide os responsáveis e organize quem vai cuidar dos próximos encontros."
               : auth.session
-                ? "Para acessar o painel de uma organização, abra o link do convite recebido e confirme o aceite com o e-mail convidado."
-                : "Entre para acessar sua área pessoal ou o painel da sua organização."}
+                ? "Para acessar o painel de uma paróquia, abra o link do convite recebido e confirme o aceite com o e-mail convidado."
+                : "Entre para acessar sua área pessoal ou o painel da sua paróquia."}
           </p>
           <Link
             className="button primary"
             to={admin ? "/admin" : auth.session ? "/meu-perfil" : "/entrar"}
           >
             {admin
-              ? "Administrar organizações"
+              ? "Administrar paróquias"
               : auth.session
                 ? "Minha área"
                 : "Entrar"}
@@ -180,8 +222,7 @@ function EventExplore() {
             COMUNIDADE EM MOVIMENTO
           </span>
           <h1>
-            Seu próximo encontro{" "}
-            <br className="desktop-only" />
+            Seu próximo encontro <br className="desktop-only" />
             pode <em>transformar você.</em>
           </h1>
           <p>

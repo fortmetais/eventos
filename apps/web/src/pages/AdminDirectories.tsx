@@ -53,24 +53,24 @@ export function AdminOrganizationFilter({
   );
   return (
     <div className="platform-admin-organization-filter">
-      <Field label="Pesquisar organização">
+      <Field label="Pesquisar paróquia">
         <input
           type="search"
-          placeholder="Nome da comunidade"
+          placeholder="Nome da paróquia"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
       </Field>
-      <Field label="Organização">
+      <Field label="Paróquia">
         <select
           value={value}
           aria-busy={organizations.loading}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">Todas as organizações</option>
+          <option value="">Todas as paróquias</option>
           {value &&
             !organizations.data?.items.some((item) => item.id === value) && (
-              <option value={value}>Organização selecionada</option>
+              <option value={value}>Paróquia selecionada</option>
             )}
           {organizations.data?.items.map((item) => (
             <option key={item.id} value={item.id}>
@@ -81,7 +81,7 @@ export function AdminOrganizationFilter({
       </Field>
       {organizations.error && (
         <Notice>
-          Não foi possível carregar as opções de organização.{" "}
+          Não foi possível carregar as opções de paróquia.{" "}
           {organizations.error}
         </Notice>
       )}
@@ -100,7 +100,7 @@ export function AdminUsers() {
         title="Usuários"
         action={<AdminRefresh onClick={state.refresh} busy={state.loading} />}
       >
-        Contas e vínculos em todas as organizações, sem criar pessoas ou contas
+        Contas e vínculos em todas as paróquias, sem criar pessoas ou contas
         duplicadas.
       </PageHeading>
       <div className="panel platform-admin-filters">
@@ -146,7 +146,7 @@ export function AdminUsers() {
                 <span>{account.email}</span>
                 <small>
                   {account.organizations.map((item) => item.name).join(" · ") ||
-                    "Sem vínculo com organização"}
+                    "Sem vínculo com uma paróquia"}
                 </small>
               </button>
               <div className="platform-admin-row-badges">
@@ -284,7 +284,7 @@ function AccountDetails({
           )}
           {tab === "links" && (
             <>
-              <h3>Organizações</h3>
+              <h3>Paróquias</h3>
               {account.organizations.length ? (
                 account.organizations.map((item) => (
                   <div
@@ -299,7 +299,7 @@ function AccountDetails({
                   </div>
                 ))
               ) : (
-                <p className="muted">Nenhum vínculo com organização.</p>
+                <p className="muted">Nenhum vínculo com uma paróquia.</p>
               )}
               {account.grants.length > 0 && (
                 <>
@@ -467,7 +467,7 @@ export function AdminEvents() {
         title="Eventos"
         action={<AdminRefresh onClick={state.refresh} busy={state.loading} />}
       >
-        Consulte os acampamentos e abra sua gestão na organização
+        Consulte os acampamentos e abra sua gestão na paróquia
         correspondente.
       </PageHeading>
       <div className="panel platform-admin-filters">
@@ -622,7 +622,7 @@ export function AdminAuditPage() {
             onChange={(event) => setFilter("source", event.target.value)}
           >
             <option value="">Todos</option>
-            <option value="ORGANIZATION">Organizações e fichas</option>
+            <option value="ORGANIZATION">Paróquias e fichas</option>
             <option value="ACCESS">Acessos e segurança</option>
             <option value="PLATFORM">Configurações da plataforma</option>
           </select>

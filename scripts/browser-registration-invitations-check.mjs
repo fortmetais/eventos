@@ -304,7 +304,7 @@ try {
             state.openCalls++;
             if (body().token !== state.token || state.item.status === "REVOKED")
               return error(
-                "O link expirou ou foi revogado. Procure a organização.",
+                "O link expirou ou foi revogado. Procure a paróquia.",
                 401,
               );
             return json({

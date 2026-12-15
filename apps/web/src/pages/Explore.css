@@ -1,0 +1,109 @@
+.event-card.public-event-card {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 18px;
+}
+
+.event-card.public-event-card::before {
+  display: none;
+}
+
+.public-event-card .public-event-card-art {
+  flex: 0 0 145px;
+}
+
+.public-event-card .public-event-registration-status {
+  max-width: calc(100% - 24px);
+  line-height: 1.4;
+}
+
+.public-event-card .public-event-registration-status.is-open {
+  background: #e5f6ed;
+  color: #246548;
+}
+
+.public-event-card .public-event-registration-status.is-upcoming {
+  background: #eeebfa;
+  color: #5146b9;
+}
+
+.public-event-card .public-event-registration-status.is-closed {
+  background: #f1f3f8;
+  color: #505c73;
+}
+
+.public-event-card .public-event-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 22px;
+  overflow-wrap: anywhere;
+}
+
+.public-event-type {
+  color: var(--purple);
+  font-size: 12px;
+}
+
+.event-card.public-event-card h3 {
+  margin: 7px 0 16px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+
+.public-event-card .public-event-facts {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.public-event-card .public-event-facts p {
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.public-event-facts svg {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.public-event-card-bottom {
+  margin-top: auto;
+}
+
+.public-event-card .public-event-signup-actions .button {
+  min-height: 44px;
+  font-size: 12px;
+  white-space: normal;
+}
+
+.public-event-card .public-event-card-footer {
+  margin-top: 16px;
+  padding-top: 10px;
+}
+
+.public-event-details {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.public-event-details svg {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 520px) {
+  .public-event-card .public-event-card-body {
+    padding: 18px;
+  }
+}

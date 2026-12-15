@@ -43,7 +43,7 @@ export function registrationAccountInvitationsRoutes(
       assert(
         sendPublicSignup,
         503,
-        "O cadastro por e-mail está indisponível. Procure a organização.",
+        "O cadastro por e-mail está indisponível. Procure a paróquia.",
         "REGISTRATION_SIGNUP_UNAVAILABLE",
       );
       // A resposta pública é a mesma independentemente da ficha e do envio.

@@ -210,7 +210,7 @@ export class OrganizationsService {
       const invitation = await tx.invitation.findFirst({
         where: { id: invitationId, organizationId },
       });
-      assert(invitation, 404, "Convite não encontrado nesta organização.");
+      assert(invitation, 404, "Convite não encontrado nesta paróquia.");
       assert(
         !invitation.acceptedAt &&
           !invitation.revokedAt &&
@@ -276,7 +276,7 @@ export class OrganizationsService {
           signupInvitationId === undefined ||
             signupInvitationId === invitationId,
           403,
-          "Confirme sua identidade com a organização para aceitar este convite.",
+          "Confirme sua identidade com a paróquia para aceitar este convite.",
           "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
         );
         return user.id;
@@ -367,7 +367,7 @@ export class OrganizationsService {
         assert(
           !existing,
           409,
-          "Você já possui um vínculo com esta organização. Solicite a atualização ao responsável.",
+          "Você já possui um vínculo com esta paróquia. Solicite a atualização ao responsável.",
         );
         const claimed = await tx.invitation.updateMany({
           where: {
@@ -426,7 +426,7 @@ export class OrganizationsService {
         where: { id: organizationId },
       }),
       404,
-      "Organização não encontrada.",
+      "Paróquia não encontrada.",
     );
     const logo = file
       ? await uploadOrganizationLogo(this.logoStorage, organizationId, file)
@@ -440,7 +440,7 @@ export class OrganizationsService {
         const organization = allowStatusChange
           ? await tx.organization.findUnique({ where: { id: organizationId } })
           : await requireOrganizationManager(tx, organizationId, actor.id);
-        assert(organization, 404, "Organização não encontrada.");
+        assert(organization, 404, "Paróquia não encontrada.");
         const replaced =
           logo ||
           (data.logoUrl !== undefined && data.logoUrl !== organization.logoUrl);
@@ -533,7 +533,7 @@ export class OrganizationsService {
       assert(
         events === new Set(data.healthEventIds).size,
         422,
-        "Selecione eventos desta organização.",
+        "Selecione eventos desta paróquia.",
       );
       const result = await tx.membership.update({
         where: { id: memberId },

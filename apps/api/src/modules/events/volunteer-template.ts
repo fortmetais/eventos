@@ -22,14 +22,14 @@ export function volunteerTemplate(
     askAddress: false,
     askShirt: true,
     terms:
-      "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela organização para avaliar minha candidatura, identificar participantes e preparar o evento. Estou ciente de que esta ficha expressa minha intenção de servir e não confirma automaticamente minha participação. A aprovação e a equipe de trabalho serão definidas pela organização. O uso de imagem é uma escolha independente.",
+      "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela paróquia para avaliar minha candidatura, identificar participantes e preparar o evento. Estou ciente de que esta ficha expressa minha intenção de servir e não confirma automaticamente minha participação. A aprovação e a equipe de trabalho serão definidas pela paróquia. O uso de imagem é uma escolha independente.",
     volunteer: {
       template: "VOLUNTEER_INTENTION_V1",
       description: "",
       requirements:
-        "A candidatura será avaliada pela organização. A inscrição não garante vaga ou equipe de preferência.",
+        "A candidatura será avaliada pela paróquia. A inscrição não garante vaga ou equipe de preferência.",
       training:
-        "A organização informará a programação da preparação. Confirmo minha disponibilidade para participar das formações e alinhamentos comunicados para este evento.",
+        "A paróquia informará a programação da preparação. Confirmo minha disponibilidade para participar das formações e alinhamentos comunicados para este evento.",
     },
     questions: [
       {
@@ -105,7 +105,7 @@ export function volunteerTemplate(
         required: true,
         options: [...departments],
         maxSelections: 3,
-        hint: "Selecione até três departamentos. É uma preferência; a organização definirá a alocação conforme as vagas.",
+        hint: "Selecione até três departamentos. É uma preferência; a paróquia definirá a alocação conforme as vagas.",
       },
       {
         id: "aceite_formacao",

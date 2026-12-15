@@ -619,7 +619,7 @@ describe("Cadastro por link público", () => {
     },
   );
 
-  it("respeita o acesso de quem gerencia a organização", async () => {
+  it("respeita o acesso de quem gerencia a paróquia", async () => {
     mocks.role = "SECRETARY";
     show();
     await ready();
@@ -1948,7 +1948,7 @@ describe("Gestão de inscrições por evento", () => {
           body: {
             status: "RECEIVED",
             reason:
-              "Candidatura devolvida a Recebida pela organização para correção da decisão.",
+              "Candidatura devolvida a Recebida pela paróquia para correção da decisão.",
           },
         },
       ),
@@ -2438,7 +2438,7 @@ describe("Gestão de inscrições por evento", () => {
           body: {
             status: "APPROVED",
             reason:
-              "Candidatura aceita pela organização na lista de inscrições.",
+              "Candidatura aceita pela paróquia na lista de inscrições.",
           },
         },
       ),

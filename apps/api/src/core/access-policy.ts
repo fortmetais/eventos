@@ -157,7 +157,7 @@ export async function resolveOrganizationAuthorization(
     where: { id: organizationId },
     select: { active: true },
   });
-  assert(organization?.active, 404, "Organização indisponível.");
+  assert(organization?.active, 404, "Paróquia indisponível.");
   const [actor, storedMembership] = await Promise.all([
     db.account.findUnique({
       where: { id: actorId },
@@ -194,7 +194,7 @@ export async function resolveOrganizationAuthorization(
   assert(
     platformAdmin || membership || grants.length,
     403,
-    "Você não tem permissão para esta organização.",
+    "Você não tem permissão para esta paróquia.",
   );
   const generalEventIds = unique(
     grants

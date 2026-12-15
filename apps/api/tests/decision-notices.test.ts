@@ -303,7 +303,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       expect(messages[0].text).not.toContain("Motivo interno");
       expect(messages[0].text).not.toContain("saúde");
       expect(state.notice.message).toContain(
-        "Departamento alocado: A definir pela organização.",
+        "Departamento alocado: A definir pela paróquia.",
       );
       expect(state.notice.emailStatus).toBe("ENVIADA");
       const row = await db.decisionNotice.findUniqueOrThrow({
@@ -396,7 +396,7 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
           .expect(200)
       ).body.notice;
       expect(initial.message).toContain(
-        "Departamento alocado: A definir pela organização.",
+        "Departamento alocado: A definir pela paróquia.",
       );
       const teamA = await db.team.create({
         data: { eventId, name: "SECRETARIA & ACOLHIDA", capacity: 2 },

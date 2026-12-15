@@ -71,8 +71,8 @@ export function OrganizationPicker() {
     );
   return (
     <div className="narrow-shell">
-      <PageHeading title="Suas organizações">
-        Selecione a comunidade que você deseja administrar.
+      <PageHeading title="Suas paróquias">
+        Selecione a paróquia que você deseja administrar.
       </PageHeading>
       {organizations.length ? (
         <div className="org-list">
@@ -94,7 +94,7 @@ export function OrganizationPicker() {
           ))}
         </div>
       ) : (
-        <Empty title="Você ainda não tem uma organização">
+        <Empty title="Você ainda não tem uma paróquia">
           Aceite um convite para começar a organizar eventos.
         </Empty>
       )}
@@ -182,14 +182,14 @@ export function OrganizationLayout() {
     return (
       <div className="narrow-shell">
         <Notice>{remoteScope.error}</Notice>
-        <Link to="/organizacao">Selecionar outra organização</Link>
+        <Link to="/organizacao">Selecionar outra paróquia</Link>
       </div>
     );
   if (!organization || (!membership && !authorization))
     return (
       <div className="narrow-shell">
-        <Notice>Você não tem acesso a esta organização.</Notice>
-        <Link to="/organizacao">Selecionar outra organização</Link>
+        <Notice>Você não tem acesso a esta paróquia.</Notice>
+        <Link to="/organizacao">Selecionar outra paróquia</Link>
       </div>
     );
   return (
@@ -204,14 +204,14 @@ export function OrganizationLayout() {
           ref={mobileMenuButton}
           className="organization-mobile-toggle"
           type="button"
-          aria-label="Menu da organização"
+          aria-label="Menu da paróquia"
           aria-expanded={mobileMenuOpen}
           aria-controls={navigationId}
           onClick={() => setMobileMenuOpen((value) => !value)}
         >
           <Menu size={21} aria-hidden="true" />
           <span className="organization-mobile-toggle-copy">
-            <small>Menu da organização</small>
+            <small>Menu da paróquia</small>
             <strong>{organization.name}</strong>
           </span>
           <ChevronDown
@@ -231,7 +231,7 @@ export function OrganizationLayout() {
         </div>
         <nav
           id={navigationId}
-          aria-label="Organização"
+          aria-label="Paróquia"
           onClick={(event) => {
             if ((event.target as Element).closest("a"))
               setMobileMenuOpen(false);
@@ -334,7 +334,7 @@ export function OrganizationLayout() {
           ) >= 2 && (
             <Link to="/organizacao">
               <Church size={18} />
-              Trocar organização
+              Trocar paróquia
             </Link>
           )}
         </nav>

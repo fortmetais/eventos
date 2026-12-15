@@ -422,7 +422,7 @@ try {
     await page.reload();
     await expect(editor).toHaveValue(draft);
     const incomplete =
-      "Sua candidatura foi aceita! Confirme sua presença com a organização.";
+      "Sua candidatura foi aceita! Confirme sua presença com a paróquia.";
     const attemptsBeforeIncompleteDraft = putAttempts;
     await editor.fill(incomplete);
     await expect(missingFields).toBeVisible();

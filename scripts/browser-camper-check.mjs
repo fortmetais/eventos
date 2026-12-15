@@ -539,7 +539,7 @@ try {
       .fill("Viva uma experiência de fé e comunidade neste encontro.");
     await admin
       .getByRole("button", {
-        name: "Ocultar Há alguma observação que deseja comunicar à organização?",
+        name: "Ocultar Há alguma observação que deseja comunicar à paróquia?",
         exact: true,
       })
       .click();
@@ -654,7 +654,7 @@ try {
         .getByRole("combobox", { name: /equipe|departamento/i })
         .count(),
       0,
-      "A equipe do campista é definida pela organização, fora da ficha pública.",
+      "A equipe do campista é definida pela paróquia, fora da ficha pública.",
     );
     await visitor
       .getByLabel("Tamanho da camiseta", { exact: false })

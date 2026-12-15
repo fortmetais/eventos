@@ -84,7 +84,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("Edição da própria organização", () => {
+describe("Edição da própria paróquia", () => {
   it.each([true, false])(
     "abre, salva os dados e atualiza o acesso (preparação de eventos: %s)",
     async (preparation) => {
@@ -95,7 +95,7 @@ describe("Edição da própria organização", () => {
       expect(screen.getByLabelText("CNPJ")).toHaveValue("12.345.678/0001-95");
       expect(screen.getByLabelText("CEP")).toHaveValue("87900-000");
       expect(
-        screen.queryByLabelText("Organização ativa"),
+        screen.queryByLabelText("Paróquia ativa"),
       ).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText(/Rua \/ avenida/), {
         target: { value: "Nova rua" },
@@ -105,7 +105,7 @@ describe("Edição da própria organização", () => {
         new File(["png"], "logo.png", { type: "image/png" }),
       );
       await userEvent.click(
-        screen.getByRole("button", { name: "Salvar organização" }),
+        screen.getByRole("button", { name: "Salvar paróquia" }),
       );
       await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
       const [path, options] = mocks.api.mock.calls[0];
@@ -143,7 +143,7 @@ describe("Edição da própria organização", () => {
       target: { value: "Novo nome" },
     });
     await userEvent.click(
-      screen.getByRole("button", { name: "Salvar organização" }),
+      screen.getByRole("button", { name: "Salvar paróquia" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Falha ao salvar.",

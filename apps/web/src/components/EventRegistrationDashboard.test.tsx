@@ -402,7 +402,7 @@ describe("Visão geral de inscrições por evento", () => {
       screen.queryByRole("link", { name: /Inscritos: 99/ }),
     ).not.toBeInTheDocument();
   });
-  it("remove opções e resumo da organização anterior enquanto a próxima carrega", async () => {
+  it("remove opções e resumo da paróquia anterior enquanto a próxima carrega", async () => {
     const rendered = render(
       <MemoryRouter initialEntries={["/?evento=a"]}>
         <EventRegistrationDashboard organizationId="org" />
@@ -573,9 +573,9 @@ describe("Visão geral de inscrições por evento", () => {
       }
     },
   );
-  it("usa o menu recolhível da organização no início e mantém Escape e foco acessíveis", async () => {
+  it("usa o menu recolhível da paróquia no início e mantém Escape e foco acessíveis", async () => {
     organizationView();
-    const toggle = screen.getByRole("button", { name: "Menu da organização" });
+    const toggle = screen.getByRole("button", { name: "Menu da paróquia" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");

@@ -119,7 +119,7 @@ export function EventMessages() {
         {events.error && <Notice>{events.error}</Notice>}
       </section>
       {requestedEvent && events.data && !edition && (
-        <Notice>Evento indisponível para esta organização.</Notice>
+        <Notice>Evento indisponível para esta paróquia.</Notice>
       )}
       {invalidCampaign && (
         <Notice>Campanha indisponível para este evento.</Notice>
@@ -313,7 +313,7 @@ function MessageEditor({
         {camper
           ? "A equipe será a efetivamente alocada"
           : "O departamento será o efetivamente alocado"}
-        ; sem alocação, aparecerá “A definir pela organização”.
+        ; sem alocação, aparecerá “A definir pela paróquia”.
       </p>
       {data.ready && missing.length > 0 && (
         <section aria-label="Informações obrigatórias para salvar">

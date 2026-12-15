@@ -91,7 +91,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
     async function view() {
       try {
         if (!/^[A-Za-z0-9_-]{43}$/.test(token))
-          throw new Error("Abra o link completo recebido da organização.");
+          throw new Error("Abra o link completo recebido da paróquia.");
         const response = await api<ResponseSummary>(
           `/public/decision-responses/${noticeId}/view`,
           { method: "POST", body: { token }, signal: controller.signal },
@@ -196,8 +196,8 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
                     </div>
                     {data.declinedAt ? (
                       <Notice kind="info">
-                        Você informou que não irá. A organização avaliará sua
-                        vaga.
+                        Você informou que não irá. A equipe da paróquia
+                        avaliará sua vaga.
                       </Notice>
                     ) : data.confirmedAt ? (
                       <Notice kind={vacancyConfirmed ? "success" : "info"}>
@@ -261,7 +261,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
                   )}
                   {(!canRespond || data.spirituality?.canRespond === false) && (
                     <p className="muted">
-                      Este link expirou. Procure a organização para alterar suas
+                      Este link expirou. Procure a paróquia para alterar suas
                       respostas.
                     </p>
                   )}
@@ -269,7 +269,7 @@ function ResponseForm({ noticeId }: { noticeId: string }) {
                     Você pode confirmar sem criar conta.
                     {data.participation !== "CAMPER" &&
                       !vacancyConfirmed &&
-                      " A organização definirá sua equipe."}
+                      " A equipe da paróquia definirá seu grupo."}
                   </p>
                 </>
               )}

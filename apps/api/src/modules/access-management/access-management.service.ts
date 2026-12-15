@@ -489,7 +489,7 @@ export class AccessManagementService {
       assert(
         eligible,
         422,
-        "Selecione uma conta vinculada à organização ou uma inscrição deste evento.",
+        "Selecione uma conta vinculada à paróquia ou uma inscrição deste evento.",
       );
     }
     return {
@@ -793,7 +793,7 @@ export class AccessManagementService {
       assert(
         organizations.some((value) => value.id === query.organizationId),
         404,
-        "Organização não encontrada.",
+        "Paróquia não encontrada.",
       );
     const organizationId =
       query.organizationId ??
@@ -1709,13 +1709,13 @@ export class AccessManagementService {
         label: "Corrigir dados cadastrais e respostas gerais",
         allowed: permits("registration.correct"),
         scope,
-        source: "Administração, organização ou coordenação geral do evento",
+        source: "Administração, organizadores ou coordenação geral do evento",
       },
       {
         label: "Alocar participantes e gerir equipes e vagas",
         allowed: permits("registration.assign") && permits("team.manage"),
         scope,
-        source: "Administração, organização ou coordenação geral do evento",
+        source: "Administração, organizadores ou coordenação geral do evento",
       },
       {
         label: "Gerenciar acessos",
@@ -1727,17 +1727,17 @@ export class AccessManagementService {
         source: "Autoridade do vínculo",
       },
       {
-        label: "Configurar organização, fichas e períodos",
+        label: "Configurar paróquia, fichas e períodos",
         allowed: permits("organization.manage") && permits("form.manage"),
         scope,
-        source: "Administração ou organização",
+        source: "Administração ou organizadores da paróquia",
       },
       {
         label: "Consultar saúde",
         allowed: Boolean(health),
         scope,
         source: health
-          ? "Administração/organização ou autorização específica legada"
+          ? "Administração, organizadores ou autorização específica legada"
           : "Coordenação não concede saúde pelo cargo",
       },
       {

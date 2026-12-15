@@ -76,7 +76,7 @@ export function Meetings() {
   if (!allowed)
     return (
       <Notice>
-        Você não tem acesso à gestão de reuniões nesta organização.
+        Você não tem acesso à gestão de reuniões nesta paróquia.
       </Notice>
     );
   const eventField = (

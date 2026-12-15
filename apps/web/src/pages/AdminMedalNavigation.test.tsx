@@ -41,13 +41,13 @@ describe("Atalho da solicitação para o fluxo existente", () => {
           status: "ADMIN_REVIEW",
           updatedAt: "2026-12-14T14:00:00Z",
           event: { id: "event", name: "Evento selecionado" },
-          organization: { id: "org", name: "Organização selecionada" },
+          organization: { id: "org", name: "Paróquia selecionada" },
         },
       ],
       total: 1,
       page: 1,
       pageSize: 20,
-      organizations: [{ id: "org", name: "Organização selecionada" }],
+      organizations: [{ id: "org", name: "Paróquia selecionada" }],
     });
     render(
       <MemoryRouter
@@ -70,7 +70,7 @@ describe("Atalho da solicitação para o fluxo existente", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", {
-        name: "Ver outras solicitações desta organização",
+        name: "Ver outras solicitações desta paróquia",
       }),
     );
     await waitFor(() =>

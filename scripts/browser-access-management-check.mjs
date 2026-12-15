@@ -540,7 +540,7 @@ try {
       ).toBeVisible();
       if (!mobile)
         await expect(
-          page.getByRole("link", { name: "Minha organização", exact: true }),
+          page.getByRole("link", { name: "Minha paróquia", exact: true }),
         ).toHaveAttribute("href", `/organizacao/${organization.id}`);
       const showAll = page.getByRole("button", {
         name: "Carregar todos os inscritos",

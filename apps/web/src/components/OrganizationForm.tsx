@@ -154,7 +154,7 @@ export function OrganizationForm({
   );
   return (
     <form className="panel organization-form" onSubmit={save}>
-      <h2>{organization ? "Editar organização" : "Nova organização"}</h2>
+      <h2>{organization ? "Editar paróquia" : "Nova paróquia"}</h2>
       {error && <Notice>{error}</Notice>}
       <fieldset disabled={busy}>
         <div className="form-grid">
@@ -168,14 +168,14 @@ export function OrganizationForm({
             >
               <option value="PARISH">Paróquia</option>
               <option value="COMMUNITY">Comunidade</option>
-              <option value="ORGANIZATION">Organização</option>
+              <option value="ORGANIZATION">Outra entidade</option>
             </select>
           </Field>
           {textField("contact", "Contato", 200, true)}
         </div>
         <h3>Informações complementares</h3>
         <p className="muted">
-          Preencha os dados disponíveis para completar a ficha da organização.
+          Preencha os dados disponíveis para completar a ficha da paróquia.
         </p>
         <div className="form-grid">
           <Field label="CNPJ">
@@ -291,7 +291,7 @@ export function OrganizationForm({
               checked={active}
               onChange={(e) => setActive(e.target.checked)}
             />
-            Organização ativa
+            Paróquia ativa
           </label>
         )}
         <div className="button-row">
@@ -299,8 +299,8 @@ export function OrganizationForm({
             {busy
               ? "Salvando…"
               : organization
-                ? "Salvar organização"
-                : "Cadastrar organização"}
+                ? "Salvar paróquia"
+                : "Cadastrar paróquia"}
           </button>
           <button
             type="button"

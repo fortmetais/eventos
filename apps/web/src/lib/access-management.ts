@@ -144,7 +144,7 @@ export function accessTree(
     if (members.length)
       children.push({
         id: `organization-members:${organization.id}`,
-        label: "Responsáveis da organização",
+        label: "Responsáveis da paróquia",
         icon: "person",
         children: members.map((member) => ({
           id: `member:${member.id}`,
@@ -243,7 +243,7 @@ export function accessTree(
       id: `organization:${organization.id}`,
       label: organization.name,
       icon: "organization",
-      description: organization.active ? undefined : "Organização inativa",
+      description: organization.active ? undefined : "Paróquia inativa",
       children,
     });
   }

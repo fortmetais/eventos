@@ -14,7 +14,7 @@ export async function lockOrganization(
   const organization = await tx.organization.findUnique({
     where: { id: organizationId },
   });
-  assert(organization?.active, 404, "Organização indisponível.");
+  assert(organization?.active, 404, "Paróquia indisponível.");
   return organization;
 }
 export async function requireOrganizationManager(
@@ -37,7 +37,7 @@ export async function requireOrganizationManager(
   assert(
     actor?.platformAdmin || (member?.active && member.role === "ORGANIZER"),
     403,
-    "Você não tem permissão para administrar esta organização.",
+    "Você não tem permissão para administrar esta paróquia.",
   );
   return organization;
 }
@@ -66,7 +66,7 @@ export async function resolveOrganizationFunction(
       orderBy: { name: "asc" },
     });
   }
-  assert(value, 422, "Selecione uma função desta organização.");
+  assert(value, 422, "Selecione uma função desta paróquia.");
   assert(
     value.active || value.id === retainedId,
     422,

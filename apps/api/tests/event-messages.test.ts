@@ -151,6 +151,11 @@ const url = process.env.TEST_NOTICE_DATABASE_URL;
       departamento: "SECRETARIA",
     });
     expect(page.template).toBe(page.defaultTemplate);
+    expect(page.fields).toContainEqual({
+      key: "organizacao",
+      label: "Paróquia",
+      example: "Paróquia de exemplo",
+    });
     expect(page.requiredFields).toEqual([
       { keys: ["nome", "primeiro_nome"], label: "Nome do candidato" },
       { keys: ["link"], label: "Link pessoal" },
@@ -546,7 +551,7 @@ Que Nossa Senhora conduza seu SIM e que Deus abençoe sua entrega! 🙏🏻❤�
         .expect(200)
     ).body.notice;
     expect(unallocated.message).toContain(
-      "Equipe: A definir pela organização / A definir pela organização",
+      "Equipe: A definir pela paróquia / A definir pela paróquia",
     );
     const group = await db.camperTeam.create({
       data: { campaignId: camperCampaign, name: "EQUIPE VERDE", capacity: 2 },

@@ -13,8 +13,7 @@ const page = `<!doctype html>
     <meta name="theme-color" content="#020d20">
     <meta name="description" content="3º FAC da Aparecida, de 5 a 9 de fevereiro de 2027, em Loanda, Paraná. Cinco dias de desafios, amizade, espiritualidade e uma experiência única. Inscrições para campistas.">
     <title>3º FAC da Aparecida — Inscrições para campistas</title>
-    <link rel="icon" href="/favicon.ico?v=encontro-1" sizes="16x16 32x32 48x48">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=encontro-1" sizes="any">
+    <link rel="icon" href="/favicon.ico?v=fac-1" sizes="16x16 32x32 48x48">
     <link rel="stylesheet" href="/pagina-temporaria.css?v=viagem-20261214-entrar-v1">
     <script src="/musica.js?v=2" defer></script>
   </head>

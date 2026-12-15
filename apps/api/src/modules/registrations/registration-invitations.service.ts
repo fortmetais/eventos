@@ -101,7 +101,7 @@ export class RegistrationInvitationsService {
         invitation.campaign.event.status === "PUBLISHED" &&
         invitation.campaign.event.organization.active,
       410,
-      "Este link está expirado, revogado ou indisponível. Procure a organização.",
+      "Este link está expirado, revogado ou indisponível. Procure a paróquia.",
       "REGISTRATION_INVITATION_UNAVAILABLE",
     );
   }
@@ -131,7 +131,7 @@ export class RegistrationInvitationsService {
         },
       },
     });
-    assert(campaign, 404, "Campanha não encontrada nesta organização.");
+    assert(campaign, 404, "Campanha não encontrada nesta paróquia.");
     return campaign;
   }
   private operable(campaign: {
@@ -143,7 +143,7 @@ export class RegistrationInvitationsService {
         campaign.event.status === "PUBLISHED" &&
         campaign.forms.length,
       409,
-      "A inscrição avulsa exige organização ativa, evento publicado e ficha publicada.",
+      "A inscrição avulsa exige paróquia ativa, evento publicado e ficha publicada.",
       "INVITATION_CAMPAIGN_UNAVAILABLE",
     );
   }
@@ -494,7 +494,7 @@ export class RegistrationInvitationsService {
     );
     const link = new URL(`/completar-inscricao/${id}`, this.webUrl);
     link.hash = `token=${token}`;
-    const message = `Olá, ${invitation.name}! A organização do ${invitation.campaign.event.name} convida você a completar sua inscrição pelo link pessoal:\n${link}\n\nPreencha os dados e confirme os termos para concluir. Este link é pessoal; não o encaminhe para outras pessoas.`;
+    const message = `Olá, ${invitation.name}! A equipe do evento ${invitation.campaign.event.name} convida você a completar sua inscrição pelo link pessoal:\n${link}\n\nPreencha os dados e confirme os termos para concluir. Este link é pessoal; não o encaminhe para outras pessoas.`;
     let phone = invitation.phone ?? "";
     if (phone.length === 10 || phone.length === 11) phone = `55${phone}`;
     return {
@@ -633,7 +633,7 @@ export class RegistrationInvitationsService {
       assert(
         invitation.departmentId,
         409,
-        "A organização precisa definir o departamento.",
+        "A paróquia precisa definir o departamento.",
       );
       await new DepartmentsRepository(this.db).requireSpace(
         tx,
@@ -646,7 +646,7 @@ export class RegistrationInvitationsService {
       assert(
         invitation.camperTeamId,
         409,
-        "A organização precisa definir a equipe.",
+        "A paróquia precisa definir a equipe.",
       );
       await new CamperTeamsRepository(this.db).requireSpace(
         tx,

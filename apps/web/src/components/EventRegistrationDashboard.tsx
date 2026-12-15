@@ -415,14 +415,14 @@ export function EventRegistrationDashboard({
           ) : (
             <Notice kind="info">
               {requestedEvent
-                ? "Evento indisponível ou sem acesso nesta organização."
+                ? "Evento indisponível ou sem acesso nesta paróquia."
                 : "Selecione um evento para acompanhar as inscrições."}
             </Notice>
           )}
         </>
       ) : !events.loading && !events.error ? (
         <Empty title="Nenhum evento disponível">
-          Os eventos da organização aparecerão aqui.
+          Os eventos da paróquia aparecerão aqui.
         </Empty>
       ) : null}
     </section>

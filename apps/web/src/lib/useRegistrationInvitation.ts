@@ -55,7 +55,7 @@ export function useRegistrationInvitation(invitationId?: string) {
         data: null,
         loading: false,
         error:
-          "Abra o link pessoal completo enviado pela organização para preencher sua inscrição.",
+          "Abra o link pessoal completo enviado pela paróquia para preencher sua inscrição.",
       });
       return;
     }

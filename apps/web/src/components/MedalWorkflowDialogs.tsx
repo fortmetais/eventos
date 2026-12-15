@@ -506,7 +506,7 @@ function MedalDecisionForm({
     action === "APPROVE"
       ? "Aprovar e incluir no quadro"
       : action === "PROPOSE"
-        ? "Enviar modelos para a organização"
+        ? "Enviar modelos para a paróquia"
         : "Solicitar ajustes";
 
   function submit(event: FormEvent) {
@@ -530,7 +530,7 @@ function MedalDecisionForm({
       action === "APPROVE"
         ? "Modelo aprovado e incluído no quadro do evento."
         : action === "PROPOSE"
-          ? "Modelos enviados para aprovação da organização."
+          ? "Modelos enviados para aprovação da paróquia."
           : "Pedido de ajustes enviado.";
     void save(`${base}/${workflow.id}/decision`, body, message);
   }
@@ -783,7 +783,7 @@ export function MedalReviewDialog({
                   <strong>{design.label}</strong>
                   <small>
                     {design.source === "ORGANIZATION"
-                      ? "Enviada pela organização"
+                      ? "Enviada pela paróquia"
                       : "Proposta pela Administração"}
                   </small>
                 </div>

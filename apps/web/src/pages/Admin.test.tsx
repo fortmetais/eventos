@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
@@ -169,7 +170,7 @@ describe("Administração global", () => {
       mocks.api.mock.calls.some(([, options]) => options?.method === "POST"),
     ).toBe(false);
     await userEvent.click(
-      screen.getByRole("button", { name: "Copiar tipo para a organização" }),
+      screen.getByRole("button", { name: "Copiar tipo para a paróquia" }),
     );
     await waitFor(() =>
       expect(onCopied).toHaveBeenCalledWith({
@@ -235,7 +236,7 @@ describe("Administração global", () => {
     mocks.api.mockResolvedValue(summary);
     show(<AdminOverview />);
     expect(
-      await screen.findByRole("link", { name: /Organizações ativas/ }),
+      await screen.findByRole("link", { name: /Paróquias ativas/ }),
     ).toHaveAttribute("href", "/admin/organizacoes?status=active");
     expect(
       screen.getByRole("link", { name: /Contas da plataforma/ }),
@@ -356,7 +357,7 @@ describe("Administração global", () => {
       screen.getByRole("button", { name: "Bloquear conta" }),
     ).toBeDisabled();
   });
-  it("mantém a data civil do evento e usa os endereços curtos da organização", async () => {
+  it("mantém a data civil do evento e usa os endereços curtos da paróquia", async () => {
     mocks.api.mockImplementation(async (path: string) =>
       path.startsWith("/admin/events?")
         ? page([
@@ -549,6 +550,53 @@ describe("Administração global", () => {
     expect(screen.getByText("Indisponível")).toBeInTheDocument();
     expect(screen.getByText("Módulo não preparado.")).toBeInTheDocument();
   });
+  it.each([
+    ["warning", "Gradual"],
+    ["ok", "Completo"],
+  ])(
+    "apresenta o estado %s de modo de eventos como %s",
+    async (status, label) => {
+      const disabledMessage = "Recurso desabilitado pela configuração de execução.";
+      mocks.api.mockResolvedValue({
+        checks: [
+          {
+            id: "module-events",
+            label: "events",
+            status,
+            message: status === "ok" ? "Recurso habilitado." : disabledMessage,
+          },
+          {
+            id: "module-eventManagement",
+            label: "eventManagement",
+            status: "ok",
+            message: "Recurso habilitado.",
+          },
+          {
+            id: "module-meetings",
+            label: "meetings",
+            status: "warning",
+            message: disabledMessage,
+          },
+        ],
+        updatedAt: "2026-12-14T12:00:00Z",
+      });
+      show(<AdminDiagnosticsPage />);
+      const mode = await screen.findByRole("heading", {
+        name: "Modo de eventos",
+      });
+      const modeRow = within(mode.closest("article")!);
+      expect(modeRow.getByText(label)).toBeInTheDocument();
+      expect(modeRow.queryByText("Atenção")).not.toBeInTheDocument();
+      if (status === "warning") {
+        expect(modeRow.queryByText(disabledMessage)).not.toBeInTheDocument();
+      }
+      const management = screen.getByRole("heading", { name: "Gestão de eventos" });
+      expect(
+        within(management.closest("article")!).getByText("Disponível"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Atenção")).toBeInTheDocument();
+    },
+  );
 });
 
 function ListHarness({ path }: { path: string }) {

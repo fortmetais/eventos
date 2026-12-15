@@ -158,7 +158,7 @@ export class RegistrationAccountInvitationsService {
         organizationId,
         registrationId,
       );
-      assert(registration, 404, "Inscrição não encontrada nesta organização.");
+      assert(registration, 404, "Inscrição não encontrada nesta paróquia.");
       assert(
         !registration.accountId,
         409,
@@ -348,7 +348,7 @@ export class RegistrationAccountInvitationsService {
       assert(
         await this.registration(tx, organizationId, registrationId),
         404,
-        "Inscrição não encontrada nesta organização.",
+        "Inscrição não encontrada nesta paróquia.",
       );
       await this.revokeInvitations(
         tx,
@@ -386,7 +386,7 @@ export class RegistrationAccountInvitationsService {
     assert(
       details.state === "ACTIVE" && Date.parse(details.expiresAt) > Date.now(),
       410,
-      "Este convite expirou, foi revogado ou já foi usado. Procure a organização.",
+      "Este convite expirou, foi revogado ou já foi usado. Procure a paróquia.",
       unavailableCode,
     );
   }
@@ -423,7 +423,7 @@ export class RegistrationAccountInvitationsService {
         (details.delivery !== "EMAIL" ||
           publicMatch?.registrationId === record.entityId),
       410,
-      "Este convite está indisponível. Procure a organização.",
+      "Este convite está indisponível. Procure a paróquia.",
       unavailableCode,
     );
     return registration;
@@ -487,7 +487,7 @@ export class RegistrationAccountInvitationsService {
         assert(
           linked.count === 1,
           410,
-          "Este convite está indisponível. Procure a organização.",
+          "Este convite está indisponível. Procure a paróquia.",
           unavailableCode,
         );
         await tx.auditLog.update({

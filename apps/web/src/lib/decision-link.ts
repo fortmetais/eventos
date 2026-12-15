@@ -1,7 +1,7 @@
 /** Decode the compact UUID + unchanged credential. This is transport encoding, not authorization. */
 export function decodeDecisionLink(code: string) {
   if (!/^[A-Za-z0-9_-]{64}$/.test(code))
-    throw new Error("Abra o link completo recebido da organização.");
+    throw new Error("Abra o link completo recebido da paróquia.");
   const bytes = atob(code.replaceAll("-", "+").replaceAll("_", "/"));
   const hex = [...bytes.slice(0, 16)]
     .map((byte) => byte.charCodeAt(0).toString(16).padStart(2, "0"))
@@ -13,7 +13,7 @@ export function decodeDecisionLink(code: string) {
     )
   )
     throw new Error(
-      "Este link é inválido. Confira o link recebido da organização.",
+      "Este link é inválido. Confira o link recebido da paróquia.",
     );
   const token = btoa(bytes.slice(16))
     .replaceAll("+", "-")

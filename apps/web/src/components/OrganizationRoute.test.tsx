@@ -27,7 +27,7 @@ function Fixture() {
   );
   return (
     <>
-      <h1>{data?.label ?? "Carregando organização"}</h1>
+      <h1>{data?.label ?? "Carregando paróquia"}</h1>
       <output aria-label="Endereço">
         {pathname}
         {search}
@@ -62,12 +62,12 @@ beforeEach(() => {
   mocks.api.mockImplementation(async (path: string) =>
     path.startsWith("/organizations/resolve/")
       ? { id: uuid, slug }
-      : { label: "Membros da organização" },
+      : { label: "Membros da paróquia" },
   );
 });
 afterEach(cleanup);
 
-describe("Endereço autorizado da organização", () => {
+describe("Endereço autorizado da paróquia", () => {
   it("usa o endereço canônico do acesso já carregado e preserva a ficha, filtros e estado", async () => {
     mocks.access = {
       organizations: [
@@ -80,7 +80,7 @@ describe("Endereço autorizado da organização", () => {
       "#ficha",
     );
     expect(
-      await screen.findByRole("heading", { name: "Membros da organização" }),
+      await screen.findByRole("heading", { name: "Membros da paróquia" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Endereço")).toHaveTextContent(
       `/organizacao/${slug}/inscricoes?evento=fac-2027&inscricao=123#ficha`,
@@ -102,7 +102,7 @@ describe("Endereço autorizado da organização", () => {
     async (base) => {
       view(`${base}/nome-anterior/membros`, "?q=organizador", "#historico");
       expect(
-        await screen.findByRole("heading", { name: "Membros da organização" }),
+        await screen.findByRole("heading", { name: "Membros da paróquia" }),
       ).toBeVisible();
       expect(screen.getByLabelText("Endereço")).toHaveTextContent(
         `${base}/${slug}/membros?q=organizador#historico`,
@@ -122,10 +122,10 @@ describe("Endereço autorizado da organização", () => {
   );
 
   it("impede que uma referência indisponível monte a tela protegida", async () => {
-    mocks.api.mockRejectedValue(new ApiError("Organização indisponível.", 404));
+    mocks.api.mockRejectedValue(new ApiError("Paróquia indisponível.", 404));
     view("/organizacao/outra-paroquia/inscricoes", "?evento=fac-2027");
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Organização indisponível.",
+      "Paróquia indisponível.",
     );
     await waitFor(() => expect(mocks.api).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText("Endereço")).toBeNull();

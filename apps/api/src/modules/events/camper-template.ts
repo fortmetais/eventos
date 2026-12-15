@@ -7,14 +7,14 @@ export function camperTemplate(typeName: string): FormConfig {
     askAddress: true,
     askShirt: true,
     terms:
-      "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela organização para analisar minha inscrição, identificar participantes e organizar os cuidados necessários durante este evento. Estou ciente de que o envio da ficha não garante uma vaga e de que devo aguardar a confirmação da organização. O uso de imagem é opcional. Para menores de idade, a participação depende da autorização assinada pelo responsável legal.",
+      "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela paróquia para analisar minha inscrição, identificar participantes e organizar os cuidados necessários durante este evento. Estou ciente de que o envio da ficha não garante uma vaga e de que devo aguardar a confirmação da paróquia. O uso de imagem é opcional. Para menores de idade, a participação depende da autorização assinada pelo responsável legal.",
     camper: {
       template: "CAMPER_REGISTRATION_V1",
       description: "",
       requirements:
-        "A inscrição será analisada pela organização. O envio da ficha não garante uma vaga. Aguarde o retorno e a confirmação da participação.",
+        "A inscrição será analisada pela paróquia. O envio da ficha não garante uma vaga. Aguarde o retorno e a confirmação da participação.",
       arrivalInstructions:
-        "A organização informará os horários de chegada, a programação e o que levar para o evento. Informe como pretende chegar e se precisa de orientações sobre transporte.",
+        "A paróquia informará os horários de chegada, a programação e o que levar para o evento. Informe como pretende chegar e se precisa de orientações sobre transporte.",
     },
     questions: [
       {
@@ -118,7 +118,7 @@ export function camperTemplate(typeName: string): FormConfig {
       },
       {
         id: "observacoes",
-        label: "Há alguma observação que deseja comunicar à organização?",
+        label: "Há alguma observação que deseja comunicar à paróquia?",
         type: "text",
         required: false,
         options: [],

@@ -45,9 +45,9 @@ export function OrganizationRoute({ children }: { children: ReactNode }) {
     return (
       <div className="narrow-shell">
         <Notice>
-          {error || "Organização indisponível para o seu acesso."}
+          {error || "Paróquia indisponível para o seu acesso."}
         </Notice>
-        <Link to="/organizacao">Selecionar outra organização</Link>
+        <Link to="/organizacao">Selecionar outra paróquia</Link>
       </div>
     );
   const canonical = pathname.replace(

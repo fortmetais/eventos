@@ -41,7 +41,7 @@ export class CampaignTeamsService {
       },
       include: { event: { select: { status: true } } },
     });
-    assert(campaign, 404, "Campanha não encontrada nesta organização.");
+    assert(campaign, 404, "Campanha não encontrada nesta paróquia.");
     return campaign;
   }
 

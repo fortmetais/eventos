@@ -270,7 +270,7 @@ export class EventImportsService {
         assert(
           form,
           422,
-          "Selecione uma ficha publicada de servos desta organização.",
+          "Selecione uma ficha publicada de servos desta paróquia.",
         );
         await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id=${form.campaign.eventId}::uuid FOR UPDATE`;
         const currentEvent = await tx.event.findUniqueOrThrow({

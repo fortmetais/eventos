@@ -398,7 +398,7 @@ export function RegistrationDetail({
             status: selectedDecision,
             reason:
               reason.trim() ||
-              `Situação alterada para ${registrationDecisionLabel(selectedDecision, registration.campaign.kind)} pela organização na ficha de inscrição.`,
+              `Situação alterada para ${registrationDecisionLabel(selectedDecision, registration.campaign.kind)} pela equipe organizadora na ficha de inscrição.`,
           },
         },
       );

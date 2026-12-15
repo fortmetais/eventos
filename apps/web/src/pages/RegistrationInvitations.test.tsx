@@ -188,7 +188,7 @@ describe("Inscrições avulsas administrativas", () => {
     );
   });
 
-  it("restringe a página à administração e organização, mesmo com decisão de candidatura", () => {
+  it("restringe a página à administração e paróquia, mesmo com decisão de candidatura", () => {
     mocks.allowed = false;
     show();
     expect(screen.getByRole("alert")).toHaveTextContent(
