@@ -118,7 +118,7 @@ describe("Publicação da ficha de servos", () => {
     );
   });
 
-  it("mostra evento não encontrado para nome curto fora da organização", async () => {
+  it("mostra evento não encontrado para nome curto fora da paróquia", async () => {
     view("/organizacao/org-a/eventos/evento-de-outra-organizacao/ficha-servos");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Evento não encontrado.",

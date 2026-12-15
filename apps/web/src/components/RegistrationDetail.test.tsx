@@ -1357,7 +1357,7 @@ describe("Ficha completa extraída", () => {
         body: {
           status: "RECEIVED",
           reason:
-            "Situação alterada para Recebida pela organização na ficha de inscrição.",
+            "Situação alterada para Recebida pela equipe organizadora na ficha de inscrição.",
         },
       }),
     );
@@ -1523,7 +1523,7 @@ describe("Ficha completa extraída", () => {
         method: "PATCH",
         body: {
           status: "APPROVED",
-          reason: expect.stringContaining("pela organização"),
+          reason: expect.stringContaining("pela equipe organizadora"),
         },
       }),
     );

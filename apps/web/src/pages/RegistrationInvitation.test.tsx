@@ -385,7 +385,7 @@ describe("Preenchimento pelo convite individual", () => {
     expect(await screen.findByText("INS-AVULSA-TESTE")).toBeVisible();
   });
 
-  it("apresenta o destino efetivo retornado pelo servidor quando a organização troca a alocação durante o preenchimento", async () => {
+  it("apresenta o destino efetivo retornado pelo servidor quando a paróquia troca a alocação durante o preenchimento", async () => {
     view();
     const user = await review();
     completedTeam = { id: "new-department", name: "COZINHA" };
@@ -411,10 +411,10 @@ describe("Preenchimento pelo convite individual", () => {
     completedTeam = entry.invitation.team;
     view();
     expect(
-      await screen.findByText(/Destino definido pela organização — Equipe:/),
+      await screen.findByText(/Destino definido pela paróquia — Equipe:/),
     ).toBeVisible();
     expect(
-      screen.queryByText(/Destino definido pela organização — Departamento:/),
+      screen.queryByText(/Destino definido pela paróquia — Departamento:/),
     ).not.toBeInTheDocument();
     const user = await review();
     await user.click(

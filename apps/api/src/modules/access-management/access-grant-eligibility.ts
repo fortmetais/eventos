@@ -32,7 +32,7 @@ export function grantIneligibilityReason(
   requireActiveAccount = true,
 ): string | null {
   if (grant.event.organizationId !== grant.organizationId)
-    return "Evento de outra organização.";
+    return "Evento de outra paróquia.";
   if (requireActiveAccount && (!grant.accountId || grant.status !== "ACTIVE"))
     return grant.status === "PENDING_ACCOUNT"
       ? "Aguardando conta vinculada e ativação explícita."

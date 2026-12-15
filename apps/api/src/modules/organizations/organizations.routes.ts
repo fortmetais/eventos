@@ -37,7 +37,7 @@ export function organizationsRoutes(
         return next(
           new AppError(
             400,
-            "Envie os dados da organização e somente um logotipo.",
+            "Envie os dados da paróquia e somente um logotipo.",
           ),
         );
       next(error);

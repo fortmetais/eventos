@@ -63,8 +63,7 @@
   .site-header--standard { height: 56px; }
   .site-header .header-inner { padding: 0 12px; gap: 8px; position: relative; }
   .site-header .brand { font-size: 22px; gap: 7px; }
-  .site-header .brand-symbol { width: 32px; height: 32px; border-radius: 9px; }
-  .site-header .brand-symbol svg { width: 22px; height: 22px; }
+  .site-header .brand-symbol { width: 42px; }
   .site-header .header-inner nav { display: none; }
   .site-header .site-menu-toggle { display: grid; }
   .site-header.site-menu-open .header-inner nav {

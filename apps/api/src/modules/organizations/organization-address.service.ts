@@ -12,7 +12,7 @@ import {
   organizationSlug,
 } from "../../core/organization-addresses.js";
 
-const notFound = () => new AppError(404, "Organização não encontrada.");
+const notFound = () => new AppError(404, "Paróquia não encontrada.");
 
 export class OrganizationAddressService {
   constructor(
@@ -109,7 +109,7 @@ export class OrganizationAddressService {
           assert(
             membership,
             403,
-            "Você não pode editar o endereço desta organização.",
+            "Você não pode editar o endereço desta paróquia.",
           );
         }
       }
@@ -138,7 +138,7 @@ export class OrganizationAddressService {
       assert(
         claimed.length === 1,
         409,
-        "Este endereço já está em uso. Escolha outro para a organização.",
+        "Este endereço já está em uso. Escolha outro para a paróquia.",
         "ORGANIZATION_SLUG_CONFLICT",
       );
       await tx.$executeRaw`UPDATE organizacoes.enderecos SET atual = false WHERE organizacao_id = ${organization.id}::uuid AND atual`;

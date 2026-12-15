@@ -47,7 +47,7 @@ export function PlatformAdmin() {
     <div className="wide-shell">
       <PageHeading
         eyebrow="ADMINISTRAÇÃO DA PLATAFORMA"
-        title="Organizações e paróquias"
+        title="Paróquias"
         action={
           <div className="button-row">
             <Link className="button outline" to="/admin/conquistas">
@@ -70,16 +70,16 @@ export function PlatformAdmin() {
               onClick={() => openEditor("profile", null)}
             >
               <Plus size={17} />
-              Nova organização
+              Nova paróquia
             </button>
           </div>
         }
       >
-        Cadastre uma comunidade e convide seu primeiro organizador.
+        Cadastre uma paróquia e convide a pessoa responsável.
       </PageHeading>
       <div className="panel platform-admin-filters">
         <AdminSearch
-          label="Pesquisar organização"
+          label="Pesquisar paróquia"
           placeholder="Nome ou cidade"
           value={params.get("q") ?? ""}
           onChange={(value) => setFilter("q", value)}
@@ -87,7 +87,7 @@ export function PlatformAdmin() {
         <label>
           Situação
           <select
-            aria-label="Situação da organização"
+            aria-label="Situação da paróquia"
             value={params.get("status") ?? ""}
             onChange={(event) => setFilter("status", event.target.value)}
           >
@@ -126,12 +126,12 @@ export function PlatformAdmin() {
           }}
         />
       )}
-      <p className="muted">{state.total} organizações encontradas</p>
+      <p className="muted">{state.total} paróquias encontradas</p>
       <AdminListState
         {...state}
         count={state.items.length}
         onMore={state.loadMore}
-        empty="A primeira comunidade começa aqui"
+        empty="Cadastre a primeira paróquia"
       >
         {state.items.length > 0 && (
           <div className="org-admin-grid">
@@ -179,7 +179,7 @@ export function PlatformAdmin() {
                   disabled={busy}
                   onClick={() => openEditor("profile", o)}
                 >
-                  Editar organização
+                  Editar paróquia
                 </button>
                 <button
                   className="text-button"

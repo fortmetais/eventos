@@ -25,7 +25,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("Endereço personalizado da organização", () => {
+describe("Endereço personalizado da paróquia", () => {
   it("propõe o endereço sem acentos, exibe a prévia e envia a revisão inicial", async () => {
     const address = { id: organization.id, slug: "paroquia-sao-jose" };
     api.mockResolvedValue(address);

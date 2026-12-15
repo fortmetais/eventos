@@ -14,7 +14,7 @@ export const messageFields = [
     example: "Maria",
   },
   { key: "evento", label: "Nome do evento", example: "Acampamento de exemplo" },
-  { key: "organizacao", label: "Organização", example: "Paróquia de exemplo" },
+  { key: "organizacao", label: "Paróquia", example: "Paróquia de exemplo" },
   { key: "data_evento", label: "Data do evento", example: "05/02/2027" },
   { key: "departamento", label: "Departamento alocado", example: "SECRETARIA" },
   {
@@ -196,7 +196,7 @@ export class EventMessagesService {
       where: { id: eventId, organizationId },
       include: { organization: true },
     });
-    assert(event, 404, "Evento não encontrado nesta organização.");
+    assert(event, 404, "Evento não encontrado nesta paróquia.");
     const ready = await this.ready();
     const [row] = ready
       ? await this.db.$queryRaw<
@@ -210,7 +210,7 @@ export class EventMessagesService {
       where: { id: campaignId, event: { organizationId } },
       include: { event: { include: { organization: true } } },
     });
-    assert(campaign, 404, "Campanha não encontrada nesta organização.");
+    assert(campaign, 404, "Campanha não encontrada nesta paróquia.");
     return campaign;
   }
   async campaignPage(organizationId: string, campaignId: string) {
@@ -273,7 +273,7 @@ export class EventMessagesService {
       const locked = await tx.$queryRaw<
         { id: string }[]
       >`SELECT c.campanha_id AS id FROM eventos.campanhas c JOIN eventos.eventos e ON e.evento_id=c.evento_id WHERE c.campanha_id=${campaignId}::uuid AND c.publico='CAMPISTA' AND e.organizacao_id=${organizationId}::uuid FOR UPDATE OF c`;
-      assert(locked.length, 404, "Campanha não encontrada nesta organização.");
+      assert(locked.length, 404, "Campanha não encontrada nesta paróquia.");
       const current = await tx.camperAcceptMessage.findUnique({
         where: { campaignId },
       });
@@ -334,7 +334,7 @@ export class EventMessagesService {
       const event = await tx.$queryRaw<
         { id: string }[]
       >`SELECT evento_id AS id FROM eventos.eventos WHERE evento_id=${eventId}::uuid AND organizacao_id=${organizationId}::uuid FOR UPDATE`;
-      assert(event.length, 404, "Evento não encontrado nesta organização.");
+      assert(event.length, 404, "Evento não encontrado nesta paróquia.");
       const [current] = await tx.$queryRaw<
         TemplateRow[]
       >`SELECT conteudo AS content, revisao AS revision, atualizado_em AS "updatedAt" FROM eventos.mensagens_aceite WHERE evento_id=${eventId}::uuid`;

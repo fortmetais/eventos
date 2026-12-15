@@ -61,7 +61,7 @@ export function guardianOrganizationInfo(source: GuardianOrganization) {
     snapshot.neighborhood,
   ].filter(Boolean);
   const lines = [
-    "ORGANIZAÇÃO RESPONSÁVEL",
+    "PARÓQUIA RESPONSÁVEL",
     `Nome: ${snapshot.name}`,
     snapshot.legalName && `Razão social: ${snapshot.legalName}`,
     snapshot.tradeName && `Nome fantasia: ${snapshot.tradeName}`,

@@ -72,7 +72,7 @@ export function Invitation() {
       <section className="panel">
         <p>
           Entre com o e-mail que recebeu o convite para fazer parte da
-          organização.
+          paróquia.
         </p>
         {error && <Notice>{error}</Notice>}
         {auth.error && <Notice>{auth.error}</Notice>}
@@ -95,7 +95,7 @@ export function Invitation() {
         {auth.session && (
           <>
             <p>
-              Após aceitar, você entrará no painel da organização que enviou o
+              Após aceitar, você entrará no painel da paróquia que enviou o
               convite.
             </p>
             <Link

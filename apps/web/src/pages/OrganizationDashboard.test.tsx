@@ -82,7 +82,7 @@ function show() {
     </MemoryRouter>,
   );
 }
-describe("Entrada da organização por alcance", () => {
+describe("Entrada da paróquia por alcance", () => {
   it.each(["TEAM_COORDINATOR", "DEPARTMENT_COORDINATOR"])(
     "mantém %s na visão geral com o contexto do evento e sem opções administrativas",
     (role) => {

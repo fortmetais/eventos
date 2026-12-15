@@ -19,7 +19,7 @@ import "../pages/Admin.css";
 
 const entries = [
   { to: "/admin", label: "Visão geral", icon: LayoutDashboard, end: true },
-  { to: "/admin/organizacoes", label: "Organizações", icon: Church },
+  { to: "/admin/organizacoes", label: "Paróquias", icon: Church },
   { to: "/admin/usuarios", label: "Usuários", icon: Users },
   { to: "/admin/acessos", label: "Gestão de acessos", icon: ShieldCheck },
   { to: "/admin/eventos", label: "Eventos", icon: CalendarDays },

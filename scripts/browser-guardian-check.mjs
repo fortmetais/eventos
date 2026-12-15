@@ -24,7 +24,7 @@ const organization = {
   neighborhood: "Centro",
 };
 const legalHeader = [
-  "ORGANIZAÇÃO RESPONSÁVEL",
+  "PARÓQUIA RESPONSÁVEL",
   "Nome: Comunidade do encontro",
   "Razão social: Associação Comunidade do Encontro",
   "Nome fantasia: Comunidade do Encontro",
@@ -63,7 +63,7 @@ await new GuardianService(null, null, "t".repeat(32), target).prepare(
     organization,
   },
   "VOLUNTEER",
-  "Respeite os horários e as orientações da equipe. A participação depende da análise da organização.",
+  "Respeite os horários e as orientações da equipe. A participação depende da análise da paróquia.",
   { hasMedication: false, medication: "", hasAllergies: false, allergies: "" },
 );
 assert.deepEqual(prepared.snapshot.event.organizationDetails, organization);
@@ -129,6 +129,8 @@ try {
     let signCount = 0;
     await page.route("**/api/v1/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (new URL(route.request().url()).pathname === "/api/v1/platform-info")
+        return route.fulfill({ json: { name: "FAC" } });
       if (path.endsWith("/config"))
         return route.fulfill({
           json: {

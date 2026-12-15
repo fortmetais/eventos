@@ -340,7 +340,7 @@ export function Profile() {
       )}
       <p className="muted">
         Participações antigas são vinculadas individualmente por comprovação ou
-        revisão da organização.
+        revisão da paróquia.
       </p>
     </div>
   );

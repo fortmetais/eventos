@@ -154,6 +154,8 @@ try {
           errors.push(`Unexpected Auth ${req.method()} ${path}`);
           return route.fulfill({ status: 400, json: {} });
         }
+        if (new URL(route.request().url()).pathname === "/api/v1/platform-info")
+          return route.fulfill({ json: { name: "FAC" } });
         if (path === "/api/v1/config")
           return json({
             supabaseUrl: `https://${authHost}`,
@@ -284,7 +286,7 @@ try {
           .click();
         await expect(
           page.getByRole("heading", {
-            name: "Sua organização está pronta para começar.",
+            name: "Sua paróquia está pronta para começar.",
           }),
         ).toBeVisible();
         assert.equal(

@@ -78,7 +78,7 @@ export class GuardianService {
     const date = (value: Date) =>
       new Intl.DateTimeFormat("pt-BR", { timeZone: "UTC" }).format(value);
     const organization = guardianOrganizationInfo(event.organization);
-    const termsText = `TERMO DE RESPONSABILIDADE E AUTORIZAÇÃO\n${organization.text}\n\nAutorizo o(a) menor identificado(a) neste termo a ${kind === "VOLUNTEER" ? "servir voluntariamente" : "participar"} no evento ${event.name}, organizado por ${organization.snapshot.legalName || organization.snapshot.name}, em ${event.location}, ${event.city}, de ${date(event.startsAt)} a ${date(event.endsAt)}, permanecendo no local nesse período.\n\nDeclaro que as informações de saúde do(a) menor são verdadeiras e que informei as condições que possam impedir sua participação. Isento os coordenadores e a entidade de responsabilidade por problemas de saúde omitidos à coordenação e estou ciente de que a instituição zelará pela integridade do(a) participante.\n\nConsciente dos benefícios do evento, declaro estar ciente dos riscos de acidentes imprevisíveis e do texto de responsabilidade apresentado pela organização: abdico de responsabilizar, em qualquer instância judicial, a liderança da comunidade e do evento, a igreja, padres e demais lideranças por danos decorrentes de acidentes imprevisíveis.\n\nUso de imagem e voz (opcional): autorizo, se marcar a opção correspondente, a cessão de direitos de veiculação de imagens e/ou voz do(a) menor em meios de comunicação, de livre e espontânea vontade, sem remuneração por direitos de imagem.\n\nConcordo com o tratamento dos dados pessoais fornecidos para inscrição, autorização e cuidados durante este evento, conforme a Lei nº 13.709/2018 (LGPD).\n\nTERMOS DA FICHA\n${formTerms}`;
+    const termsText = `TERMO DE RESPONSABILIDADE E AUTORIZAÇÃO\n${organization.text}\n\nAutorizo o(a) menor identificado(a) neste termo a ${kind === "VOLUNTEER" ? "servir voluntariamente" : "participar"} no evento ${event.name}, organizado por ${organization.snapshot.legalName || organization.snapshot.name}, em ${event.location}, ${event.city}, de ${date(event.startsAt)} a ${date(event.endsAt)}, permanecendo no local nesse período.\n\nDeclaro que as informações de saúde do(a) menor são verdadeiras e que informei as condições que possam impedir sua participação. Isento os coordenadores e a entidade de responsabilidade por problemas de saúde omitidos à coordenação e estou ciente de que a instituição zelará pela integridade do(a) participante.\n\nConsciente dos benefícios do evento, declaro estar ciente dos riscos de acidentes imprevisíveis e do texto de responsabilidade apresentado pela paróquia: abdico de responsabilizar, em qualquer instância judicial, a liderança da comunidade e do evento, a igreja, padres e demais lideranças por danos decorrentes de acidentes imprevisíveis.\n\nUso de imagem e voz (opcional): autorizo, se marcar a opção correspondente, a cessão de direitos de veiculação de imagens e/ou voz do(a) menor em meios de comunicação, de livre e espontânea vontade, sem remuneração por direitos de imagem.\n\nConcordo com o tratamento dos dados pessoais fornecidos para inscrição, autorização e cuidados durante este evento, conforme a Lei nº 13.709/2018 (LGPD).\n\nTERMOS DA FICHA\n${formTerms}`;
     await tx.guardianAuthorization.create({
       data: {
         id,
@@ -94,7 +94,7 @@ export class GuardianService {
           participantCity:
             (payload.answers as Record<string, unknown>)?.cidade ?? "",
           team:
-            kind === "VOLUNTEER" ? "A definir pela organização" : "Campista",
+            kind === "VOLUNTEER" ? "A definir pela paróquia" : "Campista",
           familyName: payload.emergencyName ?? "",
           familyPhone: payload.emergencyPhone ?? "",
           guardianName: payload.guardianName,
@@ -411,7 +411,7 @@ export class GuardianService {
     assert(
       item.signedAt || item.expiresAt > new Date(),
       410,
-      "Este link expirou. Peça um novo link à organização.",
+      "Este link expirou. Peça um novo link à paróquia.",
     );
     return item;
   }

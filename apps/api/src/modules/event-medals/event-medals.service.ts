@@ -194,7 +194,7 @@ export class EventMedalsService {
           where: { id: organizationId, active: true },
           select: { id: true },
         });
-        assert(organization, 404, "Organização indisponível.");
+        assert(organization, 404, "Paróquia indisponível.");
         const events = await tx.event.findMany({
           where: {
             organizationId,
@@ -296,7 +296,7 @@ export class EventMedalsService {
         campaigns: { where: { kind }, select: { id: true } },
       },
     });
-    assert(event, 404, "Evento não encontrado nesta organização.");
+    assert(event, 404, "Evento não encontrado nesta paróquia.");
     assert(
       event.status !== "CANCELLED",
       409,
@@ -549,7 +549,7 @@ export class EventMedalsService {
       assert(
         workflow.requestType === "SUBMIT",
         422,
-        "Envie os modelos solicitados para a organização revisar.",
+        "Envie os modelos solicitados para a paróquia revisar.",
       );
     } else expectAvailableStatus(workflow, ["ADMIN_REVIEW", "ADMIN_CHANGES"]);
   }
@@ -582,7 +582,7 @@ export class EventMedalsService {
         : files.length === 0,
       422,
       input.action === "PROPOSE"
-        ? "Anexe de um a quatro modelos para a organização avaliar."
+        ? "Anexe de um a quatro modelos para a paróquia avaliar."
         : "Retire as imagens e envie a decisão.",
     );
     if (input.action === "PROPOSE" && input.labels)

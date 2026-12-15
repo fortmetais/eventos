@@ -213,7 +213,7 @@ function TemplateDirectory({ messages }: { messages: boolean }) {
           <div>
             <h2>{messages ? "Modelos de mensagens" : "Tipos de eventos"}</h2>
             <p className="muted">
-              Disponibilizados para escolha da organização. Nenhuma aplicação ou
+              Disponibilizados para escolha da paróquia. Nenhuma aplicação ou
               mensagem é automática.
             </p>
           </div>

@@ -322,7 +322,7 @@ export class ParticipantImportsService {
                 },
               })),
             422,
-            "Escolha um cadastro correspondente desta organização.",
+            "Escolha um cadastro correspondente desta paróquia.",
           );
         } else
           assert(!data.replaceId, 422, "Remova o cadastro de substituição.");

@@ -157,7 +157,7 @@ export function OrganizationFunctions() {
           </div>
         }
       >
-        Cadastre as funções da organização e escolha o perfil de acesso de cada
+        Cadastre as funções da paróquia e escolha o perfil de acesso de cada
         uma.
       </PageHeading>
       {error && <Notice>{error}</Notice>}
@@ -219,7 +219,7 @@ export function OrganizationFunctions() {
                 Alterar o perfil atualiza todos os membros vinculados e os
                 convites pendentes válidos. As autorizações de saúde serão
                 removidas quando o perfil mudar; conceda-as novamente por
-                evento, se necessário. A organização precisa manter ao menos um
+                evento, se necessário. A paróquia precisa manter ao menos um
                 organizador ativo.
               </Notice>
             )}
@@ -251,7 +251,7 @@ export function OrganizationFunctions() {
         <Notice>{state.error}</Notice>
       ) : (
         <section className="panel">
-          <h2>Funções da organização</h2>
+          <h2>Funções da paróquia</h2>
           <p>
             Inativar uma função impede novas atribuições e preserva os vínculos
             e convites existentes.

@@ -147,14 +147,14 @@ const pendingStates = ["RECEIVED", "REVIEW", "WAITLIST"];
 const allocatedStates = ["APPROVED", "CONFIRMED"];
 const defaultReasons: Record<RegistrationStatus, string> = {
   RECEIVED:
-    "Candidatura devolvida a Recebida pela organização para correção da decisão.",
-  REVIEW: "Análise iniciada pela organização na lista de inscrições.",
-  APPROVED: "Candidatura aceita pela organização na lista de inscrições.",
-  CONFIRMED: "Participação confirmada pela organização na lista de inscrições.",
+    "Candidatura devolvida a Recebida pela paróquia para correção da decisão.",
+  REVIEW: "Análise iniciada pela paróquia na lista de inscrições.",
+  APPROVED: "Candidatura aceita pela paróquia na lista de inscrições.",
+  CONFIRMED: "Participação confirmada pela paróquia na lista de inscrições.",
   WAITLIST:
-    "Candidatura encaminhada à lista de espera pela organização na lista de inscrições.",
-  REJECTED: "Candidatura recusada pela organização na lista de inscrições.",
-  CANCELLED: "Participação cancelada pela organização na lista de inscrições.",
+    "Candidatura encaminhada à lista de espera pela paróquia na lista de inscrições.",
+  REJECTED: "Candidatura recusada pela paróquia na lista de inscrições.",
+  CANCELLED: "Participação cancelada pela paróquia na lista de inscrições.",
 };
 
 export function ReviewRegistrations() {
@@ -1455,7 +1455,7 @@ export function ReviewRegistrations() {
             </div>
           ) : (
             <Empty title="Nenhum evento disponível">
-              Os eventos desta organização aparecerão aqui.
+              Os eventos desta paróquia aparecerão aqui.
             </Empty>
           )}
         </>
@@ -1494,7 +1494,7 @@ export function ReviewRegistrations() {
           {events.error && <Notice>{events.error}</Notice>}
           {!events.loading && events.data && !edition && (
             <Notice>
-              Evento indisponível ou sem acesso nesta organização.
+              Evento indisponível ou sem acesso nesta paróquia.
             </Notice>
           )}
           <div className="review-section-navigation">

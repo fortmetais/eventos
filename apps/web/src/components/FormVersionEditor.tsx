@@ -16,7 +16,7 @@ import {
 import { editableLayout, syncLegacyFlags } from "@fac/form-layout";
 
 const defaultTerms =
-  "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela organização para analisar a inscrição, identificar participantes e organizar os cuidados necessários durante este evento. A participação depende da aprovação da organização. O uso de imagem é opcional e deve seguir as orientações informadas pela organização.";
+  "Declaro que as informações prestadas são verdadeiras e autorizo seu uso pela paróquia responsável pelo evento para analisar a inscrição, identificar participantes e organizar os cuidados necessários durante este evento. A participação depende da aprovação da paróquia. O uso de imagem é opcional e deve seguir as orientações informadas pela paróquia.";
 
 export function FormVersionEditor({
   campaign,
@@ -257,7 +257,7 @@ export function FormVersionEditor({
           <Field
             label="Termos da campanha"
             required
-            hint="Revise o texto com os responsáveis da organização antes de publicar."
+            hint="Revise o texto com os responsáveis da paróquia antes de publicar."
           >
             <textarea
               required

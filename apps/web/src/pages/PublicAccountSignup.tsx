@@ -32,7 +32,7 @@ export function PublicAccountSignup() {
           ? "Muitas tentativas. Aguarde alguns minutos e tente novamente."
           : cause instanceof ApiError &&
               cause.code === "REGISTRATION_SIGNUP_UNAVAILABLE"
-            ? "O cadastro por e-mail está indisponível. Procure a organização."
+            ? "O cadastro por e-mail está indisponível. Procure a paróquia."
             : "Não foi possível solicitar o link. Tente novamente em instantes.",
       );
     } finally {
@@ -44,7 +44,7 @@ export function PublicAccountSignup() {
   return (
     <div className="auth-shell">
       <PageHeading title="Crie sua conta FAC">
-        Peça à organização seu link pessoal para criar a conta e acessar sua
+        Peça à paróquia seu link pessoal para criar a conta e acessar sua
         inscrição.
       </PageHeading>
       <section className="panel">
@@ -58,7 +58,7 @@ export function PublicAccountSignup() {
           Pedir convite pelo WhatsApp
         </a>
         <p>
-          Escolha o contato da organização no WhatsApp para enviar o pedido.
+          Escolha o contato da paróquia no WhatsApp para enviar o pedido.
         </p>
         <details>
           <summary className="button outline full">

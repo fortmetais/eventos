@@ -552,7 +552,7 @@ export function Registration() {
         );
       setError(
         fullGroup
-          ? `${message} Suas respostas foram preservadas. Tente novamente mais tarde ou procure a organização.`
+          ? `${message} Suas respostas foram preservadas. Tente novamente mais tarde ou procure a paróquia.`
           : message,
       );
       if (e instanceof ApiError && e.fields?.fieldErrors)
@@ -594,7 +594,7 @@ export function Registration() {
         {invitationId && (
           <>
             <p>
-              Se o link expirou ou foi cancelado, procure a organização para
+              Se o link expirou ou foi cancelado, procure a paróquia para
               conferir ou renovar o convite.
             </p>
             <button className="button outline" onClick={invitation.retry}>
@@ -638,13 +638,13 @@ export function Registration() {
               </p>
               <p>
                 A confirmação final da vaga continua sob responsabilidade da
-                organização. A autorização do responsável, quando necessária,
+                paróquia. A autorização do responsável, quando necessária,
                 permanece separada.
               </p>
             </>
           ) : (
             <p>
-              A organização irá analisar sua{" "}
+              A equipe da paróquia vai analisar sua{" "}
               {data.kind === "VOLUNTEER"
                 ? "candidatura para servir"
                 : "inscrição"}
@@ -662,7 +662,7 @@ export function Registration() {
               </h3>
               <p>
                 {guardian.signedAt
-                  ? "O termo foi recebido pela organização."
+                  ? "O termo foi recebido pela paróquia."
                   : "A participação depende do responsável conferir os dados e assinar o termo pelo link pessoal."}
               </p>
               {!guardian.signedAt && (
@@ -671,7 +671,7 @@ export function Registration() {
                     {guardian.emailStatus === "ENVIADA"
                       ? "Link enviado ao e-mail do responsável."
                       : guardian.email
-                        ? "O e-mail ainda não foi enviado. Compartilhe pelo WhatsApp ou procure a organização."
+                        ? "O e-mail ainda não foi enviado. Compartilhe pelo WhatsApp ou procure a paróquia."
                         : "Compartilhe o link com o responsável pelo WhatsApp."}
                   </p>
                   {guardian.whatsappLink && (
@@ -708,7 +708,7 @@ export function Registration() {
                   )}
                   {guardian.expired && (
                     <Notice>
-                      O link expirou. Procure a organização para renovar.
+                      O link expirou. Procure a paróquia para renovar.
                     </Notice>
                   )}
                 </>
@@ -739,7 +739,7 @@ export function Registration() {
           ) : (
             <p>
               Você pode concluir sem criar perfil. Para vincular posteriormente
-              uma inscrição sem e-mail, procure a organização.
+              uma inscrição sem e-mail, procure a paróquia.
             </p>
           )}
           <Link className="button outline full" to="/meu-perfil">
@@ -783,7 +783,7 @@ export function Registration() {
           </p>
           {invitationId && invitationData && (
             <Notice kind="info">
-              Destino definido pela organização — {teamLabel}:{" "}
+              Destino definido pela paróquia — {teamLabel}:{" "}
               <strong>{invitationTeam}</strong>. Ao concluir a ficha, sua
               inscrição será aprovada e alocada nesse grupo, se houver vaga. As
               respostas sobre preferências não alteram esse destino. Este link
@@ -834,7 +834,7 @@ export function Registration() {
               {!invitationId && (
                 <Notice kind="info">
                   O envio da inscrição não garante uma vaga. Aguarde a análise e
-                  a confirmação da organização.
+                  a confirmação da paróquia.
                 </Notice>
               )}
               {introConfig.camper.description?.trim() && (
@@ -948,7 +948,7 @@ export function Registration() {
       </div>
       {invitationId && (
         <Notice kind="info">
-          Destino definido pela organização — {teamLabel}:{" "}
+          Destino definido pela paróquia — {teamLabel}:{" "}
           <strong>{invitationTeam}</strong>. As respostas sobre preferências não
           alteram esse destino.
         </Notice>
@@ -1135,7 +1135,7 @@ export function Registration() {
                 {!config.volunteer && (
                   <Field
                     label="Equipe de preferência (opcional)"
-                    hint="A organização definirá a alocação final."
+                    hint="A equipe da paróquia definirá a alocação final."
                   >
                     <select
                       value={payload.preferredTeamId ?? ""}
@@ -1393,7 +1393,7 @@ export function Registration() {
                 <p>
                   {invitationId
                     ? `Seu destino indicado é ${invitationTeam}. As preferências respondidas não alteram esse destino.`
-                    : "Preferência de equipe não representa alocação definitiva. Aguarde a avaliação da organização."}
+                    : "Preferência de equipe não representa alocação definitiva. Aguarde a avaliação da paróquia."}
                 </p>
               </>
             )}
@@ -1457,8 +1457,8 @@ export function Registration() {
             <p className="safe-note">
               <ShieldCheck size={16} />{" "}
               {invitationId
-                ? "Ao concluir, sua inscrição será aprovada e alocada no grupo indicado, conforme disponibilidade. Sua intenção de presença ficará como “Vou participar”. A organização fará a confirmação final da vaga."
-                : "Enviar esta ficha não garante uma vaga. Aguarde a análise da organização."}
+                ? "Ao concluir, sua inscrição será aprovada e alocada no grupo indicado, conforme disponibilidade. Sua intenção de presença ficará como “Vou participar”. A equipe da paróquia fará a confirmação final da vaga."
+                : "Enviar esta ficha não garante uma vaga. Aguarde a análise da paróquia."}
             </p>
           </>
         )}
@@ -1493,7 +1493,7 @@ export function Registration() {
       </form>
       <p className="wizard-footnote">
         {invitationId
-          ? "Você pode reabrir o link pessoal enviado pela organização, dentro da validade, para continuar sua ficha. Não compartilhe esse link com outras pessoas."
+          ? "Você pode reabrir o link pessoal enviado pela paróquia, dentro da validade, para continuar sua ficha. Não compartilhe esse link com outras pessoas."
           : "Você pode voltar a este link no mesmo navegador para continuar seu rascunho."}
       </p>
     </div>

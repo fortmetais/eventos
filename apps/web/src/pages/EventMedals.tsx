@@ -160,7 +160,7 @@ function OrganizationMedalWorkspace({
         }
       >
         Teste os pedidos e a aprovação dos modelos de Servo e Campista no quadro
-        da organização.
+        da paróquia.
       </PageHeading>
       <Notice kind="info">
         Somente administradores da plataforma podem simular as duas etapas de
@@ -209,7 +209,7 @@ function OrganizationMedalWorkspace({
           aria-pressed={section === "requests"}
           onClick={() => setSection("requests")}
         >
-          Solicitações{pending > 0 && ` (${pending} para a organização)`}
+          Solicitações{pending > 0 && ` (${pending} para a paróquia)`}
         </button>
       </div>
       {remote.loading ? (
@@ -360,14 +360,14 @@ export function AdminMedals() {
       </PageHeading>
       {feedback && <Notice kind="success">{feedback}</Notice>}
       <div className="medal-workspace-tools medal-workspace-tools--admin panel">
-        <Field label="Organização">
+        <Field label="Paróquia">
           <select
             value={organizationId}
             onChange={(event) => {
               filter("organizationId", event.target.value);
             }}
           >
-            <option value="">Todas as organizações</option>
+            <option value="">Todas as paróquias</option>
             {remote.data?.organizations?.map((org) => (
               <option key={org.id} value={org.id}>
                 {org.name}
@@ -430,7 +430,7 @@ export function AdminMedals() {
             type="button"
             onClick={() => filter("workflowId", "")}
           >
-            Ver outras solicitações desta organização
+            Ver outras solicitações desta paróquia
           </button>
         </p>
       )}

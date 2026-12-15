@@ -129,7 +129,7 @@ export class RegistrationCorrectionsService {
           !guardian ||
             !changed.some((key) => ["name", "birthDate", "cpf"].includes(key)),
           409,
-          "Nome, nascimento ou CPF não podem ser corrigidos enquanto existe um termo do responsável. A alteração depende de revisão do termo pela organização.",
+          "Nome, nascimento ou CPF não podem ser corrigidos enquanto existe um termo do responsável. A alteração depende de revisão do termo pela paróquia.",
           "GUARDIAN_DOCUMENT_REVIEW_REQUIRED",
         );
         const current = asCorrectionObject(registration.snapshot);

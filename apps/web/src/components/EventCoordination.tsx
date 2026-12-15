@@ -486,7 +486,7 @@ function CoordinationEditor({
                                   <strong>{candidate.name}</strong>
                                   <small>
                                     {candidate.protocol ??
-                                      "Membro da organização"}
+                                      "Membro da paróquia"}
                                     {!candidate.accountLinked
                                       ? " · sem conta vinculada"
                                       : ""}

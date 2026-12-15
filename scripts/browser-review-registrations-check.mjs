@@ -558,7 +558,7 @@ try {
     };
     function makeNotice(row) {
       const shortLink = `${target}/r#fixture-${row.id}`;
-      const message = `Olá, ${row.person.name}! ${row.campaign.kind === "CAMPER" ? "Equipe" : "Departamento"}: ${row.team?.name ?? "A definir pela organização"}. Confirme pelo link: ${shortLink}`;
+      const message = `Olá, ${row.person.name}! ${row.campaign.kind === "CAMPER" ? "Equipe" : "Departamento"}: ${row.team?.name ?? "A definir pela paróquia"}. Confirme pelo link: ${shortLink}`;
       return {
         id: `notice-${row.id}`,
         kind: "ACEITE",
@@ -723,6 +723,8 @@ try {
         if (url.pathname.endsWith("/user"))
           return json(route, user, 200, headers);
       }
+      if (new URL(route.request().url()).pathname === "/api/v1/platform-info")
+        return route.fulfill({ json: { name: "FAC" } });
       if (url.pathname === "/api/v1/config")
         return json(route, {
           supabaseUrl: `https://${authHost}`,
@@ -1863,13 +1865,13 @@ try {
       ).toBeVisible();
       if (mobile) {
         const menu = page.getByRole("button", {
-          name: "Menu da organização",
+          name: "Menu da paróquia",
           exact: true,
         });
         await expect(menu).toHaveAttribute("aria-expanded", "false");
         await menu.tap();
         await expect(
-          page.getByRole("navigation", { name: "Organização", exact: true }),
+          page.getByRole("navigation", { name: "Paróquia", exact: true }),
         ).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(menu).toHaveAttribute("aria-expanded", "false");

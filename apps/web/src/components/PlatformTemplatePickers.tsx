@@ -107,7 +107,7 @@ export function PlatformEventTypePicker({
                 onClick={() => void copy()}
                 disabled={!selected || busy || disabled}
               >
-                {busy ? "Copiando…" : "Copiar tipo para a organização"}
+                {busy ? "Copiando…" : "Copiar tipo para a paróquia"}
               </button>
               <p className="muted">
                 A cópia não altera eventos existentes. Depois, conclua o

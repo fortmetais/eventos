@@ -1000,7 +1000,7 @@ export class MeetingsService {
           !Array.isArray(actor.profile) &&
           typeof actor.profile.name === "string"
             ? actor.profile.name
-            : "Gestor da organização",
+            : "Gestor da paróquia",
       })),
       capabilities: {
         edit: meeting.status === "OPEN",

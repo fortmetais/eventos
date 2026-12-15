@@ -134,7 +134,7 @@ describe("Regras do termo do responsável", () => {
   it("inclui a identificação legal e o endereço da organização sem confundir com o local do evento", async () => {
     const created = await prepareTerm(organizationDetails);
     const terms = created.termsText;
-    expect(terms).toContain("ORGANIZAÇÃO RESPONSÁVEL");
+    expect(terms).toContain("PARÓQUIA RESPONSÁVEL");
     expect(terms).toContain("Nome: Organização do termo");
     expect(terms).toContain("Razão social: Entidade Responsável Teste");
     expect(terms).toContain("Nome fantasia: Comunidade do Termo");
@@ -164,7 +164,7 @@ describe("Regras do termo do responsável", () => {
       state: organizationDetails.state,
     };
     const created = await prepareTerm(base);
-    expect(created.termsText).toContain("ORGANIZAÇÃO RESPONSÁVEL");
+    expect(created.termsText).toContain("PARÓQUIA RESPONSÁVEL");
     expect(created.termsText).toContain("Nome: Organização do termo");
     expect(created.termsText).toContain("Cidade Termo Teste - PR");
     expect(created.termsText).not.toContain("CNPJ:");
@@ -536,7 +536,7 @@ const url = process.env.TEST_DATABASE_URL;
         }),
       ).toBe(1);
       const response = await view(c).expect(200);
-      expect(response.body.termsText).toContain("ORGANIZAÇÃO RESPONSÁVEL");
+      expect(response.body.termsText).toContain("PARÓQUIA RESPONSÁVEL");
       expect(response.body.termsText).toContain("Nome: Organização do termo");
       expect(response.body.termsText).toContain(
         "Razão social: Entidade Responsável Teste",

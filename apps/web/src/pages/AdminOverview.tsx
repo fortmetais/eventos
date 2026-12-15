@@ -26,7 +26,7 @@ export function AdminOverview() {
         title="Visão geral"
         action={<AdminRefresh onClick={state.refresh} busy={state.loading} />}
       >
-        Acompanhe as comunidades e os acampamentos de toda a plataforma.
+        Acompanhe as paróquias e os acampamentos de toda a plataforma.
       </PageHeading>
       {state.error && <Notice>{state.error}</Notice>}
       {state.loading && !value && <Loading />}
@@ -35,7 +35,7 @@ export function AdminOverview() {
           <div className="platform-admin-metrics">
             {[
               {
-                label: "Organizações ativas",
+                label: "Paróquias ativas",
                 value: value.organizations.active,
                 to: "/admin/organizacoes?status=active",
                 Icon: Church,
@@ -71,7 +71,7 @@ export function AdminOverview() {
             <section className="panel">
               <h2>Situação das inscrições</h2>
               <p className="muted">
-                Mesmas situações administrativas utilizadas nas organizações.
+                Mesmas situações administrativas utilizadas nas paróquias.
               </p>
               <dl className="platform-admin-count-list">
                 {Object.entries(value.registrations.byStatus).map(
@@ -90,7 +90,7 @@ export function AdminOverview() {
             <section className="panel">
               <h2>Acompanhamento administrativo</h2>
               <div className="platform-admin-status-line">
-                <span>Organizações suspensas</span>
+                <span>Paróquias suspensas</span>
                 <AdminBadge
                   tone={value.organizations.suspended ? "warning" : "neutral"}
                 >

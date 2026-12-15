@@ -10,7 +10,7 @@ import {
 } from "../../core/access-policy.js";
 import type { AccessManagementService } from "../access-management/access-management.service.js";
 const input = (request: Request) =>
-  parseMultipartBody(request, "Os dados da organização não puderam ser lidos.");
+  parseMultipartBody(request, "Os dados da paróquia não puderam ser lidos.");
 export class OrganizationsController {
   constructor(
     private service: OrganizationsService,

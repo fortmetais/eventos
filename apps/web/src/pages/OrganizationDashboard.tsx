@@ -92,7 +92,7 @@ export function OrganizationDashboard() {
             />
           ) : (
             <section className="panel">
-              <h2>Informações da organização</h2>
+              <h2>Informações da paróquia</h2>
               <p>
                 Atualize os dados de cadastro, o endereço e o logotipo da sua
                 comunidade.
@@ -119,7 +119,7 @@ export function OrganizationDashboard() {
       )}
       {managesOrganization && (
         <section className="panel">
-          <h2>Funções da organização</h2>
+          <h2>Funções da paróquia</h2>
           <p>
             Cadastre as funções dos responsáveis e defina o perfil de acesso
             usado em Membros e convites.
@@ -152,7 +152,7 @@ function EventPreparationDashboard() {
         eyebrow="SUA COMUNIDADE"
         title="Vamos preparar o próximo encontro"
       >
-        Sua organização já pode preparar os eventos e seus períodos de
+        Sua paróquia já pode preparar os eventos e seus períodos de
         inscrição.
       </PageHeading>
       <section className="panel">
@@ -178,7 +178,7 @@ function EventPreparationDashboard() {
       </section>
       {managesOrganization && (
         <section className="panel">
-          <h2>Responsáveis pela organização</h2>
+          <h2>Responsáveis pela paróquia</h2>
           <p>
             Continue acompanhando os convites e as funções de cada responsável.
           </p>
@@ -218,7 +218,7 @@ function FullOrganizationDashboard() {
       </PageHeading>
       {!auth.eventsEnabled && (
         <section className="panel">
-          <h2>Sua organização está pronta para começar.</h2>
+          <h2>Sua paróquia está pronta para começar.</h2>
           <p>
             Confira os responsáveis e os convites desta comunidade. Os eventos
             serão configurados na próxima etapa.

@@ -33,9 +33,9 @@ interface InviteLoad {
 const invitationIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const tokenPattern = /^[A-Za-z0-9_-]{43}$/;
 const missingLinkMessage =
-  "Abra o link pessoal completo recebido da organização para vincular sua inscrição.";
+  "Abra o link pessoal completo recebido da paróquia para vincular sua inscrição.";
 const unavailableLinkMessage =
-  "Este link expirou, foi usado ou não está disponível. Peça um novo à organização.";
+  "Este link expirou, foi usado ou não está disponível. Peça um novo à paróquia.";
 
 function storedToken(key: string) {
   try {
@@ -271,7 +271,7 @@ function RegistrationAccountInviteForm({
                   <input value={date(candidate.profile.birthDate)} readOnly />
                 </Field>
               )}
-              <p>Se precisar corrigir algum dado, fale com a organização.</p>
+              <p>Se precisar corrigir algum dado, fale com a paróquia.</p>
             </>
           ) : (
             <>

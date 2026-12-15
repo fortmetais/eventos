@@ -174,7 +174,7 @@ function GuardianFormPage({ id }: { id: string }) {
           {record.signedAt ? (
             <>
               <Notice kind="success">
-                Termo assinado em {dateTime(record.signedAt)}. A organização
+                Termo assinado em {dateTime(record.signedAt)}. A paróquia
                 recebeu sua autorização.
               </Notice>
               <dl className="guardian-identity">

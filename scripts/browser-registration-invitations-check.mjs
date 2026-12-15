@@ -215,6 +215,8 @@ try {
                   headers,
                 );
           }
+          if (new URL(route.request().url()).pathname === "/api/v1/platform-info")
+            return route.fulfill({ json: { name: "FAC" } });
           if (url.pathname === "/api/v1/config")
             return json({
               supabaseUrl: authenticated ? `https://${authHost}` : null,
@@ -304,7 +306,7 @@ try {
             state.openCalls++;
             if (body().token !== state.token || state.item.status === "REVOKED")
               return error(
-                "O link expirou ou foi revogado. Procure a organização.",
+                "O link expirou ou foi revogado. Procure a paróquia.",
                 401,
               );
             return json({

@@ -45,7 +45,7 @@ const pedro: CoordinationCandidate = {
 const member: CoordinationCandidate = {
   kind: "ACCOUNT",
   id: "member-account",
-  name: "Membro da organização",
+  name: "Membro da paróquia",
   protocol: null,
   accountLinked: true,
   accountId: "member-account",
@@ -292,7 +292,7 @@ describe("coordenação geral no evento", () => {
     await openGeneral();
     await userEvent.click(
       screen.getByRole("button", {
-        name: "Adicionar Membro da organização à coordenação",
+        name: "Adicionar Membro da paróquia à coordenação",
       }),
     );
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -387,7 +387,7 @@ describe("coordenação das equipes de campistas", () => {
     expect(reads()).toHaveLength(2);
     expect(reads()[1][0]).toContain("camperTeamId=blue");
     expect(reads()[1][0]).toContain("pageSize=20");
-    expect(screen.queryByText("Membro da organização")).not.toBeInTheDocument();
+    expect(screen.queryByText("Membro da paróquia")).not.toBeInTheDocument();
   });
   it("atribui apenas a equipe selecionada e atualiza os resumos em lote", async () => {
     render(teams());

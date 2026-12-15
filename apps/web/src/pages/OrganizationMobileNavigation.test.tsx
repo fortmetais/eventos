@@ -44,7 +44,7 @@ function view(path = "/organizacao/org/inscricoes", role: Role = "ORGANIZER") {
           element={<OrganizationLayout />}
         >
           <Route path="inscricoes" element={<h1>Inscrições do evento</h1>} />
-          <Route path="eventos" element={<h1>Eventos da organização</h1>} />
+          <Route path="eventos" element={<h1>Eventos da paróquia</h1>} />
           <Route
             path="eventos/:eventId/ficha-servos"
             element={<h1>Ficha de servos</h1>}
@@ -59,7 +59,7 @@ function view(path = "/organizacao/org/inscricoes", role: Role = "ORGANIZER") {
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
-describe("Navegação compacta da organização em Inscrições", () => {
+describe("Navegação compacta da paróquia em Inscrições", () => {
   it("preserva evento e campanha nos atalhos de inscrições e mensagens", async () => {
     view("/organizacao/org/inscricoes?evento=fac&campaign=campistas&q=nome&page=4");
     const messages = screen.getByRole("link", { name: "Mensagens" });
@@ -85,14 +85,14 @@ describe("Navegação compacta da organização em Inscrições", () => {
       "/organizacao/org/inscricoes?evento=3-fac-2027",
     );
   });
-  it("usa o menu único da organização e permite fechar por Escape com retorno de foco", async () => {
+  it("usa o menu único da paróquia e permite fechar por Escape com retorno de foco", async () => {
     const { container } = view();
     expect(
       container.querySelector(".admin-shell--registrations"),
     ).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: "Menu da organização" });
+    const toggle = screen.getByRole("button", { name: "Menu da paróquia" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    const nav = screen.getByRole("navigation", { name: "Organização" });
+    const nav = screen.getByRole("navigation", { name: "Paróquia" });
     expect(nav.id).toBe(toggle.getAttribute("aria-controls"));
     expect(
       within(nav).getAllByRole("link", { name: "Inscrições" }),
@@ -111,16 +111,16 @@ describe("Navegação compacta da organização em Inscrições", () => {
   it("fecha ao escolher outra página e mantém o menu compacto nas demais telas", async () => {
     const { container } = view();
     await userEvent.click(
-      screen.getByRole("button", { name: "Menu da organização" }),
+      screen.getByRole("button", { name: "Menu da paróquia" }),
     );
     await userEvent.click(
       screen.getByRole("link", { name: "Eventos e fichas" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "Eventos da organização" }),
+      await screen.findByRole("heading", { name: "Eventos da paróquia" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Menu da organização" }),
+      screen.getByRole("button", { name: "Menu da paróquia" }),
     ).toHaveAttribute("aria-expanded", "false");
     expect(container.querySelector(".admin-shell--mobile-navigation")).toBeInTheDocument();
     expect(
@@ -128,16 +128,16 @@ describe("Navegação compacta da organização em Inscrições", () => {
     ).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "Inscrições" }));
     expect(
-      screen.getByRole("button", { name: "Menu da organização" }),
+      screen.getByRole("button", { name: "Menu da paróquia" }),
     ).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("preserva os limites de navegação da secretaria e não oferece ações de organização", async () => {
+  it("preserva os limites de navegação da secretaria e não oferece ações de paróquia", async () => {
     view("/organizacao/org/inscricoes", "SECRETARY");
     await userEvent.click(
-      screen.getByRole("button", { name: "Menu da organização" }),
+      screen.getByRole("button", { name: "Menu da paróquia" }),
     );
-    const nav = screen.getByRole("navigation", { name: "Organização" });
+    const nav = screen.getByRole("navigation", { name: "Paróquia" });
     expect(
       within(nav).getByRole("link", { name: "Inscrições" }),
     ).toBeInTheDocument();

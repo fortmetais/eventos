@@ -123,7 +123,7 @@ function EventRegistrationSetup({ kind }: { kind: "VOLUNTEER" | "CAMPER" }) {
       >
         {kind === "CAMPER"
           ? "Prepare as informações, os cuidados e as orientações para quem deseja participar do evento."
-          : "Prepare as informações que ajudarão a organização a avaliar cada candidatura."}
+          : "Prepare as informações que ajudarão a equipe da paróquia a avaliar cada candidatura."}
       </PageHeading>
       <Link className="back-link" to={`${organizationUrl}/eventos`}>
         ← Voltar aos eventos

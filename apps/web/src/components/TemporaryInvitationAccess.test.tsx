@@ -177,7 +177,7 @@ describe("Liberação administrativa de acesso temporário", () => {
     );
     expect(write).toHaveBeenLastCalledWith(
       expect.stringContaining(
-        "Após criar sua senha pessoal, abra o link do convite fornecido pela organização para aceitar sua participação.",
+        "Após criar sua senha pessoal, abra o link do convite fornecido pela paróquia para aceitar sua participação.",
       ),
     );
     expect(storage).not.toHaveBeenCalled();

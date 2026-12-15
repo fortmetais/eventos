@@ -2,12 +2,14 @@ import { useDisclosureDismiss } from "../lib/useDisclosureDismiss";
 import { Link, Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { Loading } from "./ui";
-import { Church, Heart, LogOut, Menu, UserRound, X } from "lucide-react";
+import { Heart, LogOut, Menu, UserRound, X } from "lucide-react";
 import { useAuth } from "../lib/auth";
 import { organizationDestination, pendingInvitation } from "../lib/navigation";
 import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { useRemote } from "../lib/hooks";
 import type { PlatformInfo } from "../../../api/src/modules/platform-admin/platform-admin.contracts";
+
+const facLogo = new URL("../assets/fac-logo.webp", import.meta.url).href;
 
 export function Layout() {
   const auth = useAuth();
@@ -84,9 +86,13 @@ export function Layout() {
       >
         <div className="header-inner" ref={header}>
           <Link className="brand" to="/">
-            <span className="brand-symbol">
-              <Church size={25} aria-hidden="true" />
-            </span>
+            <img
+              className="brand-symbol"
+              src={facLogo}
+              alt=""
+              width={56}
+              height={36}
+            />
             {authenticatedArea ? (
               <span
                 title={platformName}
@@ -120,8 +126,8 @@ export function Layout() {
             {auth.access && organizationCount > 0 ? (
               <NavLink to={organizationDestination(auth.access)}>
                 {organizationCount === 1
-                  ? "Minha organização"
-                  : "Minhas organizações"}
+                  ? "Minha paróquia"
+                  : "Minhas paróquias"}
               </NavLink>
             ) : null}
             {auth.access?.account.platformAdmin && (

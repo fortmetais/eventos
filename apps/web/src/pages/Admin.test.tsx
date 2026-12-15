@@ -169,7 +169,7 @@ describe("Administração global", () => {
       mocks.api.mock.calls.some(([, options]) => options?.method === "POST"),
     ).toBe(false);
     await userEvent.click(
-      screen.getByRole("button", { name: "Copiar tipo para a organização" }),
+      screen.getByRole("button", { name: "Copiar tipo para a paróquia" }),
     );
     await waitFor(() =>
       expect(onCopied).toHaveBeenCalledWith({
@@ -235,7 +235,7 @@ describe("Administração global", () => {
     mocks.api.mockResolvedValue(summary);
     show(<AdminOverview />);
     expect(
-      await screen.findByRole("link", { name: /Organizações ativas/ }),
+      await screen.findByRole("link", { name: /Paróquias ativas/ }),
     ).toHaveAttribute("href", "/admin/organizacoes?status=active");
     expect(
       screen.getByRole("link", { name: /Contas da plataforma/ }),
@@ -356,7 +356,7 @@ describe("Administração global", () => {
       screen.getByRole("button", { name: "Bloquear conta" }),
     ).toBeDisabled();
   });
-  it("mantém a data civil do evento e usa os endereços curtos da organização", async () => {
+  it("mantém a data civil do evento e usa os endereços curtos da paróquia", async () => {
     mocks.api.mockImplementation(async (path: string) =>
       path.startsWith("/admin/events?")
         ? page([

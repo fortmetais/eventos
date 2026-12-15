@@ -356,6 +356,8 @@ try {
           return route.abort();
         }
         if (url.hostname !== new URL(target).hostname) return route.abort();
+        if (new URL(route.request().url()).pathname === "/api/v1/platform-info")
+          return route.fulfill({ json: { name: "FAC" } });
         if (url.pathname === "/api/v1/config")
           return json(route, {
             supabaseUrl: `https://${authHost}`,
@@ -540,7 +542,7 @@ try {
       ).toBeVisible();
       if (!mobile)
         await expect(
-          page.getByRole("link", { name: "Minha organização", exact: true }),
+          page.getByRole("link", { name: "Minha paróquia", exact: true }),
         ).toHaveAttribute("href", `/organizacao/${organization.id}`);
       const showAll = page.getByRole("button", {
         name: "Carregar todos os inscritos",

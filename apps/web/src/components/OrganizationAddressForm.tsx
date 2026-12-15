@@ -88,7 +88,7 @@ export function OrganizationAddressForm({
           hint="Use de 3 a 80 caracteres, com letras minúsculas, números e hífens entre as palavras."
           error={
             slug && !validAddress
-              ? "Escolha um endereço curto no formato nome-da-organizacao."
+              ? "Escolha um endereço curto no formato nome-da-paroquia."
               : undefined
           }
         >
@@ -100,7 +100,7 @@ export function OrganizationAddressForm({
             spellCheck={false}
             autoCapitalize="none"
             autoComplete="off"
-            placeholder={suggestion || "nome-da-organizacao"}
+            placeholder={suggestion || "nome-da-paroquia"}
             value={draft}
             onChange={(event) => changeDraft(event.target.value)}
           />
@@ -125,7 +125,7 @@ export function OrganizationAddressForm({
           </strong>
         </p>
         <p className="muted">
-          Links antigos continuarão abrindo a mesma organização.
+          Links antigos continuarão abrindo a mesma paróquia.
         </p>
         <div className="button-row">
           <button

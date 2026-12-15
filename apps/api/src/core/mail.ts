@@ -13,7 +13,7 @@ export const mailer: InvitationMailer = {
         from: config.SMTP_FROM,
         to: email,
         subject: `Convite para organizar eventos — ${organization}`,
-        text: `Você recebeu um convite para ${organization}.\n\nAcesse: ${link}\n\nO convite é válido por sete dias. Entre com este endereço de e-mail para aceitar.`,
+        text: `Você recebeu um convite para acessar os eventos de ${organization} no FAC.\n\nAcesse: ${link}\n\nO convite é válido por sete dias. Entre com este endereço de e-mail para aceitar.`,
       });
       return true;
     } catch {

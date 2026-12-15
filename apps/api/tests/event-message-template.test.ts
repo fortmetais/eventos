@@ -34,6 +34,11 @@ describe("Modelo de mensagem de aceite", () => {
       requiredFields: requiredMessageFields,
       fields: expect.arrayContaining([
         {
+          key: "organizacao",
+          label: "Paróquia",
+          example: "Paróquia de exemplo",
+        },
+        {
           key: "primeiro_nome",
           label: "Primeiro nome do candidato",
           example: "Maria",

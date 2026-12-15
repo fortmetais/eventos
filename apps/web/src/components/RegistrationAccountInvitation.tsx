@@ -36,7 +36,7 @@ export function RegistrationAccountInvitation({
   const submitting = useRef(false);
   const phone = whatsappNumber(invitation?.phone ?? registration.person.phone);
   const message = invitation
-    ? `Olá, ${registration.person.name}! A organização do FAC enviou um convite pessoal para acessar sua inscrição. Entre ou crie sua conta com o e-mail indicado no convite. ${invitation.link}`
+    ? `Olá, ${registration.person.name}! A equipe organizadora do FAC enviou um convite pessoal para acessar sua inscrição. Entre ou crie sua conta com o e-mail indicado no convite. ${invitation.link}`
     : "";
 
   async function issue(event: FormEvent<HTMLFormElement>) {

@@ -172,15 +172,15 @@ export function Explore() {
             {admin
               ? "Cadastre as paróquias, convide os responsáveis e organize quem vai cuidar dos próximos encontros."
               : auth.session
-                ? "Para acessar o painel de uma organização, abra o link do convite recebido e confirme o aceite com o e-mail convidado."
-                : "Entre para acessar sua área pessoal ou o painel da sua organização."}
+                ? "Para acessar o painel de uma paróquia, abra o link do convite recebido e confirme o aceite com o e-mail convidado."
+                : "Entre para acessar sua área pessoal ou o painel da sua paróquia."}
           </p>
           <Link
             className="button primary"
             to={admin ? "/admin" : auth.session ? "/meu-perfil" : "/entrar"}
           >
             {admin
-              ? "Administrar organizações"
+              ? "Administrar paróquias"
               : auth.session
                 ? "Minha área"
                 : "Entrar"}
@@ -222,8 +222,7 @@ function EventExplore() {
             COMUNIDADE EM MOVIMENTO
           </span>
           <h1>
-            Seu próximo encontro{" "}
-            <br className="desktop-only" />
+            Seu próximo encontro <br className="desktop-only" />
             pode <em>transformar você.</em>
           </h1>
           <p>

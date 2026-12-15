@@ -69,8 +69,8 @@ export const medalRequestLabels: Record<MedalRequestType, string> = {
 
 export const medalWorkflowLabels: Record<MedalWorkflowStatus, string> = {
   ADMIN_REVIEW: "Em análise pela Administração",
-  ORG_REVIEW: "Aguardando aprovação da organização",
-  ORG_CHANGES: "Aguardando ajustes da organização",
+  ORG_REVIEW: "Aguardando aprovação da paróquia",
+  ORG_CHANGES: "Aguardando ajustes da paróquia",
   ADMIN_CHANGES: "Aguardando ajustes da Administração",
   APPROVED: "No quadro do evento",
 };

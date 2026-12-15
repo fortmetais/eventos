@@ -132,9 +132,9 @@ export function AccessManagement() {
     return (
       <div className="narrow-shell">
         <Notice>
-          {resolved.error || "Organização indisponível para o seu acesso."}
+          {resolved.error || "Paróquia indisponível para o seu acesso."}
         </Notice>
-        <Link to={pathname}>Ver organizações autorizadas</Link>
+        <Link to={pathname}>Ver paróquias autorizadas</Link>
       </div>
     );
   if (
@@ -835,7 +835,7 @@ function AccessManagementWorkspace({
                 )}
               >
                 Gerenciar vínculo organizacional ·{" "}
-                {memberOrganization?.name ?? "Organização"}
+                {memberOrganization?.name ?? "Paróquia"}
               </Link>
             );
           })}
@@ -1001,7 +1001,7 @@ function AccessManagementWorkspace({
               aria-label="Contexto dos acessos"
             >
               {!routeOrganization && (
-                <Field label="Organização">
+                <Field label="Paróquia">
                   <select
                     value={organizationId}
                     disabled={busy}
@@ -1022,7 +1022,7 @@ function AccessManagementWorkspace({
                       );
                     }}
                   >
-                    <option value="">Todas as organizações autorizadas</option>
+                    <option value="">Todas as paróquias autorizadas</option>
                     {data.organizations.map((org) => (
                       <option key={org.id} value={org.id}>
                         {org.name}
@@ -1319,7 +1319,7 @@ function AccessManagementWorkspace({
                     </>
                   )}
                   {draft.role === "GENERAL_COORDINATOR" && (
-                    <Field label="Ou conta já vinculada à organização">
+                    <Field label="Ou conta já vinculada à paróquia">
                       <select
                         value={draft.accountId}
                         onChange={(event) =>
@@ -1497,7 +1497,7 @@ function AccessManagementWorkspace({
           <Notice kind="info">
             {detail.data.platformAccess.platformAdmin
               ? "A conta perderá o acesso total à plataforma. Outros vínculos explícitos serão preservados; o último administrador não pode ser removido."
-              : "A conta receberá acesso total a todas as organizações e informações da plataforma."}
+              : "A conta receberá acesso total a todas as paróquias e informações da plataforma."}
           </Notice>
           {error && <Notice>{error}</Notice>}
           <div className="button-row">

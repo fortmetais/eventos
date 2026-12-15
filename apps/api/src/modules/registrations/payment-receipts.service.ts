@@ -45,7 +45,7 @@ function metadata(receipt: Receipt) {
     authorName:
       typeof name === "string" && name.trim()
         ? name.trim().slice(0, 150)
-        : "Conta da organização",
+        : "Conta da paróquia",
   };
 }
 

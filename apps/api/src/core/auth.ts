@@ -136,7 +136,7 @@ export const requireVerifiedAccountEmail: RequestHandler = (
   assert(
     !request.emailVerificationPending,
     403,
-    "Confirme sua identidade com a organização antes de vincular um acesso ou uma inscrição existente.",
+    "Confirme sua identidade com a paróquia antes de vincular um acesso ou uma inscrição existente.",
     "ACCOUNT_EMAIL_VERIFICATION_REQUIRED",
   );
   next();
@@ -219,7 +219,7 @@ export function organizationAccess(
     const organization = await db.organization.findUnique({
       where: { id: organizationId },
     });
-    assert(organization?.active, 404, "Organização indisponível.");
+    assert(organization?.active, 404, "Paróquia indisponível.");
     if (allowPlatformAdmin && request.account?.platformAdmin) {
       next();
       return;
@@ -235,7 +235,7 @@ export function organizationAccess(
     assert(
       membership?.active && roles.includes(membership.role),
       403,
-      "Você não tem permissão para esta organização.",
+      "Você não tem permissão para esta paróquia.",
     );
     request.membership = membership;
     next();

@@ -204,7 +204,9 @@ describe("Resposta do candidato", () => {
     expect(
       await screen.findByRole("heading", { name: "Resposta registrada" }),
     ).toBeVisible();
-    expect(screen.getByText(/A organização avaliará sua vaga/)).toBeVisible();
+    expect(
+      screen.getByText(/A equipe da paróquia avaliará sua vaga/),
+    ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Vou participar" }),
     ).toBeVisible();
@@ -227,7 +229,7 @@ describe("Resposta do candidato", () => {
     });
     const introduction = screen.getByText(/Pessoa, ficamos felizes/);
     const footer = screen.getByText(
-      "Você pode confirmar sem criar conta. A organização definirá sua equipe.",
+      "Você pode confirmar sem criar conta. A equipe da paróquia definirá seu grupo.",
     );
     const precedes = (before: Element, after: Element) =>
       !!(
