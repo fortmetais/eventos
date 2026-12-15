@@ -469,6 +469,18 @@ function TemplateEditor({
     </Modal>
   );
 }
+
+const diagnosticLabels: Readonly<Record<string, string>> = {
+  "module-events": "Modo de eventos",
+  "module-eventManagement": "Gestão de eventos",
+};
+
+const diagnosticStatusLabels = {
+  ok: "Disponível",
+  warning: "Atenção",
+  unavailable: "Indisponível",
+};
+
 export function AdminDiagnosticsPage() {
   const state = useRemote<AdminDiagnostics>("/admin/diagnostics");
   return (
@@ -485,23 +497,38 @@ export function AdminDiagnosticsPage() {
       {state.data && (
         <>
           <section className="panel platform-admin-list-panel">
-            {state.data.checks.map((check) => (
-              <article className="platform-admin-row" key={check.id}>
-                <div className="platform-admin-row-main">
-                  <h2>{check.label}</h2>
-                  <p>{check.message}</p>
-                </div>
-                <AdminBadge
-                  tone={check.status === "ok" ? "success" : "warning"}
-                >
-                  {check.status === "ok"
-                    ? "Disponível"
-                    : check.status === "warning"
-                      ? "Atenção"
-                      : "Indisponível"}
-                </AdminBadge>
-              </article>
-            ))}
+            {state.data.checks.map((check) => {
+              const eventMode = check.id === "module-events";
+              const gradual = eventMode && check.status === "warning";
+              const statusLabel = gradual
+                ? "Gradual"
+                : eventMode && check.status === "ok"
+                  ? "Completo"
+                  : diagnosticStatusLabels[check.status];
+              return (
+                <article className="platform-admin-row" key={check.id}>
+                  <div className="platform-admin-row-main">
+                    <h2>{diagnosticLabels[check.id] ?? check.label}</h2>
+                    <p>
+                      {gradual
+                        ? "Os recursos de eventos são habilitados por módulo."
+                        : check.message}
+                    </p>
+                  </div>
+                  <AdminBadge
+                    tone={
+                      gradual
+                        ? "neutral"
+                        : check.status === "ok"
+                          ? "success"
+                          : "warning"
+                    }
+                  >
+                    {statusLabel}
+                  </AdminBadge>
+                </article>
+              );
+            })}
           </section>
           <p className="muted platform-admin-updated">
             Verificado em {adminDate(state.data.updatedAt)}
