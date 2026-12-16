@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
   CheckCheck,
+  ChevronDown,
   Pencil,
   Printer,
   RefreshCw,
@@ -162,14 +163,14 @@ function AttendanceCounts({
   counts: MeetingData["meeting"]["counts"];
 }) {
   return (
-    <p>
+    <span className="meeting-attendance-counts">
       {counts.total} {counts.total === 1 ? "participante" : "participantes"} ·{" "}
       <strong>
         {counts.present} {counts.present === 1 ? "presente" : "presentes"}
       </strong>{" "}
       · {counts.absent} {counts.absent === 1 ? "ausente" : "ausentes"} ·{" "}
       {counts.notMarked} sem marcação
-    </p>
+    </span>
   );
 }
 
@@ -186,6 +187,9 @@ function MeetingWorkspace({
 }) {
   const [editingMetadata, setEditingMetadata] = useState(false);
   const [photoEditor, setPhotoEditor] = useState<MeetingAttendee | null>(null);
+  const [collapsedDepartments, setCollapsedDepartments] = useState(
+    () => new Set<string>(),
+  );
   const titleField = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
   const restoreEditFocus = useRef(false);
@@ -240,6 +244,10 @@ function MeetingWorkspace({
     setPresence,
     setDepartmentFilter,
   } = useMeetingAttendance(path, data, denied);
+  const selectedDepartmentId = selectedDepartment?.id;
+  useEffect(() => {
+    setCollapsedDepartments((current) => (current.size ? new Set() : current));
+  }, [search, presence, selectedDepartmentId]);
   const {
     sheet,
     printAttendance,
@@ -270,6 +278,15 @@ function MeetingWorkspace({
     },
     onAccessLost: reject,
   });
+
+  function toggleDepartment(id: string) {
+    setCollapsedDepartments((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (metadataEditing) titleField.current?.focus();
@@ -898,18 +915,33 @@ function MeetingWorkspace({
                 )
                   return null;
                 const headingId = `meeting-department-${department.id}`;
+                const attendeesId = `${headingId}-attendees`;
+                const expanded = !collapsedDepartments.has(department.id);
                 return (
                   <section key={department.id} aria-labelledby={headingId}>
-                    <header className="meeting-department-heading">
-                      <h3 id={headingId}>{department.name}</h3>
-                      <AttendanceCounts
-                        counts={
-                          data.attendanceDepartmentCounts[department.id] ??
-                          emptyAttendanceCounts
-                        }
-                      />
-                    </header>
-                    {department.attendees.map(renderAttendee)}
+                    <h3 className="meeting-department-heading">
+                      <button
+                        type="button"
+                        aria-labelledby={headingId}
+                        aria-expanded={expanded}
+                        aria-controls={attendeesId}
+                        onClick={() => toggleDepartment(department.id)}
+                      >
+                        <span className="meeting-department-name">
+                          <ChevronDown size={17} aria-hidden="true" />
+                          <span id={headingId}>{department.name}</span>
+                        </span>
+                        <AttendanceCounts
+                          counts={
+                            data.attendanceDepartmentCounts[department.id] ??
+                            emptyAttendanceCounts
+                          }
+                        />
+                      </button>
+                    </h3>
+                    <div id={attendeesId} hidden={!expanded}>
+                      {department.attendees.map(renderAttendee)}
+                    </div>
                   </section>
                 );
               })

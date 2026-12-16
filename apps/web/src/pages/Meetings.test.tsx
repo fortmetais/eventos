@@ -683,6 +683,26 @@ describe("Gestão de reuniões", () => {
     expect(secretary.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
     expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
     expect(kitchen.getByText("0 presentes")).toBeVisible();
+    const secretaryToggle = secretary.getByRole("button", {
+      name: "Secretaria",
+    });
+    const alice = within(
+      secretary.getByRole("article", { name: "Álice Souza" }),
+    );
+    fireEvent.click(alice.getByText("Observação individual"));
+    const notes = alice.getByRole("textbox", {
+      name: "Observação de Álice Souza",
+    });
+    fireEvent.change(notes, { target: { value: "Observação ainda não salva" } });
+    fireEvent.click(secretaryToggle);
+    expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
+    expect(secretary.queryByRole("article", { name: "Álice Souza" })).toBeNull();
+    expect(secretary.getByText("0 presentes")).toBeVisible();
+    expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
+    fireEvent.click(secretaryToggle);
+    expect(notes).toBeVisible();
+    expect(notes).toHaveValue("Observação ainda não salva");
+    fireEvent.click(secretaryToggle);
     expect(
       within(screen.getByRole("region", { name: "Acolhida" })).getByText(
         /0 participantes/,

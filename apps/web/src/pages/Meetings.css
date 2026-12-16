@@ -282,26 +282,49 @@
   justify-content: flex-end;
   gap: 0.5rem;
 }
-.meeting-attendance-heading p,
-.meeting-department-heading p {
-  margin: 0;
+.meeting-attendance-counts {
   font-size: 0.8rem;
   color: var(--muted);
+  font-weight: 400;
 }
 .meeting-department-heading {
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.meeting-department-heading button {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 0.35rem 0.8rem;
+  width: 100%;
+  min-height: 44px;
   padding: 0.65rem 1.2rem;
-  border-top: 1px solid var(--border);
+  border: 0;
+  color: inherit;
   background: var(--surface-soft, #f8f7fd);
-}
-.meeting-department-heading h3 {
-  margin: 0;
   font-size: 0.9rem;
+  font-weight: 700;
+  text-align: left;
   overflow-wrap: anywhere;
+}
+.meeting-department-heading button:hover {
+  background: var(--purple-light);
+}
+.meeting-department-heading button:focus-visible {
+  outline-offset: -3px;
+}
+.meeting-department-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.5rem;
+}
+.meeting-department-name svg {
+  flex: none;
+}
+.meeting-department-heading button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
 }
 .meetings-attendee-filters {
   display: grid;
@@ -598,7 +621,7 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
     width: 100%;
   }
-  .meeting-department-heading {
+  .meeting-department-heading button {
     padding-inline: 0.9rem;
   }
   .meetings-attendee-filters {
