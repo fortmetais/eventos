@@ -366,6 +366,126 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
   ) =>
     `/api/v1/organizations/${organizationId}/registrations/${registrationId}/photo`;
 
+  it("guarda várias fotos privadas na galeria e respeita o escopo de consulta e edição", async () => {
+    const { meeting } = await create("DEPARTMENT", "organizer", {
+      departmentId: undefined,
+      departmentIds: [kitchen, angels],
+    });
+    const path = `${base()}/${meeting.id}/photos`;
+    const file = await sharp({
+      create: { width: 80, height: 40, channels: 3, background: "#5b438f" },
+    })
+      .png()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const add = (bytes: Buffer, user = "organizer") =>
+      request(app).post(path).set(as(user)).attach("photo", bytes, "foto.png");
+
+    await request(app).get(path).set(as("department")).expect(200, {
+      items: [],
+      canManage: false,
+    });
+    await add(file, "department").expect(403);
+    await add(Buffer.from("não é uma foto")).expect(422);
+    expect(storage.upload).not.toHaveBeenCalled();
+
+    const first = await add(file).expect(201);
+    const second = await add(await image()).expect(201);
+    expect(second.body.id).not.toBe(first.body.id);
+    const retry = await add(file).expect(201);
+    expect(retry.body).toEqual(first.body);
+    expect(storage.remove).toHaveBeenCalledWith(
+      storage.upload.mock.calls[2][0],
+    );
+    const [key, stored] = storage.upload.mock.calls[0];
+    expect(key).toContain(`/events/${event}/meetings/${meeting.id}/`);
+    expect(await sharp(stored).metadata()).toMatchObject({
+      format: "webp",
+      width: 40,
+      height: 80,
+    });
+    expect((await sharp(stored).metadata()).exif).toBeUndefined();
+
+    const gallery = await request(app)
+      .get(path)
+      .set(as("department"))
+      .expect(200);
+    expect(gallery.body.items).toHaveLength(2);
+    expect(gallery.body.items).toEqual(
+      expect.arrayContaining([first.body, second.body]),
+    );
+    expect(storage.signedUrl).not.toHaveBeenCalled();
+    const photoPath = `${path}/${first.body.id}`;
+    await request(app)
+      .get(photoPath)
+      .set(as("department"))
+      .expect("Cache-Control", "private, no-store")
+      .expect(200, { url: `https://photos.example.test/${key}?token=private` });
+    const otherMeeting = await create();
+    await request(app)
+      .get(`${base()}/${otherMeeting.meeting.id}/photos/${first.body.id}`)
+      .set(as())
+      .expect(404);
+    await request(app)
+      .get(`${base(event, otherOrg)}/${meeting.id}/photos/${first.body.id}`)
+      .set(as("other"))
+      .expect(404);
+    await request(app).delete(photoPath).set(as("department")).expect(403);
+    await request(app).delete(photoPath).set(as()).expect(204);
+    expect(storage.remove).toHaveBeenCalledWith(key);
+    await request(app).get(photoPath).set(as()).expect(404);
+    const audit = await db.auditLog.findMany({
+      where: {
+        entityId: meeting.id,
+        action: { startsWith: "MEETING_PHOTO_" },
+      },
+    });
+    expect(audit.map(({ action }) => action).sort()).toEqual([
+      "MEETING_PHOTO_ADDED",
+      "MEETING_PHOTO_ADDED",
+      "MEETING_PHOTO_REMOVED",
+    ]);
+  });
+
+  it("revalida o encerramento depois de enviar ao storage e mantém a galeria concluída somente para consulta", async () => {
+    const { meeting } = await create("DEPARTMENT", "department");
+    const path = `${base()}/${meeting.id}/photos`;
+    const add = (bytes: Buffer) =>
+      request(app)
+        .post(path)
+        .set(as("department"))
+        .attach("photo", bytes, "foto.png");
+    const first = await add(await image()).expect(201);
+    storage.upload.mockImplementationOnce(async () => {
+      await request(app)
+        .post(`${base()}/${meeting.id}/lifecycle`)
+        .set(as("department"))
+        .send({ action: "complete", revision: meeting.revision })
+        .expect(200);
+    });
+    const differentPhoto = await sharp({
+      create: { width: 80, height: 40, channels: 3, background: "#28501d" },
+    })
+      .jpeg()
+      .toBuffer();
+    await add(differentPhoto).expect(409);
+    expect(storage.remove).toHaveBeenCalledWith(
+      storage.upload.mock.calls[1][0],
+    );
+    await request(app)
+      .get(path)
+      .set(as("department"))
+      .expect(200, {
+        canManage: false,
+        items: [first.body],
+      });
+    await request(app)
+      .get(`${path}/${first.body.id}`)
+      .set(as("department"))
+      .expect(200);
+    await request(app).delete(`${path}/${first.body.id}`).set(as()).expect(409);
+  });
+
   it.each(["admin", "organizer", "general", "department"])(
     "permite editar a foto pelas inscrições com o perfil %s e reflete na chamada",
     async (user) => {

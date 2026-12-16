@@ -182,7 +182,7 @@ const url = process.env.TEST_VOLUNTEER_DATABASE_URL;
       const tables = await db.$queryRaw<
         { tablename: string; rowsecurity: boolean }[]
       >`SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname IN ('acesso','organizacoes','pessoas','eventos','inscricoes','saude','arquivos')`;
-      expect(tables).toHaveLength(38);
+      expect(tables).toHaveLength(39);
       expect(tables.map((table) => table.tablename)).toEqual(
         expect.arrayContaining([
           "concessoes_evento",
@@ -193,6 +193,7 @@ const url = process.env.TEST_VOLUNTEER_DATABASE_URL;
           "mensagens_aceite_campistas",
           "convites_inscricao",
           "reunioes",
+          "fotos_reuniao",
           "participantes_reuniao",
           "departamentos_reuniao",
           "comprovantes_pagamento",

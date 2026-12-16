@@ -146,6 +146,8 @@ function fixture(): MeetingData {
 }
 let data: MeetingData;
 let availableGroups = groups;
+let meetingPhotos: { id: string; createdAt: string }[];
+let photoManagementAllowed: boolean;
 
 function attendanceCounts(people: MeetingAttendee[]) {
   return {
@@ -186,12 +188,14 @@ beforeEach(() => {
   mocks.permissions = ["meeting.read", "meeting.manage"];
   data = fixture();
   availableGroups = groups;
+  meetingPhotos = [];
+  photoManagementAllowed = true;
   mocks.api
     .mockReset()
     .mockImplementation(
       async (
         rawUrl: string,
-        options?: { method?: string; body?: Record<string, unknown> },
+        options?: { method?: string; body?: FormData | Record<string, unknown> },
       ) => {
         const { pathname: url, searchParams } = new URL(
           rawUrl,
@@ -263,8 +267,28 @@ beforeEach(() => {
           return searchParams.get("attendance") === "summary"
             ? summary()
             : structuredClone(data);
+        if (url === `${path}/photos`) {
+          if (options?.method === "POST" && options.body instanceof FormData) {
+            const file = options.body.get("photo") as File;
+            const photo = { id: file.name, createdAt: data.meeting.startsAt };
+            meetingPhotos.push(photo);
+            return photo;
+          }
+          return {
+            items: [...meetingPhotos],
+            canManage: photoManagementAllowed,
+          };
+        }
+        if (url.startsWith(`${path}/photos/`)) {
+          if (options?.method === "DELETE") {
+            const photoId = url.split("/").at(-1);
+            meetingPhotos = meetingPhotos.filter(({ id }) => id !== photoId);
+            return null;
+          }
+          return { url: "https://example.test/private-meeting-photo.webp" };
+        }
         if (options?.method) {
-          const body = options.body ?? {};
+          const body = (options.body ?? {}) as Record<string, unknown>;
           let changed: MeetingAttendee | undefined;
           if (url.includes("/attendees/")) {
             const person = data.attendees.find((item) =>
@@ -344,6 +368,68 @@ function view(url = "/reunioes/meeting?evento=event") {
 }
 
 describe("Gestão de reuniões", () => {
+  it("adiciona várias fotos da reunião, abre a prévia e permite remover uma foto", async () => {
+    const { container } = view();
+    fireEvent.click(await screen.findByText("Fotos da reunião"));
+    expect(
+      await screen.findByText("Nenhuma foto adicionada à reunião."),
+    ).toBeVisible();
+    const input = container.querySelector<HTMLInputElement>(
+      ".meeting-photo-gallery input[type=file]",
+    )!;
+    fireEvent.change(input, {
+      target: {
+        files: [
+          new File(["foto um"], "primeira.jpg", { type: "image/jpeg" }),
+          new File(["foto dois"], "segunda.png", { type: "image/png" }),
+        ],
+      },
+    });
+    expect(await screen.findByText("2 fotos enviadas.")).toBeVisible();
+    const firstPhoto = await screen.findByRole("button", {
+      name: /^Abrir foto 1,/,
+    });
+    expect(screen.getAllByRole("button", { name: /^Abrir foto/ })).toHaveLength(
+      2,
+    );
+    fireEvent.click(firstPhoto);
+    const preview = screen.getByRole("dialog", { name: "Foto da reunião" });
+    fireEvent.click(
+      within(preview).getByRole("button", { name: "Remover foto" }),
+    );
+    const confirmation = screen.getByRole("dialog", { name: "Remover foto?" });
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Remover foto" }),
+    );
+    expect(await screen.findByText("Foto removida.")).toBeVisible();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("button", { name: /^Abrir foto/ }),
+      ).toHaveLength(1),
+    );
+  });
+
+  it.each(["COMPLETED", "OPEN"] as const)(
+    "permite visualizar fotos sem oferecer edição quando a galeria é somente leitura (%s)",
+    async (status) => {
+      data.meeting.status = status;
+      photoManagementAllowed = status === "COMPLETED";
+      meetingPhotos = [{ id: "foto", createdAt: data.meeting.startsAt }];
+      view();
+      fireEvent.click(await screen.findByText("Fotos da reunião"));
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Abrir foto 1,/ }),
+      );
+      expect(
+        screen.getByRole("dialog", { name: "Foto da reunião" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Adicionar fotos" }),
+      ).toBeNull();
+      expect(screen.queryByRole("button", { name: "Remover foto" })).toBeNull();
+    },
+  );
+
   it("permite abrir e fechar a foto sem descartar a observação do participante", async () => {
     data.attendees[0].photo = {
       available: false,

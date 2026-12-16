@@ -80,6 +80,42 @@ No detalhe da reunião, `meeting.departments` identifica as seções visíveis e
 - **Regras de leitura.** Uma lista vazia de departamentos autorizados produz zero resultados. A impressão reúne toda a chamada vigente no alcance da conta, inclusive os itens ainda fora da página atual. A folha contém nomes e campos de assinatura. Participantes retirados e observações ficam fora do documento. A troca de contexto ou a perda de acesso cancela a impressão em preparação.
 - **Testes.** Os [testes da API](../apps/api/tests/meetings.integration.test.ts) cobrem filtros, lotes e escopo. Os [testes da interface](../apps/web/src/pages/Meetings.test.tsx) cobrem carregamento, observações, impressão e bloqueio de acesso. O percurso no navegador usa os mesmos dados fictícios em computador e celular.
 
+## Fotos da reunião
+
+No detalhe da reunião, abra **Fotos da reunião** para consultar a galeria. Nas reuniões conjuntas, a galeria é comum aos departamentos que conseguem abrir a reunião. Em uma reunião aberta, o autor que ainda pode editar os dados gerais e os gestores de nível superior com acesso a toda a reunião podem anexar ou remover fotos. A reunião aceita até 50 fotos em JPEG, PNG ou WebP estático, com até 10 MB por arquivo. A galeria pode ser consultada após concluir ou cancelar a reunião.
+
+As imagens ficam no bucket privado que a aplicação já usa para fotos. A API verifica o acesso antes de emitir uma URL assinada por 120 segundos. A galeria pertence à própria reunião. As fotos dos participantes na chamada continuam vinculadas às fichas individuais. Adições e remoções são registradas na auditoria.
+
+O prefixo dos endpoints é `/api/v1/organizations/:organizationId/events/:eventId/meetings/:meetingId`.
+
+| Operação                  | Contrato                                                                                       |
+| ------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /photos`             | Retorna `{ items, canManage }`. Cada item contém `id` e `createdAt`.                           |
+| `POST /photos`            | Recebe um arquivo por solicitação no campo multipart `photo` e responde 201 com o item criado. |
+| `GET /photos/:photoId`    | Retorna `{ url }` com o endereço temporário da imagem.                                         |
+| `DELETE /photos/:photoId` | Remove a foto e responde 204.                                                                  |
+
+### Implantação da galeria
+
+1. Execute o [SQL 36](../database/manual/36_fotos_reunioes.sql) no Supabase antes de publicar o código. A etapa exige a estrutura existente de reuniões. Instalações geridas pelo Prisma aplicam a migration `202612160001_meeting_photos`.
+2. Confirme a existência da tabela `eventos.fotos_reuniao`, o RLS ativo e o bucket privado de fotos. O nome padrão do bucket é `identificacao`. Se a instalação tiver um nome personalizado, use o valor configurado em `SUPABASE_PRIVATE_BUCKET` na consulta abaixo.
+3. Publique e valide a galeria com uma conta autorizada. Anexe uma foto, confirme abertura e remoção e confira a restrição de edição após concluir a reunião. A falta do SQL 36 é sinalizada pela galeria com `MEETING_PHOTOS_SETUP_REQUIRED` e não altera a prontidão dos recursos atuais de reuniões.
+
+```sql
+SELECT
+  to_regclass('eventos.fotos_reuniao') IS NOT NULL AS tabela_existe,
+  EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class
+    WHERE oid = to_regclass('eventos.fotos_reuniao') AND relrowsecurity
+  ) AS rls_ativo,
+  EXISTS (
+    SELECT 1 FROM storage.buckets
+    WHERE id = 'identificacao' AND public IS FALSE
+  ) AS bucket_privado;
+```
+
+Para voltar à versão anterior, restaure somente o código e preserve o SQL 36, a tabela e as fotos privadas. Uma versão compatível volta a exibir as fotos preservadas.
+
 ## Banco, ativação e retorno
 
 Passo a passo para o Supabase atual: [Ativação do SQL 24](../deploy/supabase/ATUALIZACAO_24_REUNIOES.txt).

@@ -90,6 +90,7 @@ model Account {
   eventAccessSettings EventAccessSettings[]
   meetingsCreated EventMeeting[] @relation("MeetingCreator")
   meetingsUpdated EventMeeting[] @relation("MeetingUpdater")
+  meetingPhotos MeetingPhoto[]
   meetingAttendances MeetingAttendee[] @relation("MeetingAccount")
   paymentReceipts RegistrationPaymentReceipt[]
   meetingMarks MeetingAttendee[] @relation("MeetingMarker")
@@ -983,6 +984,7 @@ model EventMeeting {
   updater Account @relation("MeetingUpdater", fields: [updatedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "reunioes_atualizador_fk")
   attendees MeetingAttendee[]
   additionalDepartments MeetingDepartment[]
+  photos MeetingPhoto[]
 
   @@index([organizationId, eventId, startsAt], map: "reunioes_organizacao_evento_data_idx")
   @@index([eventId, status, startsAt], map: "reunioes_evento_situacao_data_idx")
@@ -991,6 +993,23 @@ model EventMeeting {
   @@index([createdBy], map: "reunioes_criador_idx")
   @@index([updatedBy], map: "reunioes_atualizador_idx")
   @@map("reunioes")
+  @@schema("eventos")
+}
+
+model MeetingPhoto {
+  id String @id(map: "fotos_reuniao_pk") @default(uuid()) @map("foto_id") @db.Uuid
+  meetingId String @map("reuniao_id") @db.Uuid
+  objectKey String @unique(map: "fotos_reuniao_chave_objeto_key") @map("chave_objeto")
+  sha256 String
+  createdBy String @map("criado_por") @db.Uuid
+  createdAt DateTime @default(now()) @map("criado_em") @db.Timestamptz(3)
+  removedAt DateTime? @map("removido_em") @db.Timestamptz(3)
+  meeting EventMeeting @relation(fields: [meetingId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fotos_reuniao_reuniao_fk")
+  creator Account @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fotos_reuniao_criador_fk")
+
+  @@index([meetingId, removedAt, createdAt, id], map: "fotos_reuniao_ativas_data_idx")
+  @@index([createdBy], map: "fotos_reuniao_criador_idx")
+  @@map("fotos_reuniao")
   @@schema("eventos")
 }
 

@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import type { PrismaClient } from "@prisma/client";
 import { account } from "../../core/auth.js";
+import { AppError } from "../../core/errors.js";
 import { param } from "../../core/security.js";
 import type { ScopedAccessOptions } from "../../core/access-policy.js";
 import { MeetingsService } from "./meetings.service.js";
@@ -8,11 +9,30 @@ import { meetingDetailQuery } from "./meetings.validation.js";
 import multer from "multer";
 import { privateStorage, type PrivateStorage } from "../../core/supabase.js";
 import { MeetingPhotosService } from "./meeting-photos.service.js";
+import {
+  MeetingGalleryService,
+  meetingPhotoMaxBytes,
+} from "./meeting-gallery.service.js";
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 1, fieldSize: 1000 },
 });
+const readGalleryPhoto = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: meetingPhotoMaxBytes, files: 1, fields: 0 },
+}).single("photo");
+const galleryUpload: RequestHandler = (req, res, next) =>
+  readGalleryPhoto(req, res, (error?: unknown) => {
+    if (
+      error instanceof multer.MulterError &&
+      error.code !== "LIMIT_FILE_SIZE"
+    ) {
+      next(new AppError(422, "Envie uma foto por vez no campo de imagem."));
+      return;
+    }
+    next(error);
+  });
 
 export function meetingsRoutes(
   db: PrismaClient,
@@ -25,6 +45,7 @@ export function meetingsRoutes(
   const router = Router();
   const service = new MeetingsService(db, accessOptions, enabled);
   const photos = new MeetingPhotosService(db, service, storage);
+  const gallery = new MeetingGalleryService(db, service, storage);
   const event = "/organizations/:organizationId/events/:eventId";
   const base = `${event}/meetings`;
   const args = (req: Parameters<RequestHandler>[0]) =>
@@ -35,8 +56,31 @@ export function meetingsRoutes(
     ] as const;
   const detailMode = (req: Parameters<RequestHandler>[0]) =>
     meetingDetailQuery.parse(req.query).attendance;
+  const meetingTarget = (req: Parameters<RequestHandler>[0]) =>
+    [...args(req), param(req, "meetingId")] as const;
   const photoTarget = (req: Parameters<RequestHandler>[0]) =>
-    [...args(req), param(req, "meetingId"), param(req, "attendeeId")] as const;
+    [...meetingTarget(req), param(req, "attendeeId")] as const;
+  const galleryPath = `${base}/:meetingId/photos`;
+  router.get(galleryPath, auth, async (req, res) =>
+    res
+      .set("Cache-Control", "private, no-store")
+      .json(await gallery.list(meetingTarget(req))),
+  );
+  router.get(`${galleryPath}/:photoId`, auth, async (req, res) =>
+    res
+      .set("Cache-Control", "private, no-store")
+      .json(await gallery.get(meetingTarget(req), param(req, "photoId"))),
+  );
+  router.post(galleryPath, auth, limit, galleryUpload, async (req, res) =>
+    res
+      .status(201)
+      .set("Cache-Control", "private, no-store")
+      .json(await gallery.upload(meetingTarget(req), req.file)),
+  );
+  router.delete(`${galleryPath}/:photoId`, auth, limit, async (req, res) => {
+    await gallery.remove(meetingTarget(req), param(req, "photoId"));
+    res.status(204).end();
+  });
   router.get(
     `${base}/:meetingId/attendees/:attendeeId/photo`,
     auth,

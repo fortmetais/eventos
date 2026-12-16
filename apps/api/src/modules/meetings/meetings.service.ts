@@ -65,6 +65,12 @@ const meetingScopeInclude = {
 type ScopedMeeting = Prisma.EventMeetingGetPayload<{
   include: typeof meetingScopeInclude;
 }>;
+export type MeetingGalleryScope = readonly [
+  actorId: string,
+  organizationId: string,
+  eventId: string,
+  meetingId: string,
+];
 type MeetingDepartmentSummary = { id: string; name: string };
 type AttendanceCounts = ReturnType<typeof emptyAttendanceCounts>;
 const emptyAttendanceCounts = () => ({
@@ -1213,6 +1219,39 @@ export class MeetingsService {
     return { registration, auth };
   }
 
+  async readGalleryScope(
+    [actorId, organizationId, eventId, meetingId]: MeetingGalleryScope,
+  ) {
+    const auth = await this.authorize(this.db, actorId, organizationId, eventId);
+    const meeting = await this.meeting(this.db, auth, eventId, meetingId);
+    const canManage =
+      meeting.status === "OPEN" &&
+      managesMeetingGroup(auth, eventId, meeting) &&
+      (await this.canEditMetadata(this.db, auth, meeting));
+    return { status: meeting.status, canManage };
+  }
+
+  async writeGallery<T>(
+    [actorId, organizationId, eventId, meetingId]: MeetingGalleryScope,
+    operation: (
+      tx: Prisma.TransactionClient,
+      audit: (
+        action: "MEETING_PHOTO_ADDED" | "MEETING_PHOTO_REMOVED",
+        photoId: string,
+      ) => Promise<unknown>,
+    ) => Promise<T>,
+  ) {
+    return this.write(actorId, organizationId, eventId, async (tx, auth) => {
+      const meeting = await this.locked(tx, auth, eventId, meetingId, {
+        fullAccess: true,
+      });
+      await this.assertCanEditMetadata(tx, auth, meeting);
+      return operation(tx, (action, photoId) =>
+        this.audit(tx, actorId, meeting, action, { photoId }),
+      );
+    });
+  }
+
   private async audit(
     db: AccessDatabase,
     actorId: string,
@@ -1378,6 +1417,19 @@ export class MeetingsService {
     });
   }
 
+  private async assertCanEditMetadata(
+    db: AccessDatabase,
+    auth: OrganizationAuthorization,
+    meeting: ScopedMeeting,
+  ) {
+    assert(
+      await this.canEditMetadata(db, auth, meeting),
+      403,
+      "A edição é reservada a quem criou a reunião ou a gestores com nível de acesso superior.",
+      "MEETING_EDIT_DENIED",
+    );
+  }
+
   async update(
     actorId: string,
     organizationId: string,
@@ -1392,12 +1444,7 @@ export class MeetingsService {
         revision: input.revision,
         fullAccess: true,
       });
-      assert(
-        await this.canEditMetadata(tx, auth, meeting),
-        403,
-        "A edição é reservada a quem criou a reunião ou a gestores com nível de acesso superior.",
-        "MEETING_EDIT_DENIED",
-      );
+      await this.assertCanEditMetadata(tx, auth, meeting);
       const next = await tx.eventMeeting.update({
         where: { id: meeting.id },
         include: meetingScopeInclude,

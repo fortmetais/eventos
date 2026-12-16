@@ -41,6 +41,7 @@ import { Modal } from "../components/Modal";
 import { LoadMore } from "../components/LoadMore";
 import { MeetingAttendancePrintSheet } from "../components/MeetingAttendancePrintSheet";
 import { MeetingParticipantPhoto } from "../components/MeetingParticipantPhoto";
+import { MeetingPhotoGallery } from "../components/MeetingPhotoGallery";
 import { ParticipantPhotoEditor } from "../components/ParticipantPhotoEditor";
 import {
   meetingBase,
@@ -750,6 +751,7 @@ function MeetingWorkspace({
           </div>
         )}
       </section>
+      <MeetingPhotoGallery meetingPath={path} editable={mayEditMetadata} />
       <section
         className="panel meeting-attendance"
         aria-labelledby="meeting-attendance-title"
@@ -1409,6 +1411,8 @@ function historyLabel(action: string) {
     MEETING_COMPLETED: "Reunião concluída",
     MEETING_REOPENED: "Reunião reaberta",
     MEETING_CANCELLED: "Reunião cancelada",
+    MEETING_PHOTO_ADDED: "Foto da reunião adicionada",
+    MEETING_PHOTO_REMOVED: "Foto da reunião removida",
   };
   return (
     labels[action.toUpperCase().replace(/[.:-]/g, "_")] ??

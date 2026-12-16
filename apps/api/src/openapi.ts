@@ -32,6 +32,10 @@ const paymentReceiptContentTypes = [
 ];
 const paymentReceiptSetupError =
   "Estrutura de comprovantes ou armazenamento privado indisponível.";
+const meetingGalleryPath =
+  "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/photos";
+const meetingGallerySetupError =
+  "Galeria indisponível. O código MEETING_PHOTOS_SETUP_REQUIRED indica que falta aplicar o SQL 36.";
 const participantPhotoUploadSchema = {
   type: "object",
   additionalProperties: false,
@@ -296,6 +300,62 @@ const operations: Operation[] = [
           ? "Conferir entradas e saídas sem alterar a lista"
           : "Aplicar atualização explícita da lista preservando evidências",
   })),
+  {
+    method: "get",
+    path: meetingGalleryPath,
+    security: "account",
+    summary: "Listar as fotos da reunião e a permissão atual de gerenciá-las.",
+    response: "MeetingGallery",
+    errors: { "503": meetingGallerySetupError },
+  },
+  {
+    method: "post",
+    path: meetingGalleryPath,
+    security: "account",
+    summary:
+      "Anexar uma foto à reunião aberta com a mesma permissão de edição dos dados gerais. Limite de 50 fotos por reunião.",
+    multipart: true,
+    multipartSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        photo: {
+          type: "string",
+          format: "binary",
+          description: "Uma imagem JPEG, PNG ou WebP estático de até 10 MB.",
+        },
+      },
+      required: ["photo"],
+    },
+    success: {
+      "201": {
+        description: "Foto anexada à reunião.",
+        schema: "MeetingGalleryPhoto",
+      },
+    },
+    errors: {
+      "409": "Reunião encerrada ou limite de fotos atingido.",
+      "413": "Arquivo excede o limite de 10 MB.",
+      "503": meetingGallerySetupError,
+    },
+  },
+  {
+    method: "get",
+    path: `${meetingGalleryPath}/{photoId}`,
+    security: "account",
+    summary:
+      "Obter um endereço privado de visualização válido por 120 segundos.",
+    response: "MeetingGalleryPhotoUrl",
+    errors: { "503": meetingGallerySetupError },
+  },
+  {
+    method: "delete",
+    path: `${meetingGalleryPath}/{photoId}`,
+    security: "account",
+    summary: "Remover uma foto com permissão de edição da reunião aberta.",
+    success: { "204": { description: "Foto removida." } },
+    errors: { "503": meetingGallerySetupError },
+  },
   {
     method: "get",
     path: "/organizations/{organizationId}/events/{eventId}/meetings/{meetingId}/attendees/{attendeeId}/photo",
@@ -1740,6 +1800,24 @@ const schemas = {
     },
     ["items", "page", "pageSize", "total"],
   ),
+  MeetingGalleryPhoto: object(
+    { id: uuid, createdAt: { ...string, format: "date-time" } },
+    ["id", "createdAt"],
+  ),
+  MeetingGallery: object(
+    {
+      items: {
+        type: "array",
+        maxItems: 50,
+        items: { $ref: "#/components/schemas/MeetingGalleryPhoto" },
+      },
+      canManage: boolean,
+    },
+    ["items", "canManage"],
+  ),
+  MeetingGalleryPhotoUrl: object({ url: { ...string, format: "uri" } }, [
+    "url",
+  ]),
   RegistrationPaymentReceipt: object(
     {
       id: uuid,

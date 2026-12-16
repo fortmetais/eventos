@@ -164,6 +164,7 @@ try {
     const failures = [],
       state = {
         meetings: [],
+        gallery: new Map(),
         sequence: 100,
         conflict: false,
         metadataAllowed: true,
@@ -333,6 +334,8 @@ try {
           meetingsEnabled: true,
           meetingsReady: true,
         });
+      if (url.pathname === "/api/v1/platform-info")
+        return json(route, { name: "FAC" });
       if (url.pathname === "/api/v1/me/access")
         return json(route, {
           account: {
@@ -455,6 +458,38 @@ try {
         const detail = state.meetings.find((d) => d.meeting.id === meetingId);
         assert(detail, `Reunião fictícia reconhecida: ${meetingId}`);
         const summary = url.searchParams.get("attendance") === "summary";
+        if (operation === "photos") {
+          const items = state.gallery.get(meetingId) ?? [];
+          const canManage =
+            state.metadataAllowed &&
+            !state.limitedDepartment &&
+            detail.meeting.status === "OPEN";
+          if (method === "GET")
+            return json(
+              route,
+              attendeeId ? { url: photoPreview } : { items, canManage },
+            );
+          assert(canManage);
+          if (method === "POST") {
+            assert(
+              request
+                .headers()
+                ["content-type"].startsWith("multipart/form-data"),
+            );
+            const photo = {
+              id: id(++state.sequence),
+              createdAt: detail.meeting.startsAt,
+            };
+            state.gallery.set(meetingId, [photo, ...items]);
+            return json(route, photo, 201);
+          }
+          assert.equal(method, "DELETE");
+          state.gallery.set(
+            meetingId,
+            items.filter(({ id }) => id !== attendeeId),
+          );
+          return route.fulfill({ status: 204 });
+        }
         if (resource === "photo") {
           const person = detail.attendees.find(
             (person) => person.id === attendeeId,
@@ -714,6 +749,38 @@ try {
       .toBe(event.slug);
     assert.equal(new URL(page.url()).hash, "#chamada");
     await expect(page.getByLabel(/^Horário/)).toHaveValue("17:45");
+    const gallery = page.locator(".meeting-photo-gallery");
+    await gallery.getByText("Fotos da reunião", { exact: true }).click();
+    await expect(
+      gallery.getByRole("button", { name: "Adicionar fotos" }),
+    ).toBeEnabled();
+    await gallery.locator("input[type=file]").setInputFiles(
+      ["reuniao-01.png", "reuniao-02.png"].map((name) => ({
+        name,
+        mimeType: "image/png",
+        buffer: photoImage,
+      })),
+    );
+    await expect(
+      gallery.getByRole("button", { name: /^Abrir foto/ }),
+    ).toHaveCount(2);
+    await capture("galeria");
+    await gallery.getByRole("button", { name: /^Abrir foto 1,/ }).click();
+    const galleryPreview = page.getByRole("dialog", {
+      name: "Foto da reunião",
+    });
+    await expect(
+      galleryPreview.getByRole("img", { name: "Foto da reunião" }),
+    ).toBeVisible();
+    await galleryPreview.getByRole("button", { name: "Remover foto" }).click();
+    await page
+      .getByRole("dialog", { name: "Remover foto?" })
+      .getByRole("button", { name: "Remover foto" })
+      .click();
+    await expect(
+      gallery.getByRole("button", { name: /^Abrir foto/ }),
+    ).toHaveCount(1);
+    await gallery.getByText("Fotos da reunião", { exact: true }).click();
     const secretary = page.getByRole("region", {
       name: "SECRETARIA",
       exact: true,
@@ -1096,6 +1163,12 @@ try {
     await page.waitForLoadState("networkidle");
     const beforePages = state.attendanceRequests.length;
     const beforeFullRoster = state.fullRosterRequests;
+    // A atualização automática pode consultar novamente a página visível.
+    const requestedPages = () => [
+      ...new Set(
+        state.attendanceRequests.slice(beforePages).map(({ page }) => page),
+      ),
+    ];
     await page.reload();
     const firstLoaded = page.getByRole("article", {
       name: "Participante Rolagem 01",
@@ -1105,17 +1178,11 @@ try {
     });
     await expect(firstLoaded).toBeVisible();
     await expect(later).toHaveCount(0);
-    assert.deepEqual(
-      state.attendanceRequests.slice(beforePages).map(({ page }) => page),
-      [1],
-    );
+    assert.deepEqual(requestedPages(), [1]);
     assert.equal(state.fullRosterRequests, beforeFullRoster);
     await page.getByTestId("load-more-sentinel").scrollIntoViewIfNeeded();
     await expect(later).toBeVisible();
-    assert.deepEqual(
-      state.attendanceRequests.slice(beforePages).map(({ page }) => page),
-      [1, 2],
-    );
+    assert.deepEqual(requestedPages(), [1, 2]);
     assert.equal(state.fullRosterRequests, beforeFullRoster);
     await page
       .getByRole("searchbox", { name: "Pesquisar participante" })
@@ -1126,7 +1193,7 @@ try {
     assert.equal(state.attendanceRequests.at(-1).name, "rolagem 55");
     assert.deepEqual(failures, []);
     console.log(
-      `Reuniões ${width}px: criação, edição, chamada por departamento, rolagem e filtros, atualização, conclusão, reabertura e conflito aprovados.`,
+      `Reuniões ${width}px: galeria, criação, edição, chamada por departamento, rolagem e filtros, atualização, conclusão, reabertura e conflito aprovados.`,
     );
     await context.close();
   }
