@@ -1,6 +1,10 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
+import {
+  resolveOrganizationAuthorization,
+  type ScopedAccessOptions,
+} from "../../core/access-policy.js";
 import { hashToken, json, newToken } from "../../core/security.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { DepartmentsRepository } from "../events/departments.repository.js";
@@ -10,6 +14,7 @@ import { CamperTeamsRepository } from "./camper-teams.repository.js";
 import { sanitizeHidden } from "@fac/form-layout";
 import type { FormConfig } from "../events/events.validation.js";
 import type { GuardianService } from "./guardian.service.js";
+import { canCopyRegistrationInvitation } from "./registration-invitation-copy-access.js";
 import {
   createRegistrationInvitationSchema,
   invitationDestinationSchema,
@@ -469,22 +474,15 @@ export class RegistrationInvitationsService {
       return this.summary(updated, await this.team(tx, updated));
     });
   }
-  async share(
-    organizationId: string,
-    campaignId: string,
-    id: string,
-    actorId: string,
-  ) {
-    await this.requireReady();
-    await this.manager(organizationId, actorId);
-    const invitation = await this.find(organizationId, campaignId, id);
+  private link(invitation: Invitation) {
     this.available(invitation);
     assert(
-      !invitation.completedAt,
+      !invitation.completedAt && !invitation.registrationId,
       409,
       "Esta inscrição já foi concluída.",
       "INVITATION_COMPLETED",
     );
+    const { id } = invitation;
     const token = this.token(id, invitation.expiresAt, invitation.linkVersion);
     assert(
       hashToken(token) === invitation.tokenHash,
@@ -494,11 +492,65 @@ export class RegistrationInvitationsService {
     );
     const link = new URL(`/completar-inscricao/${id}`, this.webUrl);
     link.hash = `token=${token}`;
+    return link.toString();
+  }
+
+  async copyLink(
+    organizationId: string,
+    campaignId: string,
+    id: string,
+    actorId: string,
+    accessOptions?: ScopedAccessOptions,
+  ) {
+    await this.requireReady();
+    return this.db.$transaction(async (tx) => {
+      const authorization = accessOptions?.enabled
+        ? await resolveOrganizationAuthorization(
+            tx,
+            actorId,
+            organizationId,
+            accessOptions,
+          )
+        : undefined;
+      if (!authorization)
+        await requireOrganizationManager(tx, organizationId, actorId);
+      const invitation = await this.find(organizationId, campaignId, id, tx);
+      assert(
+        invitation.campaign.event.organizationId === organizationId &&
+          canCopyRegistrationInvitation(
+            authorization,
+            {
+              isVolunteer: invitation.campaign.kind === "VOLUNTEER",
+              eventId: invitation.campaign.eventId,
+              departmentId: invitation.departmentId,
+            },
+            true,
+          ),
+        404,
+        "Inscrição avulsa não encontrada.",
+      );
+      return {
+        link: this.link(invitation),
+        expiresAt: invitation.expiresAt,
+      };
+    });
+  }
+
+  async share(
+    organizationId: string,
+    campaignId: string,
+    id: string,
+    actorId: string,
+  ) {
+    await this.requireReady();
+    await this.manager(organizationId, actorId);
+    const invitation = await this.find(organizationId, campaignId, id);
+    const link = this.link(invitation);
     const message = `Olá, ${invitation.name}! A equipe do evento ${invitation.campaign.event.name} convida você a completar sua inscrição pelo link pessoal:\n${link}\n\nPreencha os dados e confirme os termos para concluir. Este link é pessoal; não o encaminhe para outras pessoas.`;
     let phone = invitation.phone ?? "";
     if (phone.length === 10 || phone.length === 11) phone = `55${phone}`;
     return {
-      link: link.toString(),
+      link,
       message,
       whatsappLink: /^\d{12,13}$/.test(phone)
         ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}`

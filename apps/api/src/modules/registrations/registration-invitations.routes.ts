@@ -81,6 +81,23 @@ export function registrationInvitationsRoutes(
         ),
     );
   routes.post(
+    `${base}/:invitationId/copy-link`,
+    auth,
+    limit,
+    async (req, res) =>
+      res
+        .set("Cache-Control", "no-store")
+        .json(
+          await service.copyLink(
+            param(req, "organizationId"),
+            param(req, "campaignId"),
+            param(req, "invitationId"),
+            account(req).id,
+            accessOptions,
+          ),
+        ),
+  );
+  routes.post(
     `${base}/:invitationId/share`,
     auth,
     manager,

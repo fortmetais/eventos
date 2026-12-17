@@ -8,6 +8,7 @@ import {
 } from "../lib/organization-address";
 import { useAuth } from "../lib/auth";
 import { api, apiFieldErrorMessage } from "../lib/api";
+import { copyInvitationLink } from "../lib/copy-invitation-link";
 import { useRemote } from "../lib/hooks";
 import {
   eventReference,
@@ -473,35 +474,10 @@ function InvitationRow({
         method: "POST",
         signal: operation.signal,
       });
-      let copied: Promise<boolean> | undefined;
-      if (action === "copy") {
-        const linkPromise = dataPromise.then((data) => data.link);
-        let writing: Promise<void>;
-        if (
-          navigator.clipboard?.write &&
-          typeof ClipboardItem !== "undefined"
-        ) {
-          const text = linkPromise.then(
-            (link) => new Blob([link], { type: "text/plain" }),
-          );
-          void text.catch(() => {});
-          try {
-            writing = navigator.clipboard.write([
-              new ClipboardItem({ "text/plain": text }),
-            ]);
-          } catch (failure) {
-            writing = Promise.reject(failure);
-          }
-        } else {
-          writing = linkPromise.then((link) =>
-            navigator.clipboard.writeText(link),
-          );
-        }
-        copied = writing.then(
-          () => true,
-          () => false,
-        );
-      }
+      const copied =
+        action === "copy"
+          ? copyInvitationLink(dataPromise.then((data) => data.link))
+          : undefined;
       const data = await dataPromise;
       if (operation.signal.aborted) return;
       if (action === "copy") {

@@ -135,11 +135,34 @@
   padding-bottom: 5px !important;
   border-bottom: 1px solid var(--border);
 }
-.review-card-list .review-pending-invitation-row > td:first-child {
+.review-card-list
+  .review-pending-invitation-row:not(:has(.review-cell-detail))
+  > td:first-child {
   min-height: 0;
   padding-right: 0 !important;
 }
 .review-card-list .review-pending-invitation-empty {
+  display: none;
+}
+.review-card-list .review-pending-invitation-row td.review-cell-detail {
+  width: 44px !important;
+}
+.review-invitation-copy-result {
+  display: block;
+  margin-top: 3px;
+  color: var(--green);
+  font-size: 11px;
+  line-height: 1.25;
+}
+.review-invitation-link-unavailable {
+  font-size: 12px;
+  color: var(--muted);
+}
+.review-card-list .review-invitation-link-unavailable {
+  grid-column: 1 / -1;
+  grid-row: 3;
+}
+.review-card-list .review-invitation-link-unavailable::before {
   display: none;
 }
 .review-card-list

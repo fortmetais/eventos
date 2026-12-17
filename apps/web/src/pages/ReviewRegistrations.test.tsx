@@ -188,6 +188,8 @@ let pendingInvitationPage:
   | {
       pendingInvitations: {
         id: string;
+        campaignId?: string;
+        canCopyLink?: boolean;
         name: string;
         team: { id: string; name: string } | null;
         status: "PENDING" | "IN_PROGRESS" | "EXPIRED";
@@ -391,9 +393,118 @@ describe("Entrada de inscrições avulsas", () => {
     expect(cards.getAllByRole("listitem")).toHaveLength(2);
     expect(cards.getByText("Avulsa · Em preenchimento")).toBeVisible();
     expect(cards.getByText("Avulsa · Expirada")).toBeVisible();
+    expect(cards.getByText("Link indisponível")).toBeVisible();
     expect(
       screen.queryByText("Nenhuma inscrição neste filtro"),
     ).not.toBeInTheDocument();
+  });
+
+  const copyName = "Copiar link para completar inscrição de Ana Pendente";
+  const copyPath =
+    "/organizations/org/campaigns/campaign/registration-invitations/invitation/copy-link";
+  const inviteLink =
+    "https://fac.example.test/completar-inscricao/invitation#token=ficticio";
+
+  function showCopyableInvitation() {
+    mocks.scopedAccessEnabled = true;
+    mocks.authorization = {
+      roleLabel: "Coordenação de departamento",
+      scopedRole: "DEPARTMENT_COORDINATOR",
+      permissions: [],
+      eventPermissions: { event: ["event.read", "registration.read"] },
+      visibleEventIds: ["event"],
+      departmentIds: ["team"],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    items = [];
+    pendingInvitationPage = {
+      pendingInvitations: [
+        {
+          id: "invitation",
+          campaignId: "campaign",
+          canCopyLink: true,
+          name: "Ana Pendente",
+          team: { id: "team", name: "SECRETARIA" },
+          status: "IN_PROGRESS",
+        },
+      ],
+      order: [{ kind: "invitation", id: "invitation" }],
+    };
+    show();
+  }
+
+  it.each(["lista", "celular"])(
+    "copia sob demanda na Ficha em %s",
+    async (mode) => {
+      mobileViewport = mode === "celular";
+      const user = userEvent.setup();
+      const fallback = mocks.api.getMockImplementation()!;
+      mocks.api.mockImplementation((path, options) =>
+        path === copyPath
+          ? Promise.resolve({ link: inviteLink })
+          : fallback(path, options),
+      );
+      showCopyableInvitation();
+      const button = await screen.findByRole("button", { name: copyName });
+      expect(button.closest("td")).toHaveAttribute("data-label", "Ficha");
+      expect(mocks.api.mock.calls.some(([path]) => path === copyPath)).toBe(false);
+      expect(screen.queryByDisplayValue(inviteLink)).not.toBeInTheDocument();
+      await user.click(button);
+      expect(await screen.findByText("Link copiado.")).toBeVisible();
+      expect(await navigator.clipboard.readText()).toBe(inviteLink);
+      expect(mocks.api).toHaveBeenCalledWith(
+        copyPath,
+        expect.objectContaining({ method: "POST" }),
+      );
+    },
+  );
+
+  it("oferece seleção manual quando a área de transferência falha", async () => {
+    const user = userEvent.setup();
+    const denied = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new Error("Bloqueado"));
+    const fallback = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation((path, options) =>
+      path === copyPath
+        ? Promise.resolve({ link: inviteLink })
+        : fallback(path, options),
+    );
+    showCopyableInvitation();
+    await user.click(await screen.findByRole("button", { name: copyName }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Copiar link da inscrição",
+    });
+    expect(within(dialog).getByLabelText("Link para completar inscrição")).toHaveValue(
+      inviteLink,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Fechar modal" }));
+    expect(screen.queryByDisplayValue(inviteLink)).not.toBeInTheDocument();
+    denied.mockRestore();
+  });
+
+  it("atualiza o resultado quando a pré-inscrição foi concluída durante a consulta", async () => {
+    const fallback = mocks.api.getMockImplementation()!;
+    mocks.api.mockImplementation(async (path, options) => {
+      if (path !== copyPath) return fallback(path, options);
+      pendingInvitationPage = undefined;
+      items = [
+        {
+          ...candidate,
+          person: { ...candidate.person, name: "Ana Pendente" },
+          origin: "ADMIN_INVITE",
+        },
+      ];
+      throw new ApiError("Esta inscrição já foi concluída.", 409);
+    });
+    showCopyableInvitation();
+    fireEvent.click(await screen.findByRole("button", { name: copyName }));
+    expect(
+      await screen.findByRole("button", { name: "Abrir ficha de Ana Pendente" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: copyName })).not.toBeInTheDocument();
+    expect(screen.getByText("Esta inscrição já foi concluída.")).toBeVisible();
   });
 
   it("oferece a página no cabeçalho somente quando o serviço está pronto", async () => {

@@ -77,6 +77,7 @@ export class RegistrationsController {
         page,
         pageSize,
         req.authorization,
+        account(req).platformAdmin || req.membership?.role === "ORGANIZER",
       ),
     );
   };

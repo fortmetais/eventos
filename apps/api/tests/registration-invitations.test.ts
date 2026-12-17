@@ -22,10 +22,15 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         "postgresql://test@127.0.0.1:1/fac_registration_invitations_tests",
     });
     const users = Object.fromEntries(
-      ["organizer", "other", "secretary", "admin", "general"].map((name) => [
-        name,
-        { id: randomUUID(), email: `${name}-${randomUUID()}@invitation.test` },
-      ]),
+      ["organizer", "other", "secretary", "admin", "general", "department"].map(
+        (name) => [
+          name,
+          {
+            id: randomUUID(),
+            email: `${name}-${randomUUID()}@invitation.test`,
+          },
+        ],
+      ),
     );
     const send = vi.fn(async () => "ENVIADA" as const);
     const storage = {
@@ -288,6 +293,215 @@ const url = process.env.TEST_REGISTRATION_INVITATIONS_DATABASE_URL;
         .set(auth("admin"))
         .send({ name: "Convidado administrativo", teamId: departmentId })
         .expect(201);
+    });
+    it("permite copiar o link avulso de servo apenas no escopo atual do coordenador", async () => {
+      const form = await db.formVersion.findFirstOrThrow({
+        where: { campaignId: volunteerCampaign },
+      });
+      const person = await db.person.create({
+        data: {
+          organizationId,
+          name: "Coordenação de teste",
+          birthDate: new Date("1990-01-01"),
+          phone: "44999999999",
+        },
+      });
+      const source = await db.registration.create({
+        data: {
+          protocol: `COPY-${randomUUID()}`,
+          personId: person.id,
+          campaignId: volunteerCampaign,
+          formVersionId: form.id,
+          accountId: users.department.id,
+          teamId: departmentId,
+          status: "RECEIVED",
+          origin: "IMPORT",
+          importData: {},
+          snapshot: {},
+        },
+      });
+      await db.eventAccessGrant.create({
+        data: {
+          organizationId,
+          eventId,
+          accountId: users.department.id,
+          sourceRegistrationId: source.id,
+          role: "DEPARTMENT_COORDINATOR",
+          status: "ACTIVE",
+          departmentId,
+          subjectKey: `account:${users.department.id}`,
+          scopeKey: `DEPARTMENT:${departmentId}`,
+          createdBy: users.organizer.id,
+          updatedBy: users.organizer.id,
+        },
+      });
+      const invitation = await create({ phone: "44999999999" });
+      const path = `${base()}/${invitation.id}`;
+      const copy = `${path}/copy-link`;
+      const share = await request(app)
+        .post(`${path}/share`)
+        .set(auth())
+        .expect(200);
+      const expected = {
+        link: share.body.link,
+        expiresAt: invitation.expiresAt,
+      };
+      for (const actor of ["organizer", "admin", "general", "department"])
+        await request(app)
+          .post(copy)
+          .set(auth(actor))
+          .expect("Cache-Control", "no-store")
+          .expect(200, expected);
+      await request(app).post(copy).expect(401);
+      await request(app).post(copy).set(auth("other")).expect(403);
+      await request(app).post(copy).set(auth("secretary")).expect(404);
+      await request(app)
+        .post(`${path}/share`)
+        .set(auth("department"))
+        .expect(403);
+      await request(app)
+        .post(`${path}/renew`)
+        .set(auth("department"))
+        .send({ revision: invitation.revision })
+        .expect(403);
+
+      const list = (actor: string, campaignId = volunteerCampaign) =>
+        request(app)
+          .get(`/api/v1/organizations/${organizationId}/registrations`)
+          .query({ campaignId, includePendingInvitations: "true" })
+          .set(auth(actor))
+          .expect(200);
+      const visible = await list("department");
+      expect(visible.body.pendingInvitations).toContainEqual(
+        expect.objectContaining({ id: invitation.id, canCopyLink: true }),
+      );
+      expect(JSON.stringify(visible.body)).not.toMatch(/#token=|tokenHash/);
+      const secretary = await list("secretary");
+      expect(secretary.body.pendingInvitations).toContainEqual(
+        expect.objectContaining({ id: invitation.id, canCopyLink: false }),
+      );
+
+      await request(app)
+        .patch(path)
+        .set(auth())
+        .send({ teamId: otherDepartmentId, revision: invitation.revision })
+        .expect(200);
+      await request(app).post(copy).set(auth("department")).expect(404);
+      await request(app).post(copy).set(auth("general")).expect(200, expected);
+      await request(app)
+        .post(
+          `${base(volunteerCampaign, otherOrganizationId)}/${invitation.id}/copy-link`,
+        )
+        .set(auth("admin"))
+        .expect(404);
+
+      const event = await db.event.findUniqueOrThrow({
+        where: { id: eventId },
+      });
+      const otherEvent = await db.event.create({
+        data: {
+          organizationId,
+          typeId: event.typeId,
+          name: "Outro evento da mesma organização",
+          description: event.description,
+          location: event.location,
+          city: event.city,
+          startsAt: event.startsAt,
+          endsAt: event.endsAt,
+          status: "PUBLISHED",
+        },
+      });
+      const otherCampaign = await db.campaign.create({
+        data: {
+          eventId: otherEvent.id,
+          kind: "VOLUNTEER",
+          opensAt: new Date("2020-01-01"),
+          closesAt: new Date("2020-01-02"),
+          forms: {
+            create: {
+              version: 1,
+              publishedAt: new Date(),
+              config: { terms: "Termos fictícios", questions: [] },
+            },
+          },
+        },
+      });
+      const otherEventTeam = await db.team.create({
+        data: { eventId: otherEvent.id, name: "SECRETARIA", capacity: 20 },
+      });
+      const otherEventInvitation = await create({
+        campaign: otherCampaign.id,
+        teamId: otherEventTeam.id,
+      });
+      for (const actor of ["general", "department"])
+        await request(app)
+          .post(
+            `${base(otherCampaign.id)}/${otherEventInvitation.id}/copy-link`,
+          )
+          .set(auth(actor))
+          .expect(404);
+
+      const camper = await create({
+        campaign: camperCampaign,
+        teamId: camperTeamId,
+      });
+      await request(app)
+        .post(`${base(camperCampaign)}/${camper.id}/copy-link`)
+        .set(auth())
+        .expect(404);
+      expect(
+        (await list("organizer", camperCampaign)).body.pendingInvitations,
+      ).toContainEqual(
+        expect.objectContaining({ id: camper.id, canCopyLink: false }),
+      );
+    });
+    it("impede copiar links vencidos, revogados ou de fichas já concluídas", async () => {
+      const expired = await create();
+      await db.registrationInvitation.update({
+        where: { id: expired.id },
+        data: { expiresAt: new Date("2020-01-01") },
+      });
+      const revoked = await create();
+      await request(app)
+        .post(`${base()}/${revoked.id}/revoke`)
+        .set(auth())
+        .send({ revision: revoked.revision })
+        .expect(200);
+      for (const invitation of [expired, revoked])
+        await request(app)
+          .post(`${base()}/${invitation.id}/copy-link`)
+          .set(auth("general"))
+          .expect(410);
+
+      const invitation = await create();
+      const credential = await open(invitation);
+      const copying = `${base()}/${invitation.id}/copy-link`;
+      await request(app).post(copying).set(auth("general")).expect(200);
+      await fill(credential);
+      const completed = await submit(credential).expect(200);
+      await request(app).post(copying).set(auth("general")).expect(409);
+      const review = await request(app)
+        .get(`/api/v1/organizations/${organizationId}/registrations`)
+        .query({
+          campaignId: volunteerCampaign,
+          includePendingInvitations: "true",
+          pageSize: 100,
+        })
+        .set(auth("general"))
+        .expect(200);
+      expect(review.body.items).toContainEqual(
+        expect.objectContaining({ id: completed.body.id }),
+      );
+      expect(review.body.pendingInvitations).not.toContainEqual(
+        expect.objectContaining({ id: invitation.id }),
+      );
+      expect(review.body.pendingInvitations).toContainEqual(
+        expect.objectContaining({
+          id: expired.id,
+          status: "EXPIRED",
+          canCopyLink: false,
+        }),
+      );
     });
     it("não cria pessoa, inscrição, reserva ou mensagem ao emitir convite", async () => {
       const counts = await Promise.all([

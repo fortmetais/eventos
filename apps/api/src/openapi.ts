@@ -196,6 +196,27 @@ const operations: Operation[] = [
   },
   {
     method: "post",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registration-invitations/{invitationId}/copy-link",
+    security: "account",
+    summary:
+      "Obter o link vigente de uma inscrição avulsa de servo no escopo autorizado",
+    success: {
+      "200": {
+        description:
+          "Link pessoal existente, com o prazo original e resposta sem cache.",
+        schema: "RegistrationInvitationCopyLink",
+      },
+    },
+    errors: {
+      "409":
+        "Inscrição concluída ou convite que exige renovação pela organização.",
+      "410": "Convite expirado, revogado ou indisponível.",
+      "429": "Limite de solicitações atingido.",
+      "503": "Inscrições avulsas indisponíveis.",
+    },
+  },
+  {
+    method: "post",
     path: "/public/registration-invitations/{invitationId}/open",
     summary: "Abrir ou retomar ficha por convite individual, sem exigir conta",
     body: "RegistrationInvitationToken",
@@ -881,7 +902,7 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/registrations",
     summary:
-      "Listar fichas sem saúde, com disponibilidade e versão da foto. Perfis consultados em lote somente para a página autorizada; endereços privados das imagens são obtidos separadamente.",
+      "Listar fichas sem saúde, com disponibilidade e versão da foto. Perfis são consultados somente para a página autorizada. Pré-inscrições incluídas informam canCopyLink, sem expor os links.",
     security: "account",
     query: [
       "eventId",
@@ -1536,6 +1557,10 @@ const schemas = {
     "revision",
   ]),
   RegistrationInvitationRevision: object({ revision }, ["revision"]),
+  RegistrationInvitationCopyLink: object(
+    { link: { ...string, format: "uri" }, expiresAt: dateTime },
+    ["link", "expiresAt"],
+  ),
   RegistrationInvitationSummary: object(
     {
       id: uuid,

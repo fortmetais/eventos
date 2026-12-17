@@ -14,6 +14,7 @@ import {
   registrationWhere,
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
+import { canCopyRegistrationInvitation } from "./registration-invitation-copy-access.js";
 export type RegistrationFilters = {
   eventId?: string;
   campaignId?: string;
@@ -39,6 +40,9 @@ type PendingInvitationRow = {
   kind: "invitation";
   invitationName: string;
   campaignId: string;
+  invitationEventId: string;
+  invitationEventPublished: boolean;
+  invitationIsVolunteer: boolean;
   teamId: string | null;
   teamName: string | null;
   invitationStatus: "PENDING" | "IN_PROGRESS" | "EXPIRED";
@@ -125,6 +129,9 @@ function pendingInvitationSql(
       i.criado_em AT TIME ZONE 'UTC' AS sort_created,
       1 AS accepted_rank, i.nome AS "invitationName",
       i.campanha_id AS "campaignId", (${target}) AS "teamId",
+      e.evento_id AS "invitationEventId",
+      e.situacao::text = 'PUBLICADO' AS "invitationEventPublished",
+      c.publico::text = 'SERVO' AS "invitationIsVolunteer",
       CASE WHEN c.publico::text = 'CAMPISTA' THEN ct.nome ELSE d.nome END AS "teamName",
       CASE WHEN i.expira_em <= CURRENT_TIMESTAMP THEN 'EXPIRED'
         WHEN i.aberto_em IS NOT NULL THEN 'IN_PROGRESS'
@@ -222,6 +229,7 @@ export class RegistrationsRepository {
     skip: number,
     take: number,
     authorization?: OrganizationAuthorization,
+    legacyInvitationManager = false,
   ) {
     const clauses: Prisma.Sql[] = [
       Prisma.sql`e.organizacao_id = ${organizationId}::uuid`,
@@ -316,7 +324,9 @@ export class RegistrationsRepository {
             r.criado_em AS sort_created,
             CASE WHEN r.situacao::text IN ('APROVADA', 'CONFIRMADA') THEN 0 ELSE 1 END AS accepted_rank,
             NULL::text AS "invitationName", NULL::uuid AS "campaignId",
-            NULL::uuid AS "teamId", NULL::text AS "teamName",
+            NULL::uuid AS "teamId", NULL::uuid AS "invitationEventId",
+            NULL::boolean AS "invitationEventPublished", NULL::boolean AS "invitationIsVolunteer",
+            NULL::text AS "teamName",
             NULL::text AS "invitationStatus", NULL::timestamptz AS "invitationCreatedAt"
           ${from}
           UNION ALL
@@ -326,7 +336,8 @@ export class RegistrationsRepository {
         const rows = mixed
           ? await tx.$queryRaw<MixedReviewRow[]>(Prisma.sql`
           SELECT id, kind, "invitationName", "campaignId", "teamId", "teamName",
-            "invitationStatus", "invitationCreatedAt"
+            "invitationStatus", "invitationCreatedAt", "invitationEventId",
+            "invitationEventPublished", "invitationIsVolunteer"
           FROM (${mixed}) review_entries
           ORDER BY ${mixedPageOrder(filters.sort)} OFFSET ${skip} LIMIT ${take}`)
           : (
@@ -375,6 +386,18 @@ export class RegistrationsRepository {
                       : null,
                   status: row.invitationStatus,
                   createdAt: row.invitationCreatedAt,
+                  canCopyLink:
+                    row.invitationStatus !== "EXPIRED" &&
+                    row.invitationEventPublished &&
+                    canCopyRegistrationInvitation(
+                      authorization,
+                      {
+                        isVolunteer: row.invitationIsVolunteer,
+                        eventId: row.invitationEventId,
+                        departmentId: row.teamId,
+                      },
+                      legacyInvitationManager,
+                    ),
                 })),
             }
           : undefined;

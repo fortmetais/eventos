@@ -32,6 +32,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { DepartmentCapacity } from "../components/DepartmentCapacity";
+import { CopyRegistrationInvitationLink } from "../components/CopyRegistrationInvitationLink";
 import {
   EventGeneralCoordination,
   CamperTeamCoordination,
@@ -75,7 +76,10 @@ import {
   registrationDecisionLabel,
   statusLabels,
 } from "../lib/types";
-import { invitationStatusLabels } from "../lib/registration-invitations";
+import {
+  invitationStatusLabels,
+  registrationInvitationBase,
+} from "../lib/registration-invitations";
 import { registrationPendingInformation } from "../lib/registration-pending";
 import {
   effectiveRegistrationPresence,
@@ -118,6 +122,8 @@ type Sort = keyof typeof sorts;
 type RowFeedback = { busy?: boolean; error?: string; info?: string };
 type PendingInvitation = {
   id: string;
+  campaignId: string;
+  canCopyLink: boolean;
   name: string;
   team: { id: string; name: string } | null;
   status: "PENDING" | "IN_PROGRESS" | "EXPIRED";
@@ -314,6 +320,10 @@ export function ReviewRegistrations() {
   } | null>(null);
   const currentContext = useRef(context);
   currentContext.current = context;
+  const [copyLinkError, setCopyLinkError] = useState<{
+    context: string;
+    message: string;
+  } | null>(null);
   const editable = canOrganizationAction(
     organizationContext,
     "team.manage",
@@ -1081,6 +1091,12 @@ export function ReviewRegistrations() {
   }
   function pendingInvitationRow(invitation: PendingInvitation) {
     const cellRole = cardLayout ? "presentation" : undefined;
+    const canCopy =
+      !camper &&
+      invitation.campaignId === campaignId &&
+      invitation.canCopyLink &&
+      invitation.status !== "EXPIRED";
+    const expired = !camper && invitation.status === "EXPIRED";
     return (
       <tr
         key={`invitation-${invitation.id}`}
@@ -1109,7 +1125,32 @@ export function ReviewRegistrations() {
           {invitation.team?.name ??
             (camper ? "Sem equipe" : "Sem departamento")}
         </td>
-        {["Ficha", "Decisão", "Convite / presença", "Compartilhar"].map(
+        {canCopy ? (
+          <td role={cellRole} className="review-cell-detail" data-label="Ficha">
+            <CopyRegistrationInvitationLink
+              name={invitation.name}
+              path={`${registrationInvitationBase(organizationId, invitation.campaignId)}/${invitation.id}/copy-link`}
+              onStart={() => setCopyLinkError(null)}
+              onUnavailable={(message, refresh) => {
+                setCopyLinkError({ context, message });
+                if (refresh) list.refreshInBackground();
+              }}
+            />
+          </td>
+        ) : (
+          <td
+            role={cellRole}
+            className={
+              expired
+                ? "review-invitation-link-unavailable"
+                : "review-pending-invitation-empty"
+            }
+            data-label="Ficha"
+          >
+            {expired ? "Link indisponível" : "—"}
+          </td>
+        )}
+        {["Decisão", "Convite / presença", "Compartilhar"].map(
           (label) => (
             <td
               key={label}
@@ -1813,6 +1854,9 @@ export function ReviewRegistrations() {
                   )}
               </div>
               {list.error && <Notice>{list.error}</Notice>}
+              {copyLinkError?.context === context && (
+                <Notice>{copyLinkError.message}</Notice>
+              )}
               {teams.error && <Notice>{teams.error}</Notice>}
               <div className="panel review-list-panel">
                 {list.loading ? (

@@ -577,6 +577,7 @@ export class RegistrationsService {
     page: number,
     pageSize: number,
     authorization?: OrganizationAuthorization,
+    legacyInvitationManager = false,
   ) {
     const where: Prisma.RegistrationWhereInput = {
       campaign: {
@@ -637,6 +638,7 @@ export class RegistrationsService {
             (page - 1) * pageSize,
             pageSize,
             authorization,
+            legacyInvitationManager,
           )
         : await this.repo.list(where, (page - 1) * pageSize, pageSize);
     const [
