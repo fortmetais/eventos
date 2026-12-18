@@ -30,6 +30,7 @@ import { Badge, Field, Loading, Notice } from "./ui";
 import { GuardianNotice, type GuardianNoticeState } from "./GuardianNotice";
 import { DecisionNotice, type DecisionNoticeState } from "./DecisionNotice";
 import { RegistrationCorrection } from "./RegistrationCorrection";
+import { RegistrationContactEmail } from "./RegistrationContactEmail";
 import {
   correctionHistoryLabels,
   correctionReceiptName,
@@ -110,6 +111,11 @@ export function RegistrationDetail({
     ? registrationHistoryTimeline(registration)
     : [];
   const registrationEventId = registration?.campaign.event.id;
+  const contactEmail =
+    registration?.snapshot.contactEmail ??
+    registration?.snapshot.email ??
+    registration?.person.email ??
+    "";
   const canAssign = canOrganizationAction(
     organizationContext,
     "registration.assign",
@@ -120,6 +126,18 @@ export function RegistrationDetail({
     "registration.correct",
     registrationEventId,
   );
+  const canEditContactEmail =
+    canOrganizationAction(
+      organizationContext,
+      "registration.contactEmail.edit",
+      registrationEventId,
+    ) &&
+    (canCorrect ||
+      (registration?.campaign.kind === "VOLUNTEER" &&
+        registration.team &&
+        organizationContext.authorization?.departmentIds.includes(
+          registration.team.id,
+        )));
   const canManagePaymentReceipts = canOrganizationAction(
     organizationContext,
     "registration.paymentReceipts.manage",
@@ -231,6 +249,7 @@ export function RegistrationDetail({
   const [linkEmail, setLinkEmail] = useState("");
   const [linkReason, setLinkReason] = useState("");
   const [correctionDirty, setCorrectionDirty] = useState(false);
+  const [contactEmailDirty, setContactEmailDirty] = useState(false);
   const [correctionRevision, setCorrectionRevision] = useState(0);
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -334,6 +353,7 @@ export function RegistrationDetail({
     onDirtyChange?.(
       actionBusy ||
         correctionDirty ||
+        contactEmailDirty ||
         Boolean(
           reason ||
           linkEmail ||
@@ -346,6 +366,7 @@ export function RegistrationDetail({
     onDirtyChange,
     actionBusy,
     correctionDirty,
+    contactEmailDirty,
     reason,
     linkEmail,
     linkReason,
@@ -599,7 +620,7 @@ export function RegistrationDetail({
                     ref={editButton}
                     type="button"
                     className="button outline registration-detail-edit"
-                    disabled={actionBusy}
+                    disabled={actionBusy || contactEmailDirty}
                     onClick={() => setEditing(true)}
                   >
                     Editar ficha
@@ -695,10 +716,41 @@ export function RegistrationDetail({
                   <div>
                     <dt>E-mail</dt>
                     <dd>
-                      {(registration.snapshot.contactEmail ??
-                        registration.snapshot.email ??
-                        registration.person.email) ||
-                        "Não informado"}
+                      {canEditContactEmail &&
+                      registration.updatedAt &&
+                      !editing ? (
+                        <RegistrationContactEmail
+                          key={registration.id}
+                          path={`/organizations/${organizationId}/registrations/${registration.id}/contact-email`}
+                          value={contactEmail}
+                          updatedAt={registration.updatedAt}
+                          disabled={actionBusy}
+                          onDirtyChange={setContactEmailDirty}
+                          onSaved={(updated) => {
+                            detail.setData((current) =>
+                              current?.id === updated.id
+                                ? {
+                                    ...current,
+                                    updatedAt: updated.updatedAt,
+                                    snapshot: {
+                                      ...current.snapshot,
+                                      contactEmail: updated.contactEmail ?? "",
+                                    },
+                                  }
+                                : current,
+                            );
+                            detail.refreshInBackground();
+                            onChanged();
+                            setCorrectionRevision((revision) => revision + 1);
+                            setInfo(
+                              "E-mail de contato salvo. Histórico atualizado.",
+                            );
+                          }}
+                          onConflict={detail.refreshInBackground}
+                        />
+                      ) : (
+                        contactEmail || "Não informado"
+                      )}
                     </dd>
                   </div>
                   <div>

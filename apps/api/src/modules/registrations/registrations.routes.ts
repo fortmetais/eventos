@@ -42,6 +42,13 @@ export function registrationsRoutes(
     "registration.correct",
     accessOptions,
   );
+  const correctContactEmail = organizationAccess(
+    db,
+    ["ORGANIZER"],
+    true,
+    "registration.contactEmail.edit",
+    accessOptions,
+  );
   const readCorrections = organizationAccess(
     db,
     ["ORGANIZER"],
@@ -125,6 +132,22 @@ export function registrationsRoutes(
         ),
       );
     },
+  );
+  r.patch(
+    "/organizations/:organizationId/registrations/:registrationId/contact-email",
+    auth,
+    correctContactEmail,
+    limit,
+    async (req, res) =>
+      res.json(
+        await corrections.correctContactEmail(
+          param(req, "organizationId"),
+          param(req, "registrationId"),
+          account(req).id,
+          req.body,
+          req.authorization,
+        ),
+      ),
   );
   r.patch(
     "/organizations/:organizationId/registrations/:registrationId/corrections",

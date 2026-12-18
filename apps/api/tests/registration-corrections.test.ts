@@ -6,6 +6,7 @@ import { defaultLayout } from "@fac/form-layout";
 import { createApp } from "../src/app.js";
 import { volunteerTemplate } from "../src/modules/events/volunteer-template.js";
 import { readRegistrationCorrections } from "../src/modules/registrations/registration-corrections-history.js";
+import { RegistrationAccountInvitationsService } from "../src/modules/registrations/registration-account-invitations.service.js";
 
 const url = process.env.TEST_REGISTRATION_CORRECTIONS_DATABASE_URL;
 describe("Leitura compatível do histórico de correções", () => {
@@ -32,7 +33,15 @@ describe("Leitura compatível do histórico de correções", () => {
         "postgresql://test@127.0.0.1:1/fac_registration_corrections_tests",
     });
     const users = Object.fromEntries(
-      ["organizer", "secretary", "other", "admin", "general"].map((key) => [
+      [
+        "organizer",
+        "secretary",
+        "other",
+        "admin",
+        "general",
+        "department",
+        "emailGeneral",
+      ].map((key) => [
         key,
         { id: randomUUID(), email: `${key}-${randomUUID()}@corrections.test` },
       ]),
@@ -911,6 +920,150 @@ describe("Leitura compatível do histórico de correções", () => {
         .query({ campaignId })
         .set(auth("general"))
         .expect(403);
+    });
+
+    it("audita a edição de contato no departamento sem mudar o destinatário do cadastro público", async () => {
+      const team = await db.team.create({
+        data: {
+          eventId,
+          name: "Departamento do teste de e-mail",
+          capacity: 10,
+        },
+      });
+      const coordinator = await candidate("IMPORT");
+      await db.registration.update({
+        where: { id: coordinator.id },
+        data: { teamId: team.id, accountId: users.department.id },
+      });
+      await db.eventAccessGrant.createMany({
+        data: [
+          {
+            organizationId: org,
+            eventId,
+            accountId: users.department.id,
+            sourceRegistrationId: coordinator.id,
+            role: "DEPARTMENT_COORDINATOR",
+            status: "ACTIVE",
+            departmentId: team.id,
+            subjectKey: `account:${users.department.id}`,
+            scopeKey: `DEPARTMENT:${team.id}`,
+            createdBy: users.organizer.id,
+            updatedBy: users.organizer.id,
+          },
+          {
+            organizationId: org,
+            eventId,
+            accountId: users.emailGeneral.id,
+            role: "GENERAL_COORDINATOR",
+            status: "ACTIVE",
+            subjectKey: `account:${users.emailGeneral.id}`,
+            scopeKey: `GENERAL:${eventId}`,
+            createdBy: users.organizer.id,
+            updatedBy: users.organizer.id,
+          },
+        ],
+      });
+      const previousEmail = `original-${randomUUID()}@corrections.test`;
+      const newEmail = `contato-${randomUUID()}@corrections.test`;
+      const laterEmail = `coordenacao-${randomUUID()}@corrections.test`;
+      const initial = await candidate("IMPORT", {
+        snapshot: { email: previousEmail },
+      });
+      const assigned = await db.registration.update({
+        where: { id: initial.id },
+        data: { teamId: team.id },
+      });
+      const path = (id: string, organizationId = org) =>
+        `/api/v1/organizations/${organizationId}/registrations/${id}/contact-email`;
+      const write = (
+        id: string,
+        who: string,
+        body: object,
+        organizationId = org,
+      ) =>
+        request(scopedApp)
+          .patch(path(id, organizationId))
+          .set(auth(who))
+          .send(body);
+      const body = {
+        email: newEmail,
+        updatedAt: assigned.updatedAt.toISOString(),
+      };
+      await write(initial.id, "secretary", body).expect(403);
+      await write(initial.id, "other", body, otherOrg).expect(404);
+      const unassigned = await candidate("IMPORT");
+      await write(unassigned.id, "department", body).expect(404);
+      await write(initial.id, "department", {
+        ...body,
+        name: "Fora do escopo",
+      }).expect(422);
+      await request(scopedApp)
+        .patch(endpoint(initial.id))
+        .set(auth("department"))
+        .send({
+          updatedAt: body.updatedAt,
+          overrides: { name: "Fora do escopo" },
+          reason,
+        })
+        .expect(403);
+
+      const edited = await write(initial.id, "department", body).expect(200);
+      expect(edited.body).toEqual({
+        id: initial.id,
+        updatedAt: expect.any(String),
+        contactEmail: newEmail,
+      });
+      await write(initial.id, "department", body).expect(409);
+      const later = await request(scopedApp)
+        .patch(endpoint(initial.id))
+        .set(auth("emailGeneral"))
+        .send({
+          updatedAt: edited.body.updatedAt,
+          overrides: { email: laterEmail },
+          reason,
+        })
+        .expect(200);
+      expect(later.body.snapshot).toMatchObject({
+        contactEmail: laterEmail,
+        email: previousEmail,
+      });
+      expect(later.body.accountId).toBeNull();
+      const entries = await audit(initial.id);
+      expect(entries).toHaveLength(2);
+      expect(entries[0].actorId).toBe(users.department.id);
+      expect(entries[1].actorId).toBe(users.emailGeneral.id);
+      expect(entries[0].details).toMatchObject({
+        changes: { email: { before: previousEmail, after: newEmail } },
+      });
+
+      const accounts = new RegistrationAccountInvitationsService(
+        db,
+        "segredo exclusivo do teste de correções",
+        "https://fac.example.test",
+      );
+      const sendSignup = vi.fn(async (_email: string, _link: string) => true);
+      await accounts.requestPublicSignup(newEmail, sendSignup);
+      await accounts.requestPublicSignup(laterEmail, sendSignup);
+      expect(sendSignup).not.toHaveBeenCalled();
+      await accounts.requestPublicSignup(previousEmail, sendSignup);
+      expect(sendSignup).toHaveBeenCalledExactlyOnceWith(
+        previousEmail,
+        expect.any(String),
+      );
+      const priorInvitation = new URL(sendSignup.mock.calls[0][1]);
+      await expect(
+        accounts.read(
+          priorInvitation.pathname.split("/").at(-1)!,
+          new URLSearchParams(priorInvitation.hash.slice(1)).get("token")!,
+        ),
+      ).resolves.toMatchObject({ email: previousEmail });
+      const authorizedInvite = await accounts.issue(
+        org,
+        initial.id,
+        users.organizer.id,
+        {},
+      );
+      expect(authorizedInvite.email).toBe(laterEmail);
     });
 
     it.each(["PUBLIC_FORM", "IMPORT"] as const)(

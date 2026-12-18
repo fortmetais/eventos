@@ -583,6 +583,16 @@ const operations: Operation[] = [
   },
   {
     method: "patch",
+    path: "/organizations/{organizationId}/registrations/{registrationId}/contact-email",
+    summary:
+      "Corrigir e-mail de contato com auditoria e revisão concorrente, no evento ou departamento autorizado",
+    security: "account",
+    body: "RegistrationContactEmailUpdate",
+    response: "RegistrationContactEmailResult",
+    errors: { "409": "A ficha foi alterada em outra tela." },
+  },
+  {
+    method: "patch",
     path: "/organizations/{organizationId}/registrations/{registrationId}/corrections",
     summary:
       "Corrigir dados de ficha nativa ou importada; somente organizador, com justificativa, revisão concorrente e auditoria. Não altera saúde, aceites, decisão ou vaga. E-mail altera somente contato.",
@@ -2115,6 +2125,18 @@ const schemas = {
       "REJECTED",
       "CANCELLED",
     ],
+  ),
+  RegistrationContactEmailUpdate: object(
+    { email: emailAddress, updatedAt: dateTime },
+    ["email", "updatedAt"],
+  ),
+  RegistrationContactEmailResult: object(
+    {
+      id: uuid,
+      updatedAt: dateTime,
+      contactEmail: { ...emailAddress, nullable: true },
+    },
+    ["id", "updatedAt", "contactEmail"],
   ),
   RegistrationCorrection: object(
     {

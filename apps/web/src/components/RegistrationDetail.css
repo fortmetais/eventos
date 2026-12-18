@@ -362,3 +362,15 @@
     min-height: 44px;
   }
 }
+.registration-contact-email-action {
+  margin-inline-start: 0.5rem;
+}
+
+.registration-detail-facts > div:has(.registration-contact-email) {
+  grid-column: 1 / -1;
+}
+
+.registration-contact-email {
+  max-width: 28rem;
+  margin-top: 0.4rem;
+}

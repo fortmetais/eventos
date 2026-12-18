@@ -13,6 +13,7 @@ import { dateOnly, type FormConfig } from "../events/events.validation.js";
 import { ageAt, validCpf } from "./registrations.validation.js";
 import { requiresGuardian } from "./guardian.validation.js";
 import { asJsonObject } from "../../core/json-object.js";
+import { email } from "../../core/security.js";
 
 const value = z.union([
   z.string().max(2000),
@@ -32,6 +33,9 @@ export const registrationCorrectionSchema = z
       ),
     reason: z.string().trim().min(3).max(1000),
   })
+  .strict();
+export const registrationContactEmailSchema = z
+  .object({ email, updatedAt: z.iso.datetime() })
   .strict();
 
 export const correctionBaseLabels: Record<string, string> = {
@@ -86,6 +90,7 @@ export function validateRegistrationCorrections(
     origin: string;
     eventStartsAt: Date;
     teams: { id: string; name: string }[];
+    allowContactEmail?: boolean;
   },
 ) {
   const current = asCorrectionObject(context.current);
@@ -118,6 +123,7 @@ export function validateRegistrationCorrections(
     const key = base ? `base:${guardianField ? "guardian" : target}` : target;
     const baseVisible =
       visible(key) ||
+      (target === "email" && context.allowContactEmail) ||
       (target === "emergencyAlternativePhone" &&
         visible("base:emergencyPhone"));
     if (

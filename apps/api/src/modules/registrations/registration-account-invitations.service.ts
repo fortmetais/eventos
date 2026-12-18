@@ -6,9 +6,19 @@ import {
   createPasswordAccount,
   type PasswordAccountCreator,
 } from "../../core/password-account.js";
-import { email, id, invitationTokenSchema } from "../../core/security.js";
+import {
+  email,
+  hashToken,
+  id,
+  invitationTokenSchema,
+} from "../../core/security.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { registrationAccountInvitationAction as action } from "./registration-account-invitation-audit.js";
+import {
+  publicSignupEmailHashKey,
+  publicSignupEmailMatches,
+  registrationContactEmail,
+} from "./registration-contact-email.js";
 
 const ninetyDays = 90 * 24 * 60 * 60 * 1000;
 const publicSignupLinkLifetime = 30 * 60 * 1000;
@@ -44,15 +54,6 @@ const registrationSelect = {
 type LinkedRegistration = Prisma.RegistrationGetPayload<{
   select: typeof registrationSelect;
 }>;
-
-function registrationEmail(registration: LinkedRegistration) {
-  const snapshot = registration.snapshot;
-  const contact =
-    snapshot && typeof snapshot === "object" && !Array.isArray(snapshot)
-      ? (snapshot.contactEmail ?? snapshot.email)
-      : undefined;
-  return email.safeParse(contact ?? registration.person.email).data;
-}
 
 export class RegistrationAccountInvitationsService {
   constructor(
@@ -171,7 +172,7 @@ export class RegistrationAccountInvitationsService {
       );
       const current = records[0];
       const currentDetails = detailsSchema.safeParse(current?.details).data;
-      const savedEmail = registrationEmail(registration);
+      const savedEmail = registrationContactEmail(registration);
       assert(
         !providedEmail || !savedEmail || providedEmail === savedEmail,
         422,
@@ -236,7 +237,10 @@ export class RegistrationAccountInvitationsService {
         AND r.conta_id IS NULL
         AND r.situacao NOT IN ('RECUSADA', 'CANCELADA')
         AND e.situacao <> 'CANCELADO'
-        AND lower(btrim(coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email))) = ${address}
+        AND CASE WHEN r.respostas ? ${publicSignupEmailHashKey}
+          THEN r.respostas->>${publicSignupEmailHashKey} = ${hashToken(address)}
+          ELSE lower(btrim(coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email))) = ${address}
+        END
       LIMIT 2
     `;
     return matches.length === 1 ? matches[0] : null;
@@ -261,7 +265,7 @@ export class RegistrationAccountInvitationsService {
         organizationId,
         registrationId,
       );
-      if (!registration || registrationEmail(registration) !== address)
+      if (!registration || !publicSignupEmailMatches(registration, address))
         return null;
 
       const record = await tx.auditLog.findFirst({
@@ -395,7 +399,9 @@ export class RegistrationAccountInvitationsService {
     registration: LinkedRegistration,
     details: Details,
   ) {
-    const savedEmail = registrationEmail(registration);
+    if (details.delivery === "EMAIL")
+      return publicSignupEmailMatches(registration, details.email);
+    const savedEmail = registrationContactEmail(registration);
     return (
       savedEmail === details.email ||
       (!savedEmail && details.emailSource === "MANUAL")

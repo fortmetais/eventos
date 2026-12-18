@@ -10,6 +10,7 @@ export const scopedActions = [
   "registration.read",
   "registration.decide",
   "registration.correct",
+  "registration.contactEmail.edit",
   "registration.correctionHistory.read",
   "registration.paymentReceipts.read",
   "registration.paymentReceipts.upload",
@@ -259,6 +260,11 @@ export function canAction(
         ? auth.grantEventIds.includes(eventId)
         : auth.grantEventIds.length > 0)
     );
+  if (action === "registration.contactEmail.edit")
+    return eventId
+      ? auth.generalEventIds.includes(eventId) ||
+          auth.departmentScopes.some((scope) => scope.eventId === eventId)
+      : auth.generalEventIds.length > 0 || auth.departmentScopes.length > 0;
   if (
     action === "registration.paymentReceipts.read" ||
     action === "registration.paymentReceipts.upload"
@@ -402,6 +408,31 @@ export function assertRegistrationAccess(
         (s) => s.id === registration.camperTeamId && s.eventId === eventId,
       ));
   assert(allowed, 404, "Inscrição não encontrada.");
+}
+
+export function assertRegistrationContactEmailAccess(
+  auth: OrganizationAuthorization | undefined,
+  registration: ReadableRegistration,
+) {
+  if (!auth) return;
+  assertRegistrationAccess(auth, registration);
+  const eventId =
+    registration.campaign.eventId ?? registration.campaign.event?.id;
+  assert(eventId, 404, "Inscrição não encontrada.");
+  assertAction(auth, "registration.contactEmail.edit", eventId);
+  assert(
+    auth.platformAdmin ||
+      auth.organizer ||
+      auth.generalEventIds.includes(eventId) ||
+      (registration.campaign.kind === "VOLUNTEER" &&
+        auth.departmentScopes.some(
+          ({ id, eventId: scopedEvent }) =>
+            id === registration.teamId && scopedEvent === eventId,
+        )),
+    403,
+    "Seu acesso não permite editar o e-mail desta inscrição.",
+    "SCOPED_ACCESS_DENIED",
+  );
 }
 
 export function registrationWhere(

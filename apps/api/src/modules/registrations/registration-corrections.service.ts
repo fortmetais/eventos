@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { assert } from "../../core/errors.js";
 import {
   assertAction,
+  assertRegistrationContactEmailAccess,
   reauthorize,
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
@@ -17,9 +18,14 @@ import { normalizeRegistrationTeam } from "./registration-team.js";
 import {
   asCorrectionObject,
   correctionImportPending,
+  registrationContactEmailSchema,
   registrationCorrectionSchema,
   validateRegistrationCorrections,
 } from "./registration-corrections.validation.js";
+import {
+  preservePublicSignupEmail,
+  registrationContactEmail,
+} from "./registration-contact-email.js";
 
 export class RegistrationCorrectionsService {
   constructor(
@@ -49,7 +55,64 @@ export class RegistrationCorrectionsService {
     importedOnly = false,
     authorization?: OrganizationAuthorization,
   ) {
-    const data = registrationCorrectionSchema.parse(input);
+    await this.applyCorrection(
+      organizationId,
+      registrationId,
+      actorId,
+      registrationCorrectionSchema.parse(input),
+      { importedOnly, authorization },
+    );
+    const registration = await this.db.registration.findFirstOrThrow({
+      where: { id: registrationId, campaign: { event: { organizationId } } },
+      include: { ...registrationInclude, form: true, consent: true },
+    });
+    return {
+      ...normalizeRegistrationTeam(registration),
+      corrections: await readRegistrationCorrections(
+        this.db,
+        organizationId,
+        registrationId,
+        registration.form.config as unknown as FormConfig,
+      ),
+    };
+  }
+
+  async correctContactEmail(
+    organizationId: string,
+    registrationId: string,
+    actorId: string,
+    input: unknown,
+    authorization?: OrganizationAuthorization,
+  ) {
+    const { email, updatedAt } = registrationContactEmailSchema.parse(input);
+    return this.applyCorrection(
+      organizationId,
+      registrationId,
+      actorId,
+      {
+        updatedAt,
+        overrides: { email },
+        reason: "Atualização do e-mail de contato.",
+      },
+      { authorization, contactEmailOnly: true },
+    );
+  }
+
+  private async applyCorrection(
+    organizationId: string,
+    registrationId: string,
+    actorId: string,
+    data: ReturnType<typeof registrationCorrectionSchema.parse>,
+    options: {
+      importedOnly?: boolean;
+      authorization?: OrganizationAuthorization;
+      contactEmailOnly?: boolean;
+    },
+  ) {
+    const { authorization, contactEmailOnly, importedOnly } = options;
+    const action = contactEmailOnly
+      ? "registration.contactEmail.edit"
+      : "registration.correct";
     await this.requireReady();
     const candidate = await this.db.registration.findFirst({
       where: { id: registrationId, campaign: { event: { organizationId } } },
@@ -59,10 +122,10 @@ export class RegistrationCorrectionsService {
     const [guardianTable] = await this.db.$queryRaw<
       { ready: boolean }[]
     >`SELECT to_regclass('inscricoes.autorizacoes_responsavel') IS NOT NULL AS ready`;
-    await this.db.$transaction(
+    return this.db.$transaction(
       async (tx) => {
         const currentAuthorization = authorization
-          ? await reauthorize(tx, authorization, "registration.correct")
+          ? await reauthorize(tx, authorization, action)
           : undefined;
         await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id=${candidate.campaignId}::uuid FOR UPDATE`;
         await tx.$queryRaw`SELECT inscricao_id FROM inscricoes.inscricoes WHERE inscricao_id=${registrationId}::uuid FOR UPDATE`;
@@ -89,10 +152,15 @@ export class RegistrationCorrectionsService {
           404,
           "Inscrição não encontrada.",
         );
-        if (currentAuthorization)
+        if (contactEmailOnly)
+          assertRegistrationContactEmailAccess(
+            currentAuthorization,
+            registration,
+          );
+        else
           assertAction(
             currentAuthorization,
-            "registration.correct",
+            action,
             registration.campaign.eventId,
           );
         assert(
@@ -112,13 +180,34 @@ export class RegistrationCorrectionsService {
           kind: registration.campaign.kind,
           origin: registration.origin,
           eventStartsAt: registration.campaign.event.startsAt,
+          allowContactEmail: contactEmailOnly,
           teams:
             registration.campaign.kind === "VOLUNTEER"
               ? registration.campaign.event.teams
               : [],
         });
         const changed = Object.keys(result.changes);
-        if (!changed.length) return;
+        if (!changed.length)
+          return {
+            id: registration.id,
+            updatedAt: registration.updatedAt,
+            contactEmail:
+              registrationContactEmail({
+                snapshot: registration.snapshot,
+                person,
+              }) ?? null,
+          };
+        if (
+          changed.includes("email") &&
+          currentAuthorization &&
+          !currentAuthorization.platformAdmin &&
+          !currentAuthorization.organizer
+        ) {
+          preservePublicSignupEmail(
+            { snapshot: registration.snapshot, person },
+            result.snapshot,
+          );
+        }
         const guardian = guardianTable?.ready
           ? await tx.guardianAuthorization.findUnique({
               where: { registrationId },
@@ -279,21 +368,15 @@ export class RegistrationCorrectionsService {
             reason: `Correção de ficha (${result.labels.join(", ")}): ${data.reason}`,
           },
         });
+        return {
+          id: registration.id,
+          updatedAt: now,
+          contactEmail:
+            registrationContactEmail({ snapshot: result.snapshot, person }) ??
+            null,
+        };
       },
       { timeout: 30000 },
     );
-    const registration = await this.db.registration.findFirstOrThrow({
-      where: { id: registrationId, campaign: { event: { organizationId } } },
-      include: { ...registrationInclude, form: true, consent: true },
-    });
-    return {
-      ...normalizeRegistrationTeam(registration),
-      corrections: await readRegistrationCorrections(
-        this.db,
-        organizationId,
-        registrationId,
-        registration.form.config as unknown as FormConfig,
-      ),
-    };
   }
 }

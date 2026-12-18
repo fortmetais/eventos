@@ -213,6 +213,73 @@ function expand(title = "Departamento e decisão") {
 }
 
 describe("Ficha completa extraída", () => {
+  it.each(["DEPARTMENT_COORDINATOR", "GENERAL_COORDINATOR"] as const)(
+    "permite à coordenação %s corrigir o e-mail de contato",
+    async (role) => {
+      const general = role === "GENERAL_COORDINATOR";
+      mocks.team = general ? null : { id: "team", name: "SECRETARIA" };
+      mocks.snapshot = { contactEmail: "antigo@example.test" };
+      mocks.authorization = {
+        roleLabel: "Coordenação",
+        scopedRole: role,
+        permissions: [],
+        eventPermissions: {
+          event: [
+            "registration.read",
+            "registration.contactEmail.edit",
+            ...(general ? ["registration.correct"] : []),
+          ],
+        },
+        visibleEventIds: ["event"],
+        departmentIds: general ? [] : ["team"],
+        camperTeamIds: [],
+        canManageAccess: false,
+      };
+      const path = "/organizations/org/registrations/candidate/contact-email";
+      const updatedAt = mocks.updatedAt;
+      const refreshed = "2026-11-11T12:00:01Z";
+      mocks.api.mockImplementation(async (url) => {
+        if (url === path) {
+          mocks.updatedAt = refreshed;
+          mocks.snapshot.contactEmail = "novo@example.test";
+          return { id: "candidate", updatedAt: refreshed, contactEmail: "novo@example.test" };
+        }
+        return { url: "https://example.test/photo.webp" };
+      });
+      const onChanged = vi.fn();
+      const onDirtyChange = vi.fn();
+      const detail = (
+        <RegistrationDetail organizationId="org" registrationId="candidate" onChanged={onChanged} onDirtyChange={onDirtyChange} />
+      );
+      const { rerender } = render(detail);
+      expand("Dados pessoais e contato");
+      if (!general)
+        expect(screen.queryByRole("button", { name: "Editar ficha" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Editar e-mail" }));
+      const field = screen.getByRole("textbox", { name: /E-mail de contato/ });
+      expect(field).toHaveValue("antigo@example.test");
+      fireEvent.change(field, { target: { value: "novo@example.test" } });
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+      fireEvent.click(screen.getByRole("button", { name: "Salvar e-mail" }));
+      await screen.findByText("E-mail de contato salvo. Histórico atualizado.");
+      expect(mocks.api).toHaveBeenCalledWith(
+        path,
+        expect.objectContaining({
+          method: "PATCH",
+          body: { email: "novo@example.test", updatedAt },
+        }),
+      );
+      expect(screen.getByText("novo@example.test")).toBeVisible();
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+      if (!general) {
+        mocks.team = { id: "outra-equipe", name: "Outro departamento" };
+        rerender(<RegistrationDetail organizationId="org" registrationId="candidate" onChanged={onChanged} onDirtyChange={onDirtyChange} />);
+        expect(screen.queryByRole("button", { name: "Editar e-mail" })).toBeNull();
+      }
+    },
+  );
+
   it("abre as ações no celular e deixa os dados de consulta recolhidos", async () => {
     mocks.status = "APPROVED";
     mocks.team = { id: "team", name: "SECRETARIA" };
