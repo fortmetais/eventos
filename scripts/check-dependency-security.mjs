@@ -18,6 +18,8 @@ export const securityFloors = Object.freeze({
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
   rolldown: "1.2.18",
+  // GHSA-rfgr-cjwv-66j6 affects range parsing in semver 7.x before 7.8.6.
+  semver: "7.8.6",
   unzipper: "0.12.5",
   vite: "8.3.7",
   ws: "8.23.2",
@@ -184,6 +186,7 @@ export function checkDependencySecurity() {
     "react-router": [routerRequire],
     "react-router-dom": [webRequire],
     rolldown: [viteRequire],
+    semver: [createRequire(apiRequire.resolve("sharp"))],
     unzipper: [excelRequire],
     vite: [webRequire, webVitestRequire, apiVitestRequire],
     ws: [jsdomRequire],
@@ -234,7 +237,7 @@ export function checkDependencySecurity() {
     `UUID ${installed} conferido: limites de buffer e compatibilidade com ExcelJS.`,
   );
   console.info(
-    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, Rolldown, unzipper, Vite, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
+    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, Rolldown, semver, unzipper, Vite, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
   );
 }
 
