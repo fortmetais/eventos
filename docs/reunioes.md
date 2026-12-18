@@ -82,7 +82,7 @@ No detalhe da reunião, `meeting.departments` identifica as seções visíveis e
 
 ## Fotos da reunião
 
-No detalhe da reunião, abra **Fotos da reunião** para consultar a galeria. Nas reuniões conjuntas, a galeria é comum aos departamentos que conseguem abrir a reunião. Em uma reunião aberta, o autor que ainda pode editar os dados gerais e os gestores de nível superior com acesso a toda a reunião podem anexar ou remover fotos. A reunião aceita até 50 fotos em JPEG, PNG ou WebP estático, com até 10 MB por arquivo. A galeria pode ser consultada após concluir ou cancelar a reunião.
+No detalhe da reunião, abra **Fotos da reunião** para consultar a galeria. Nas reuniões conjuntas, a galeria é comum aos departamentos que conseguem abrir a reunião. Em uma reunião aberta, o autor que ainda pode editar os dados gerais e os gestores de nível superior com acesso a toda a reunião podem anexar ou remover fotos, mesmo depois da data marcada. A reunião aceita até 50 fotos em JPEG, PNG ou WebP estático, com até 10 MB por arquivo. A galeria pode ser consultada após concluir ou cancelar a reunião.
 
 As imagens ficam no bucket privado que a aplicação já usa para fotos. A API verifica o acesso antes de emitir uma URL assinada por 120 segundos. A galeria pertence à própria reunião. As fotos dos participantes na chamada continuam vinculadas às fichas individuais. Adições e remoções são registradas na auditoria.
 

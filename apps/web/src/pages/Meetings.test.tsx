@@ -368,9 +368,13 @@ function view(url = "/reunioes/meeting?evento=event") {
 }
 
 describe("Gestão de reuniões", () => {
-  it("adiciona várias fotos da reunião, abre a prévia e permite remover uma foto", async () => {
+  it("adiciona várias fotos de uma reunião passada e aberta, abre a prévia e permite remover uma foto", async () => {
+    data.meeting.startsAt = "2020-01-10T17:00:00.000Z";
     const { container } = view();
     fireEvent.click(await screen.findByText("Fotos da reunião"));
+    expect(
+      await screen.findByRole("button", { name: "Adicionar fotos" }),
+    ).toBeEnabled();
     expect(
       await screen.findByText("Nenhuma foto adicionada à reunião."),
     ).toBeVisible();

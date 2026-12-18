@@ -447,8 +447,12 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     ]);
   });
 
-  it("revalida o encerramento depois de enviar ao storage e mantém a galeria concluída somente para consulta", async () => {
-    const { meeting } = await create("DEPARTMENT", "department");
+  it("aceita fotos em reunião aberta com data passada e bloqueia envios após a conclusão", async () => {
+    const { meeting } = await create("DEPARTMENT", "department", {
+      startsAt: "2020-02-01T14:00:00-03:00",
+    });
+    expect(meeting.status).toBe("OPEN");
+    expect(Date.parse(meeting.startsAt)).toBeLessThan(Date.now());
     const path = `${base()}/${meeting.id}/photos`;
     const add = (bytes: Buffer) =>
       request(app)
@@ -472,6 +476,8 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     expect(storage.remove).toHaveBeenCalledWith(
       storage.upload.mock.calls[1][0],
     );
+    await add(differentPhoto).expect(409);
+    expect(storage.upload).toHaveBeenCalledTimes(2);
     await request(app)
       .get(path)
       .set(as("department"))
