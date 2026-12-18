@@ -44,8 +44,8 @@ export function PublicAccountSignup() {
   return (
     <div className="auth-shell">
       <PageHeading title="Crie sua conta FAC">
-        Peça à paróquia seu link pessoal para criar a conta e acessar sua
-        inscrição.
+        Use o e-mail que consta na sua inscrição para receber o link de
+        cadastro e criar sua conta.
       </PageHeading>
       <section className="panel">
         <a

@@ -22,10 +22,7 @@ import {
   registrationCorrectionSchema,
   validateRegistrationCorrections,
 } from "./registration-corrections.validation.js";
-import {
-  preservePublicSignupEmail,
-  registrationContactEmail,
-} from "./registration-contact-email.js";
+import { registrationContactEmail } from "./registration-contact-email.js";
 
 export class RegistrationCorrectionsService {
   constructor(
@@ -197,17 +194,6 @@ export class RegistrationCorrectionsService {
                 person,
               }) ?? null,
           };
-        if (
-          changed.includes("email") &&
-          currentAuthorization &&
-          !currentAuthorization.platformAdmin &&
-          !currentAuthorization.organizer
-        ) {
-          preservePublicSignupEmail(
-            { snapshot: registration.snapshot, person },
-            result.snapshot,
-          );
-        }
         const guardian = guardianTable?.ready
           ? await tx.guardianAuthorization.findUnique({
               where: { registrationId },

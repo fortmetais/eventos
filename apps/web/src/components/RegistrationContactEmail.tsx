@@ -104,7 +104,7 @@ export function RegistrationContactEmail({
     <form className="registration-contact-email" onSubmit={save}>
       <Field
         label="E-mail de contato"
-        hint="O endereço de login de uma conta já criada continua o mesmo."
+        hint="O cadastro público usa este e-mail se a ficha ainda estiver sem conta. Contas existentes mantêm o e-mail de login."
         required
       >
         <input

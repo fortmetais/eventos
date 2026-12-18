@@ -4,6 +4,7 @@ import { Prisma, PrismaClient, type RegistrationStatus } from "@prisma/client";
 import request from "supertest";
 import { defaultLayout } from "@fac/form-layout";
 import { createApp } from "../src/app.js";
+import { hashToken } from "../src/core/security.js";
 import { volunteerTemplate } from "../src/modules/events/volunteer-template.js";
 import { readRegistrationCorrections } from "../src/modules/registrations/registration-corrections-history.js";
 import { RegistrationAccountInvitationsService } from "../src/modules/registrations/registration-account-invitations.service.js";
@@ -922,7 +923,7 @@ describe("Leitura compatível do histórico de correções", () => {
         .expect(403);
     });
 
-    it("audita a edição de contato no departamento sem mudar o destinatário do cadastro público", async () => {
+    it("audita as correções da coordenação e usa o contato atual no cadastro público", async () => {
       const team = await db.team.create({
         data: {
           eventId,
@@ -967,12 +968,38 @@ describe("Leitura compatível do histórico de correções", () => {
       const newEmail = `contato-${randomUUID()}@corrections.test`;
       const laterEmail = `coordenacao-${randomUUID()}@corrections.test`;
       const initial = await candidate("IMPORT", {
-        snapshot: { email: previousEmail },
+        snapshot: {
+          email: previousEmail,
+          accountSignupEmailHash: hashToken(previousEmail),
+        },
       });
       const assigned = await db.registration.update({
         where: { id: initial.id },
         data: { teamId: team.id },
       });
+      const accountId = randomUUID();
+      const createAccount = vi.fn(async () => accountId);
+      const accounts = new RegistrationAccountInvitationsService(
+        db,
+        "segredo exclusivo do teste de correções",
+        "https://fac.example.test",
+        createAccount,
+      );
+      const sendSignup = vi.fn(async (_email: string, _link: string) => true);
+      async function requestSignup(address: string) {
+        sendSignup.mockClear();
+        await accounts.requestPublicSignup(address, sendSignup);
+        expect(sendSignup).toHaveBeenCalledExactlyOnceWith(
+          address,
+          expect.any(String),
+        );
+        const link = new URL(sendSignup.mock.calls[0][1]);
+        return [
+          link.pathname.split("/").at(-1)!,
+          new URLSearchParams(link.hash.slice(1)).get("token")!,
+        ] as const;
+      }
+      const originalLink = await requestSignup(previousEmail);
       const path = (id: string, organizationId = org) =>
         `/api/v1/organizations/${organizationId}/registrations/${id}/contact-email`;
       const write = (
@@ -1014,6 +1041,14 @@ describe("Leitura compatível do histórico de correções", () => {
         contactEmail: newEmail,
       });
       await write(initial.id, "department", body).expect(409);
+      await expect(accounts.read(...originalLink)).rejects.toMatchObject({
+        status: 410,
+      });
+      const departmentLink = await requestSignup(newEmail);
+      await expect(accounts.read(...departmentLink)).resolves.toMatchObject({
+        email: newEmail,
+      });
+
       const later = await request(scopedApp)
         .patch(endpoint(initial.id))
         .set(auth("emailGeneral"))
@@ -1035,35 +1070,46 @@ describe("Leitura compatível do histórico de correções", () => {
       expect(entries[0].details).toMatchObject({
         changes: { email: { before: previousEmail, after: newEmail } },
       });
-
-      const accounts = new RegistrationAccountInvitationsService(
-        db,
-        "segredo exclusivo do teste de correções",
-        "https://fac.example.test",
-      );
-      const sendSignup = vi.fn(async (_email: string, _link: string) => true);
-      await accounts.requestPublicSignup(newEmail, sendSignup);
-      await accounts.requestPublicSignup(laterEmail, sendSignup);
-      expect(sendSignup).not.toHaveBeenCalled();
+      expect(entries[1].details).toMatchObject({
+        changes: { email: { before: newEmail, after: laterEmail } },
+      });
+      await expect(accounts.read(...departmentLink)).rejects.toMatchObject({
+        status: 410,
+      });
+      sendSignup.mockClear();
       await accounts.requestPublicSignup(previousEmail, sendSignup);
-      expect(sendSignup).toHaveBeenCalledExactlyOnceWith(
-        previousEmail,
-        expect.any(String),
-      );
-      const priorInvitation = new URL(sendSignup.mock.calls[0][1]);
+      await accounts.requestPublicSignup(newEmail, sendSignup);
+      expect(sendSignup).not.toHaveBeenCalled();
+
+      const [invitationId, token] = await requestSignup(laterEmail);
+      const password = "senha fictícia de teste!";
       await expect(
-        accounts.read(
-          priorInvitation.pathname.split("/").at(-1)!,
-          new URLSearchParams(priorInvitation.hash.slice(1)).get("token")!,
-        ),
-      ).resolves.toMatchObject({ email: previousEmail });
-      const authorizedInvite = await accounts.issue(
-        org,
-        initial.id,
-        users.organizer.id,
-        {},
+        accounts.signup(invitationId, "", password),
+      ).rejects.toMatchObject({ status: 401 });
+      expect(createAccount).not.toHaveBeenCalled();
+      await expect(accounts.signup(invitationId, token, password)).resolves.toEqual({
+        email: laterEmail,
+        linked: true,
+      });
+      expect(createAccount).toHaveBeenCalledExactlyOnceWith(
+        laterEmail,
+        password,
       );
-      expect(authorizedInvite.email).toBe(laterEmail);
+      const linked = await registration(initial.id);
+      expect(linked.accountId).toBe(accountId);
+
+      const linkedContact = `vinculada-${randomUUID()}@corrections.test`;
+      await write(initial.id, "department", {
+        email: linkedContact,
+        updatedAt: linked.updatedAt.toISOString(),
+      }).expect(200);
+      expect((await registration(initial.id)).accountId).toBe(accountId);
+      expect(
+        await db.account.findUnique({ where: { id: accountId } }),
+      ).toMatchObject({ email: laterEmail });
+      sendSignup.mockClear();
+      await accounts.requestPublicSignup(linkedContact, sendSignup);
+      expect(sendSignup).not.toHaveBeenCalled();
     });
 
     it.each(["PUBLIC_FORM", "IMPORT"] as const)(
@@ -1193,6 +1239,7 @@ describe("Leitura compatível do histórico de correções", () => {
         emailProof: (initial.snapshot as Record<string, unknown>).emailProof,
       });
       expect(saved.person.email).toBe(initial.person.email);
+      expect(saved.accountId).toBe(initial.accountId);
       expect(
         await Promise.all([
           db.account.findUniqueOrThrow({ where: { id: users.organizer.id } }),

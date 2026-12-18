@@ -6,19 +6,10 @@ import {
   createPasswordAccount,
   type PasswordAccountCreator,
 } from "../../core/password-account.js";
-import {
-  email,
-  hashToken,
-  id,
-  invitationTokenSchema,
-} from "../../core/security.js";
+import { email, id, invitationTokenSchema } from "../../core/security.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { registrationAccountInvitationAction as action } from "./registration-account-invitation-audit.js";
-import {
-  publicSignupEmailHashKey,
-  publicSignupEmailMatches,
-  registrationContactEmail,
-} from "./registration-contact-email.js";
+import { registrationContactEmail } from "./registration-contact-email.js";
 
 const ninetyDays = 90 * 24 * 60 * 60 * 1000;
 const publicSignupLinkLifetime = 30 * 60 * 1000;
@@ -225,7 +216,7 @@ export class RegistrationAccountInvitationsService {
   }
 
   private async publicSignupMatch(db: Database, address: string) {
-    // Match the same saved address as registrationEmail and keep shared addresses ambiguous.
+    // Use the current contact address and keep shared addresses ambiguous.
     const matches = await db.$queryRaw<PublicSignupMatch[]>`
       SELECT r.inscricao_id AS "registrationId", e.organizacao_id AS "organizationId"
       FROM inscricoes.inscricoes r
@@ -237,10 +228,7 @@ export class RegistrationAccountInvitationsService {
         AND r.conta_id IS NULL
         AND r.situacao NOT IN ('RECUSADA', 'CANCELADA')
         AND e.situacao <> 'CANCELADO'
-        AND CASE WHEN r.respostas ? ${publicSignupEmailHashKey}
-          THEN r.respostas->>${publicSignupEmailHashKey} = ${hashToken(address)}
-          ELSE lower(btrim(coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email))) = ${address}
-        END
+        AND lower(btrim(coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email))) = ${address}
       LIMIT 2
     `;
     return matches.length === 1 ? matches[0] : null;
@@ -265,7 +253,7 @@ export class RegistrationAccountInvitationsService {
         organizationId,
         registrationId,
       );
-      if (!registration || !publicSignupEmailMatches(registration, address))
+      if (!registration || registrationContactEmail(registration) !== address)
         return null;
 
       const record = await tx.auditLog.findFirst({
@@ -399,8 +387,6 @@ export class RegistrationAccountInvitationsService {
     registration: LinkedRegistration,
     details: Details,
   ) {
-    if (details.delivery === "EMAIL")
-      return publicSignupEmailMatches(registration, details.email);
     const savedEmail = registrationContactEmail(registration);
     return (
       savedEmail === details.email ||
