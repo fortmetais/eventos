@@ -582,6 +582,15 @@ const operations: Operation[] = [
     security: "account",
   },
   {
+    method: "get",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registrations-without-email",
+    summary:
+      "Listar inscrições de servos sem e-mail no alcance de edição de contato, com busca por nome ou protocolo e paginação.",
+    security: "account",
+    query: ["q", "page", "pageSize"],
+    response: "RegistrationsWithoutEmail",
+  },
+  {
     method: "patch",
     path: "/organizations/{organizationId}/registrations/{registrationId}/contact-email",
     summary:
@@ -2137,6 +2146,39 @@ const schemas = {
       contactEmail: { ...emailAddress, nullable: true },
     },
     ["id", "updatedAt", "contactEmail"],
+  ),
+  RegistrationsWithoutEmail: object(
+    {
+      items: {
+        type: "array",
+        items: object(
+          {
+            id: uuid,
+            name: string,
+            protocol: string,
+            status: {
+              type: "string",
+              enum: [
+                "RECEIVED",
+                "REVIEW",
+                "APPROVED",
+                "CONFIRMED",
+                "WAITLIST",
+                "REJECTED",
+                "CANCELLED",
+              ],
+            },
+            teamName: { ...string, nullable: true },
+            updatedAt: dateTime,
+          },
+          ["id", "name", "protocol", "status", "teamName", "updatedAt"],
+        ),
+      },
+      total: { type: "integer", minimum: 0 },
+      page: { type: "integer", minimum: 1 },
+      pageSize: { type: "integer", minimum: 1, maximum: 100 },
+    },
+    ["items", "total", "page", "pageSize"],
   ),
   RegistrationCorrection: object(
     {

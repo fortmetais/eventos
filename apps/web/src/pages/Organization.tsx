@@ -134,9 +134,11 @@ export function OrganizationLayout() {
     if (value) context.set(key, value);
   }
   const campaignQuery = context.size ? `?${context}` : "";
-  const compactMobileNavigation = [base, `${base}/inscricoes`].includes(
-    currentPath,
-  );
+  const compactMobileNavigation = [
+    base,
+    `${base}/inscricoes`,
+    `${base}/inscricoes/sem-email`,
+  ].includes(currentPath);
   useEffect(() => {
     setMobileMenuOpen(false);
   }, [location.pathname]);

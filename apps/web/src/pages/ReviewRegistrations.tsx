@@ -24,6 +24,7 @@ import {
   EyeOff,
   LayoutGrid,
   List,
+  Mail,
   Plus,
   RefreshCw,
   Search,
@@ -356,6 +357,14 @@ export function ReviewRegistrations() {
     auth.registrationInvitationsReady === true &&
     canOrganizationAction(organizationContext, "organization.manage");
   const showPublicSignup = tab === "inscricoes" && canInviteAccount;
+  const showMissingEmails =
+    tab === "inscricoes" &&
+    campaign?.kind === "VOLUNTEER" &&
+    canOrganizationAction(
+      organizationContext,
+      "registration.contactEmail.edit",
+      eventId,
+    );
   const changeSearch = useCallback(
     (values: Record<string, string | null>, replace = false) => {
       const next = new URLSearchParams(search);
@@ -1600,7 +1609,8 @@ export function ReviewRegistrations() {
           </div>
           {(showGeneralCoordination ||
             showRegistrationInvitation ||
-            showPublicSignup) && (
+            showPublicSignup ||
+            showMissingEmails) && (
             <div
               className="review-event-actions"
               role="group"
@@ -1626,6 +1636,18 @@ export function ReviewRegistrations() {
                 </Link>
               )}
               {showPublicSignup && <RegistrationPublicSignupShare />}
+              {showMissingEmails && (
+                <Link
+                  className="button outline"
+                  to={organizationPath(
+                    organizationContext.organization ?? organizationId,
+                    `/inscricoes/sem-email?evento=${encodeURIComponent(shortEvent)}&campaign=${campaignId}`,
+                  )}
+                >
+                  <Mail size={16} aria-hidden="true" />
+                  Servos sem e-mail
+                </Link>
+              )}
             </div>
           )}
           {tab === "historico" ? (

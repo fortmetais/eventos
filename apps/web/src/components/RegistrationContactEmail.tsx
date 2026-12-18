@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import { api, ApiError } from "../lib/api";
+import { useUnsavedChanges } from "../lib/unsaved-changes";
 import { Field, Notice } from "./ui";
 
 type SavedContactEmail = {
@@ -22,14 +23,16 @@ export function RegistrationContactEmail({
   onDirtyChange,
   onSaved,
   onConflict,
+  inlineFor,
 }: {
   value: string;
   updatedAt: string;
   path: string;
   disabled: boolean;
-  onDirtyChange: (dirty: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved: (registration: SavedContactEmail) => void;
   onConflict: () => void;
+  inlineFor?: string;
 }) {
   const [draft, setDraft] = useState<{
     original: string;
@@ -43,22 +46,24 @@ export function RegistrationContactEmail({
   const request = useRef<AbortController | null>(null);
   const dirty = draft !== null && draft.email.trim() !== draft.original.trim();
   const stale = draft !== null && draft.updatedAt !== updatedAt;
-  const editing = draft !== null;
+  const inline = inlineFor !== undefined;
+  const editing = inline || draft !== null;
+  useUnsavedChanges(inline && dirty, { busy: inline && busy });
 
   useLayoutEffect(
-    () => onDirtyChange(dirty || busy),
+    () => onDirtyChange?.(dirty || busy),
     [dirty, busy, onDirtyChange],
   );
   useEffect(
     () => () => {
       request.current?.abort();
-      onDirtyChange(false);
+      onDirtyChange?.(false);
     },
     [onDirtyChange],
   );
   useEffect(() => {
-    if (editing) input.current?.focus();
-  }, [editing]);
+    if (editing && !inline) input.current?.focus();
+  }, [editing, inline]);
 
   function close() {
     setDraft(null);
@@ -91,7 +96,8 @@ export function RegistrationContactEmail({
       );
       if (
         cause instanceof ApiError &&
-        cause.code === "REGISTRATION_REVISION_CONFLICT"
+        (cause.code === "REGISTRATION_REVISION_CONFLICT" ||
+          (inline && [401, 403, 404].includes(cause.status)))
       )
         onConflict();
     } finally {
@@ -100,30 +106,48 @@ export function RegistrationContactEmail({
     }
   }
 
-  return draft ? (
-    <form className="registration-contact-email" onSubmit={save}>
+  return editing ? (
+    <form
+      className={
+        inline
+          ? "registration-contact-email-inline"
+          : "registration-contact-email"
+      }
+      onSubmit={save}
+    >
       <Field
         label="E-mail de contato"
-        hint="O cadastro público usa este e-mail se a ficha ainda estiver sem conta. Contas existentes mantêm o e-mail de login."
+        hint={
+          inline
+            ? undefined
+            : "O cadastro público usa este e-mail se a ficha ainda estiver sem conta. Contas existentes mantêm o e-mail de login."
+        }
         required
       >
         <input
           ref={input}
           type="email"
           autoComplete="off"
-          value={draft.email}
+          aria-label={inline ? `E-mail de ${inlineFor}` : undefined}
+          value={draft?.email ?? value}
           maxLength={254}
           required
-          disabled={busy}
+          disabled={busy || (inline && disabled)}
           onChange={(event) =>
-            setDraft({ ...draft, email: event.target.value })
+            setDraft({
+              original: draft?.original ?? value,
+              email: event.target.value,
+              updatedAt: draft?.updatedAt ?? updatedAt,
+            })
           }
         />
       </Field>
       {error && <Notice>{error}</Notice>}
       {stale && !error && (
         <Notice>
-          A ficha foi atualizada. Cancele e abra a edição novamente.
+          {inline
+            ? "A ficha mudou. Limpe a edição e tente novamente."
+            : "A ficha foi atualizada. Cancele e abra a edição novamente."}
         </Notice>
       )}
       <div className="button-row">
@@ -134,14 +158,16 @@ export function RegistrationContactEmail({
         >
           {busy ? "Salvando…" : "Salvar e-mail"}
         </button>
-        <button
-          className="button outline"
-          type="button"
-          disabled={busy}
-          onClick={close}
-        >
-          Cancelar
-        </button>
+        {(!inline || stale) && (
+          <button
+            className="button outline"
+            type="button"
+            disabled={busy}
+            onClick={close}
+          >
+            {inline ? "Limpar edição" : "Cancelar"}
+          </button>
+        )}
       </div>
     </form>
   ) : (

@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { asJsonObject } from "../../core/json-object.js";
 import { email } from "../../core/security.js";
 
@@ -12,3 +13,6 @@ export function registrationContactEmail(registration: RegistrationContact) {
     snapshot.contactEmail ?? snapshot.email ?? registration.person.email,
   ).data;
 }
+
+// Keep the SQL lookup and the contact displayed by the registration in sync.
+export const registrationContactEmailSql = Prisma.sql`coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email)`;

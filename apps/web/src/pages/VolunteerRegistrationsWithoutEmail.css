@@ -1,0 +1,94 @@
+.pending-email-page > .text-button {
+  margin-bottom: 10px;
+}
+
+.pending-email-search,
+.registration-contact-email-inline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+
+.pending-email-search .field,
+.registration-contact-email-inline .field {
+  margin: 0;
+}
+
+.pending-email-results {
+  margin-top: 16px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.pending-email-results h2 {
+  margin: 0;
+  padding: 16px 20px;
+  font-size: 1.05rem;
+}
+
+.pending-email-results ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pending-email-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.pending-email-person {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.registration-contact-email-inline > .button-row {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+}
+
+.registration-contact-email-inline > .notice {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 1000px) {
+  .pending-email-row {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pending-email-search,
+  .registration-contact-email-inline {
+    grid-template-columns: 1fr;
+  }
+
+  .registration-contact-email-inline > .button-row {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .registration-contact-email-inline .button {
+    flex: 1;
+  }
+
+  .pending-email-search input,
+  .registration-contact-email-inline input {
+    font-size: 16px;
+  }
+
+  .pending-email-row,
+  .pending-email-results h2 {
+    padding-inline: 14px;
+  }
+}

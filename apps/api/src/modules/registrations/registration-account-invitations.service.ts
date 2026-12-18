@@ -9,7 +9,10 @@ import {
 import { email, id, invitationTokenSchema } from "../../core/security.js";
 import { requireOrganizationManager } from "../organizations/organization-functions.service.js";
 import { registrationAccountInvitationAction as action } from "./registration-account-invitation-audit.js";
-import { registrationContactEmail } from "./registration-contact-email.js";
+import {
+  registrationContactEmail,
+  registrationContactEmailSql,
+} from "./registration-contact-email.js";
 
 const ninetyDays = 90 * 24 * 60 * 60 * 1000;
 const publicSignupLinkLifetime = 30 * 60 * 1000;
@@ -228,7 +231,7 @@ export class RegistrationAccountInvitationsService {
         AND r.conta_id IS NULL
         AND r.situacao NOT IN ('RECUSADA', 'CANCELADA')
         AND e.situacao <> 'CANCELADO'
-        AND lower(btrim(coalesce(r.respostas->>'contactEmail', r.respostas->>'email', p.email))) = ${address}
+        AND lower(btrim(${registrationContactEmailSql})) = ${address}
       LIMIT 2
     `;
     return matches.length === 1 ? matches[0] : null;

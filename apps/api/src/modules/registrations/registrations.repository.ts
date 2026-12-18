@@ -54,7 +54,7 @@ type MixedReviewRow =
 
 // Prisma exposes English enum names, while the existing PostgreSQL enums use
 // the mapped Portuguese labels. Raw SQL must use the storage representation.
-const storedStatus = {
+export const storedStatus = {
   RECEIVED: "RECEBIDA",
   REVIEW: "EM_ANALISE",
   APPROVED: "APROVADA",

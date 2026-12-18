@@ -147,6 +147,11 @@ const ReviewRegistrations = lazy(() =>
     default: m.ReviewRegistrations,
   })),
 );
+const VolunteerRegistrationsWithoutEmail = lazy(() =>
+  import("./pages/VolunteerRegistrationsWithoutEmail").then((m) => ({
+    default: m.VolunteerRegistrationsWithoutEmail,
+  })),
+);
 const RegistrationInvitations = lazy(() =>
   import("./pages/RegistrationInvitations").then((m) => ({
     default: m.RegistrationInvitations,
@@ -438,6 +443,10 @@ export function App() {
                   element={<CamperFormSetup />}
                 />
                 <Route path="inscricoes" element={<ReviewRegistrations />} />
+                <Route
+                  path="inscricoes/sem-email"
+                  element={<VolunteerRegistrationsWithoutEmail />}
+                />
                 <Route
                   path="inscricoes-avulsas"
                   element={<RegistrationInvitations />}

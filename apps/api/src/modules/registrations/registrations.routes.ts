@@ -7,6 +7,7 @@ import type { RegistrationsController } from "./registrations.controller.js";
 import { RegistrationCorrectionsService } from "./registration-corrections.service.js";
 import { RegistrationCorrectionFeed } from "./registration-correction-feed.js";
 import { campaignTeamsRoutes } from "./campaign-teams.routes.js";
+import { listRegistrationsWithoutEmail } from "./registrations-without-email.js";
 export function registrationsRoutes(
   c: RegistrationsController,
   db: PrismaClient,
@@ -87,6 +88,22 @@ export function registrationsRoutes(
   const corrections = new RegistrationCorrectionsService(db, volunteersOnly);
   const correctionFeed = new RegistrationCorrectionFeed(db, volunteersOnly);
   r.use(campaignTeamsRoutes(db, auth, limit, volunteersOnly, accessOptions));
+  r.get(
+    "/organizations/:organizationId/campaigns/:campaignId/registrations-without-email",
+    auth,
+    correctContactEmail,
+    async (req, res) => {
+      res.json(
+        await listRegistrationsWithoutEmail(
+          db,
+          param(req, "organizationId"),
+          param(req, "campaignId"),
+          req.query,
+          req.authorization,
+        ),
+      );
+    },
+  );
   r.get(
     "/organizations/:organizationId/events/:eventId/registration-summary",
     auth,
