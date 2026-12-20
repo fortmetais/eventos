@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import request from "supertest";
 import { createApp } from "../src/app.js";
+import { config } from "../src/config.js";
+import { camperTemplate } from "../src/modules/events/camper-template.js";
 import { volunteerTemplate } from "../src/modules/events/volunteer-template.js";
 import { defaultLayout } from "@fac/form-layout";
 import { RegistrationsService } from "../src/modules/registrations/registrations.service.js";
@@ -25,8 +27,16 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
       ]),
     );
     const send = vi.fn(async () => "ENVIADA" as const);
+    const uploadProof = vi.fn(async () => "created" as const);
     const app = createApp({
       db,
+      receiptStorage: {
+        bucket: "campista-comprovante-teste",
+        ready: async () => true,
+        put: uploadProof,
+        get: async () => null,
+        remove: async () => {},
+      },
       eventsEnabled: true,
       rateLimits: false,
       resolveIdentity: async (token) => users[token] ?? null,
@@ -1164,6 +1174,118 @@ const url = process.env.TEST_EVENT_IMPORT_DATABASE_URL;
           completedDetail.pendingInformation,
       ).toEqual([]);
       expect(send).not.toHaveBeenCalled();
+    });
+    it("incorpora campistas com pendências, compara duplicidades e guarda saúde em separado", async () => {
+      const campaign = await db.campaign.create({
+        data: {
+          eventId,
+          kind: "CAMPER",
+          opensAt: new Date("2020-01-01"),
+          closesAt: new Date("2021-01-01"),
+          capacity: 20,
+        },
+      });
+      const formConfig = camperTemplate("FAC");
+      const form = await db.formVersion.create({
+        data: {
+          campaignId: campaign.id,
+          version: 1,
+          publishedAt: new Date(),
+          config: JSON.parse(JSON.stringify(formConfig)),
+        },
+      });
+      const fields = [
+        "Carimbo de data/hora", "Nome completo:", "Qual seu número de celular?",
+        "Data de nascimento", "Qual sua cidade?", "Tamanho da camiseta",
+        "Nome e telefone do responsável", "Tem alguma alergia?",
+        "Seu responsável está ciente?", "Pagamento da inscrição",
+      ];
+      const response = [
+        "2026-11-01T13:00:00-03:00", "Marina Campista", "44991234567",
+        "2010-07-14", "Loanda", "16", "Responsável Fictício (44) 99999-9876",
+        "Pólen fictício", "Sim", "https://drive.google.com/open?id=testeComprovante",
+      ];
+      const second = [...response];
+      second[5] = "15";
+      const bytes = Buffer.from([fields, response, second]
+        .map((line) => line.map((cell) => JSON.stringify(cell)).join(","))
+        .join("\n"));
+      const makeBatch = () => upload(bytes, campaign.id, form.id).expect(200);
+      let campers = (await makeBatch()).body;
+      expect(campers.campaign.kind).toBe("CAMPER");
+      expect(campers.mapping.map((item: {target: string}) => item.target)).toEqual([
+        "metadata:submittedAt", "name", "phone", "birthDate", "question:cidade",
+        "shirt", "historical:guardian", "camper:allergies",
+        "historical:guardianAwareness", "camper:receipt",
+      ]);
+      campers = await settings(campers, {
+        step: 3,
+        mapping: campers.mapping.map((item: object) => ({ ...item, confirmed: true })),
+      });
+      expect(campers.rows[0].relatedRows[0].original.cells[5]).toBe("15");
+      expect(campers.rows[0].relatedRows[0].original.cells[7]).toBe("");
+      expect(campers.rows[0].relatedRows[0].receiptCount).toBe(1);
+      campers = await revise(campers, campers.rows[1], { decision: "DISCARD" });
+      campers = await revise(campers, campers.rows[0]);
+      expect(campers.rows[0].pending.length).toBeGreaterThan(0);
+      const result = await request(app)
+        .post(`${base}/${campers.id}/confirm`)
+        .set(auth())
+        .send({ revision: campers.revision, rowIds: [campers.rows[0].id] })
+        .expect(200);
+      const attached = result.body.rows.find((row: { registrationId?: string }) => row.registrationId);
+      const registration = await db.registration.findUniqueOrThrow({
+        where: { id: attached.registrationId },
+        include: { health: true, consent: true },
+      });
+      expect(registration).toMatchObject({
+        origin: "IMPORT", status: "RECEIVED", camperTeamId: null, consent: null,
+        snapshot: { shirt: "16" },
+        health: { data: { hasAllergies: true, allergies: "Pólen fictício" } },
+      });
+      expect(JSON.stringify(registration.importData)).not.toContain("Pólen fictício");
+      expect(JSON.stringify(registration.importData)).not.toContain("testeComprovante");
+      const attachments = `${base}/${campers.id}/rows/${attached.id}/receipts`;
+      await request(app).post(attachments).set(auth("secretary")).expect(403);
+      await request(app).post(attachments).set(auth()).expect(503);
+      const driveConfig = {
+        CAMPER_IMPORT_DRIVE_ORGANIZATION_ID: org,
+        CAMPER_IMPORT_DRIVE_FOLDER_ID: "pastaFicticia",
+        CAMPER_IMPORT_DRIVE_CLIENT_ID: "clienteFicticio",
+        CAMPER_IMPORT_DRIVE_CLIENT_SECRET: "segredoFicticio",
+        CAMPER_IMPORT_DRIVE_REFRESH_TOKEN: "refreshFicticio",
+      };
+      const previous = Object.fromEntries(Object.keys(driveConfig).map((key) => [
+        key, config[key as keyof typeof driveConfig],
+      ]));
+      const fetchDrive = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.origin === "https://oauth2.googleapis.com")
+          return Response.json({ access_token: "tokenFicticio" });
+        expect(url.origin).toBe("https://www.googleapis.com");
+        expect(url.pathname).toBe("/drive/v3/files/testeComprovante");
+        if (url.searchParams.get("alt") === "media")
+          return new Response("%PDF-1.4\n% fixture\n%%EOF\n");
+        return Response.json({
+          name: "Arquivo de teste.pdf", mimeType: "application/pdf", size: "23", parents: ["pastaFicticia"],
+        });
+      });
+      try {
+        Object.assign(config, driveConfig);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const copied = await request(app).post(attachments).set(auth()).expect(200);
+          expect(copied.body).toEqual({ saved: 1, failed: 0 });
+        }
+        expect(uploadProof).toHaveBeenCalledTimes(1);
+        expect(await db.registrationPaymentReceipt.count({
+          where: { registrationId: registration.id, state: "AVAILABLE" },
+        })).toBe(1);
+      } finally {
+        Object.assign(config, previous);
+        fetchDrive.mockRestore();
+      }
+      expect((await makeBatch()).body.id).toBe(campers.id);
+      expect(await db.registration.count({ where: { campaignId: campaign.id } })).toBe(1);
     });
   },
 );

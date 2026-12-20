@@ -23,6 +23,11 @@ import {
   protectedMerge,
 } from "./event-import-matching.js";
 import { normalizeName } from "./workbook.js";
+import {
+  camperHealth,
+  camperReceiptReferences,
+  camperSafeOriginal,
+} from "./camper-import-fields.js";
 
 type Tx = Prisma.TransactionClient;
 const value = z.union([
@@ -100,7 +105,10 @@ const same = isDeepStrictEqual;
 const originalOf = (row: Batch["rows"][number]) =>
   row.original as unknown as { headers: string[]; cells: string[] };
 export class EventImportsService {
-  constructor(private db: PrismaClient) {}
+  constructor(
+    private db: PrismaClient,
+    private campersEnabled = true,
+  ) {}
   async ready() {
     const result = await this.db.$queryRaw<
       { ready: boolean }[]
@@ -129,7 +137,7 @@ export class EventImportsService {
     const [destinations, batches] = await Promise.all([
       this.db.campaign.findMany({
         where: {
-          kind: "VOLUNTEER",
+          ...(this.campersEnabled ? {} : { kind: "VOLUNTEER" }),
           event: {
             organizationId,
             status: { notIn: ["CANCELLED", "COMPLETED"] },
@@ -168,6 +176,7 @@ export class EventImportsService {
       batches,
       destinations: destinations.map((c) => ({
         campaignId: c.id,
+        kind: c.kind,
         eventId: c.event.id,
         eventName: c.event.name,
         eventStatus: c.event.status,
@@ -199,7 +208,8 @@ export class EventImportsService {
   }
   private available(batch: Batch) {
     assert(
-      batch.campaign?.kind === "VOLUNTEER" &&
+      batch.campaign &&
+        (batch.campaign.kind === "VOLUNTEER" || this.campersEnabled) &&
         !["CANCELLED", "COMPLETED"].includes(batch.campaign.event.status),
       409,
       "Este evento não aceita candidaturas importadas.",
@@ -261,7 +271,10 @@ export class EventImportsService {
             id: data.formVersionId,
             campaignId: data.campaignId,
             publishedAt: { not: null },
-            campaign: { kind: "VOLUNTEER", event: { organizationId } },
+            campaign: {
+              event: { organizationId },
+              ...(this.campersEnabled ? {} : { kind: "VOLUNTEER" }),
+            },
           },
           include: {
             campaign: { include: { event: { include: { teams: true } } } },
@@ -270,7 +283,7 @@ export class EventImportsService {
         assert(
           form,
           422,
-          "Selecione uma ficha publicada de servos desta paróquia.",
+          "Selecione uma ficha publicada desta paróquia.",
         );
         await tx.$queryRaw`SELECT evento_id FROM eventos.eventos WHERE evento_id=${form.campaign.eventId}::uuid FOR UPDATE`;
         const currentEvent = await tx.event.findUniqueOrThrow({
@@ -302,7 +315,11 @@ export class EventImportsService {
           return existing.id;
         }
         const config = form.config as unknown as FormConfig;
-        const catalog = eventImportCatalog(config, form.campaign.event.teams);
+        const catalog = eventImportCatalog(
+          config,
+          form.campaign.event.teams,
+          form.campaign.kind,
+        );
         const batch = await tx.participantImport.create({
           data: {
             organizationId,
@@ -356,7 +373,7 @@ export class EventImportsService {
       validateEventMapping(
         mapping,
         originalOf(batch.rows[0]).headers,
-        eventImportCatalog(form, departments),
+        eventImportCatalog(form, departments, batch.campaign!.kind),
       );
     } catch {
       mappingComplete = false;
@@ -385,6 +402,7 @@ export class EventImportsService {
             departments,
             batch.campaign!.event.startsAt,
             row.overrides as unknown as Overrides,
+            batch.campaign!.kind,
           ),
         };
       } catch (error) {
@@ -543,6 +561,7 @@ export class EventImportsService {
       sheet: batch.sheet,
       campaign: {
         id: batch.campaignId,
+        kind: batch.campaign!.kind,
         event: {
           id: batch.campaign!.event.id,
           slug: batch.campaign!.event.slug,
@@ -556,6 +575,7 @@ export class EventImportsService {
       catalog: eventImportCatalog(
         batch.form!.config as unknown as FormConfig,
         batch.campaign!.event.teams,
+        batch.campaign!.kind,
       ),
       mapping: batch.mapping,
       rules: batch.rules,
@@ -578,6 +598,12 @@ export class EventImportsService {
       duplicateCount: duplicateRows.length,
       rows: pageRows.map((row) => ({
         ...row,
+        ...(batch.campaign!.kind === "CAMPER"
+          ? {
+              comparisonOriginal: camperSafeOriginal(row.original),
+              receiptCount: camperReceiptReferences(row.original).length,
+            }
+          : {}),
         relatedRows: rows
           .filter((other) => row.duplicateRows.includes(other.rowNumber))
           .map((other) => ({
@@ -588,6 +614,12 @@ export class EventImportsService {
               birthDate: other.payload.birthDate,
               phone: other.payload.phone,
             },
+            ...(batch.campaign!.kind === "CAMPER"
+              ? {
+                  original: camperSafeOriginal(other.original),
+                  receiptCount: camperReceiptReferences(other.original).length,
+                }
+              : {}),
             executionState: other.executionState,
             registrationId: other.registrationId,
             distinctReason: other.distinctReason,
@@ -625,6 +657,7 @@ export class EventImportsService {
         const catalog = eventImportCatalog(
           batch.form!.config as unknown as FormConfig,
           batch.campaign!.event.teams,
+          batch.campaign!.kind,
         );
         const mapping = data.mapping ?? (batch.mapping as unknown as Mapping);
         const changed =
@@ -733,6 +766,7 @@ export class EventImportsService {
           eventImportCatalog(
             batch.form!.config as unknown as FormConfig,
             batch.campaign!.event.teams,
+            batch.campaign!.kind,
           ).map((c) => c.id),
         );
         assert(
@@ -766,6 +800,7 @@ export class EventImportsService {
             batch.campaign!.event.teams,
             batch.campaign!.event.startsAt,
             data.overrides,
+            batch.campaign!.kind,
           );
           assert(
             replacement && candidateMatches(replacement, normal.nameBirth),
@@ -793,6 +828,7 @@ export class EventImportsService {
                 batch.campaign!.event.teams,
                 batch.campaign!.event.startsAt,
                 data.overrides,
+                batch.campaign!.kind,
               );
         await tx.participantImportRow.update({
           where: { id: rowId },
@@ -848,6 +884,7 @@ export class EventImportsService {
           eventImportCatalog(
             batch.form!.config as unknown as FormConfig,
             batch.campaign!.event.teams,
+            batch.campaign!.kind,
           ),
         );
         const reports = await this.reports(tx, batch),
@@ -924,6 +961,22 @@ export class EventImportsService {
     );
     return this.batch(organizationId, importId);
   }
+  async receiptSource(organizationId: string, importId: string, rowId: string) {
+    await this.requireReady();
+    const row = await this.db.participantImportRow.findFirst({
+      where: {
+        id: rowId, importId, organizationId, executionState: "IMPORTED",
+        batch: { organizationId, mode: "EVENT", campaign: { kind: "CAMPER", event: { organizationId } } },
+        registration: { campaign: { kind: "CAMPER", event: { organizationId } } },
+      },
+      select: { original: true, registrationId: true },
+    });
+    assert(this.campersEnabled && row?.registrationId, 404, "Resposta incorporada de campista não encontrada.");
+    return {
+      registrationId: row.registrationId,
+      references: camperReceiptReferences(row.original as OriginalImportRow),
+    };
+  }
   async confirm(
     organizationId: string,
     importId: string,
@@ -958,6 +1011,7 @@ export class EventImportsService {
           eventImportCatalog(
             batch.form!.config as unknown as FormConfig,
             batch.campaign!.event.teams,
+            batch.campaign!.kind,
           ),
         );
         await tx.$queryRaw`SELECT campanha_id FROM eventos.campanhas WHERE campanha_id=${batch.campaignId}::uuid FOR UPDATE`;
@@ -1011,9 +1065,13 @@ export class EventImportsService {
               "Termos gerais atuais não confirmados",
             ]),
           ];
+          const camper = batch.campaign!.kind === "CAMPER";
+          const safeOriginal = camper
+            ? camperSafeOriginal(row.original)
+            : row.original;
           const importData = {
             source,
-            original: row.original,
+            original: safeOriginal,
             historical: row.historical,
             pending,
             departmentIds: row.departmentIds,
@@ -1065,7 +1123,7 @@ export class EventImportsService {
               source: previous.source,
               original: previous.original,
               latestSource: source,
-              latestOriginal: row.original,
+              latestOriginal: safeOriginal,
               identityAliases: [
                 ...new Set([
                   ...(Array.isArray(previous.identityAliases)
@@ -1145,6 +1203,13 @@ export class EventImportsService {
               },
             });
             registrationId = registration.id;
+          }
+          if (camper && row.decision !== "REPLACE") {
+            const health = camperHealth(row.original);
+            if (Object.keys(health).length)
+              await tx.healthSubmission.create({
+                data: { registrationId, data: json(health) },
+              });
           }
           const {
             payload,
@@ -1290,6 +1355,7 @@ export class EventImportsService {
         const catalog = eventImportCatalog(
           form,
           registration.campaign.event.teams,
+          registration.campaign.kind,
         );
         const allowed = new Set(
           catalog
@@ -1327,6 +1393,7 @@ export class EventImportsService {
           registration.campaign.event.teams,
           registration.campaign.event.startsAt,
           overrides,
+          registration.campaign.kind,
         );
         assert(!normalized.errors.length, 422, normalized.errors.join(" "));
         const snapshot: Record<string, unknown> & {

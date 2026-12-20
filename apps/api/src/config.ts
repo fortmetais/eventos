@@ -70,6 +70,11 @@ const environment = z
       .min(1)
       .default("comprovantes-inscricoes"),
     SUPABASE_ARTWORK_BUCKET: z.string().default("artes-eventos"),
+    CAMPER_IMPORT_DRIVE_ORGANIZATION_ID: z.string().optional(),
+    CAMPER_IMPORT_DRIVE_FOLDER_ID: z.string().optional(),
+    CAMPER_IMPORT_DRIVE_CLIENT_ID: z.string().optional(),
+    CAMPER_IMPORT_DRIVE_CLIENT_SECRET: z.string().optional(),
+    CAMPER_IMPORT_DRIVE_REFRESH_TOKEN: z.string().optional(),
     SMTP_HOST: z.string().optional(),
     SMTP_PORT: z.coerce.number().default(587),
     SMTP_USER: z.string().optional(),

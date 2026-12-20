@@ -323,6 +323,7 @@ try {
           ? route.fulfill({ status: 204, headers: cors })
           : json(user, 200, cors);
       }
+      if (path === "/api/v1/platform-info") return json({ name: "FAC" });
       if (path === "/api/v1/config")
         return json({
           supabaseUrl: `https://${authHost}`,
@@ -479,7 +480,7 @@ try {
       `${target}/organizacao/${orgId}/cadastros-anteriores?modo=evento`,
     );
     await page
-      .getByLabel(/Evento e campanha de servos/)
+      .getByLabel(/Evento e campanha/)
       .selectOption(campaignId);
     await page.getByLabel(/^Arquivo de candidaturas/).setInputFiles({
       name: "servos-teste.csv",

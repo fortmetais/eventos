@@ -42,6 +42,41 @@ const show = (value: unknown): string =>
       : typeof value === "object"
         ? JSON.stringify(value)
         : String(value);
+function CamperDuplicateComparison({ row }: { row: EventImportRow }) {
+  return row.relatedRows?.filter((other) => other.original).map((other) => {
+    const comparison = other.original!;
+    const original = row.comparisonOriginal;
+    if (!original) return null;
+    const differences = original.headers.flatMap((label, index) => {
+      const left = original.cells[index] ?? "";
+      const right = comparison.cells[index] ?? "";
+      return left !== right ? [{ label, index, left, right }] : [];
+    });
+    return (
+      <details key={other.id}>
+        <summary>Comparar linhas {row.rowNumber} e {other.rowNumber}</summary>
+        <p>Links de comprovante por resposta · {row.receiptCount ?? 0} e {other.receiptCount ?? 0}</p>
+        {differences.length ? (
+          <div className="previous-table event-import-review-table">
+            <table>
+              <thead><tr><th>Campo</th><th>Linha {row.rowNumber}</th><th>Linha {other.rowNumber}</th></tr></thead>
+              <tbody>
+                {differences.map(({ label, index, left, right }) => (
+                  <tr key={index}>
+                    <th scope="row">{label}</th>
+                    <td data-label={`Linha ${row.rowNumber}`}>{left || "—"}</td>
+                    <td data-label={`Linha ${other.rowNumber}`}>{right || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p>Os campos exibidos são iguais.</p>}
+      </details>
+    );
+  });
+}
+
 function effectiveValue(row: EventImportRow, target: string): EventImportValue {
   if (target in row.overrides) return row.overrides[target];
   if (target.startsWith("question:"))
@@ -67,6 +102,7 @@ export function EventParticipantImportWizard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
+  const [receiptResults, setReceiptResults] = useState<Record<string, string>>({});
   const [campaignId, setCampaignId] = useState("");
   const [formVersionId, setFormVersionId] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -375,7 +411,7 @@ export function EventParticipantImportWizard({
         <section className="panel">
           <h2>1. Destino e arquivo</h2>
           <div className="form-grid">
-            <Field label="Evento e campanha de servos" required>
+            <Field label="Evento e campanha" required>
               <select
                 value={campaignId}
                 disabled={busy || metadata.eventReady === false}
@@ -395,7 +431,7 @@ export function EventParticipantImportWizard({
                   )
                   .map((d) => (
                     <option key={d.campaignId} value={d.campaignId}>
-                      {d.eventName}
+                      {d.eventName}{d.kind ? (d.kind === "CAMPER" ? " · Campistas" : " · Servos") : ""}
                     </option>
                   ))}
               </select>
@@ -599,6 +635,7 @@ export function EventParticipantImportWizard({
                   <div className="event-import-mappings">
                     {batch.headers.map((header, column) => {
                       const item = mapping.find((m) => m.column === column);
+                      const protectedColumn = item?.target.startsWith("camper:");
                       const source = batch.columns?.find(
                         (c) => c.column === column,
                       );
@@ -609,7 +646,7 @@ export function EventParticipantImportWizard({
                           </h3>
                           <p className="event-import-sample">
                             Exemplos:{" "}
-                            {(
+                            {protectedColumn ? "Informação de acesso restrito" : (
                               source?.samples ??
                               batch.rows
                                 .slice(0, 3)
@@ -620,7 +657,7 @@ export function EventParticipantImportWizard({
                           </p>
                           <Field label={`Destino da coluna ${column + 1}`}>
                             <select
-                              disabled={busy || frozen}
+                              disabled={busy || frozen || protectedColumn}
                               value={item?.target ?? ""}
                               onChange={(e) =>
                                 setMapping((current) => [
@@ -719,7 +756,8 @@ export function EventParticipantImportWizard({
                         .filter(
                           (t) =>
                             mapping.some((m) => m.target === t.id) &&
-                            !t.historical,
+                            !t.historical &&
+                            !t.id.startsWith("camper:"),
                         )
                         .map((t) => (
                           <option key={t.id} value={t.id}>
@@ -1043,6 +1081,7 @@ export function EventParticipantImportWizard({
                       aria-label={`Revisar candidatura da linha ${editing.rowNumber}`}
                     >
                       <h3>Linha {editing.rowNumber}</h3>
+                      <CamperDuplicateComparison row={editing} />
                       {(editing.duplicateRows.length > 0 ||
                         editing.candidates.length > 0) && (
                         <ImportDuplicateReferences
@@ -1416,6 +1455,7 @@ export function EventParticipantImportWizard({
                           ? "Já incorporada"
                           : "Ainda não incorporada"}
                       </h3>
+                      <CamperDuplicateComparison row={row} />
                       <ImportDuplicateReferences
                         row={row}
                         organizationId={organizationId}
@@ -1533,7 +1573,7 @@ export function EventParticipantImportWizard({
                       </button>
                     )}
                   </div>
-                  <details>
+                  <details open={batch.campaign.kind === "CAMPER" ? true : undefined}>
                     <summary>Consultar linhas e origens deste lote</summary>
                     <div className="previous-answers">
                       {batch.rows.map((row) => (
@@ -1545,10 +1585,48 @@ export function EventParticipantImportWizard({
                             : row.executionState === "DISCARDED"
                               ? "Descartada"
                               : "Pendente"}
+                          {row.executionState === "IMPORTED" && (row.receiptCount ?? 0) > 0 && (
+                            <>
+                              {" "}·{" "}
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => void run(async () => {
+                                  const result = await api<{saved: number; failed: number}>(
+                                    `${base}/${batch.id}/rows/${row.id}/receipts`,
+                                    { method: "POST" },
+                                  );
+                                  setReceiptResults((current) => ({
+                                    ...current,
+                                    [row.id]: result.failed
+                                      ? `${result.saved} disponíveis e ${result.failed} pendentes. Confira a pasta do Drive e tente novamente.`
+                                      : `${result.saved} comprovante(s) disponível(is) na ficha.`,
+                                  }));
+                                })}
+                              >
+                                Importar comprovantes da linha {row.rowNumber}
+                              </button>
+                              {receiptResults[row.id] && <small role="status">{receiptResults[row.id]}</small>}
+                            </>
+                          )}
                         </p>
                       ))}
                     </div>
                   </details>
+                  {batch.campaign.kind === "CAMPER" && batch.summary.total > batch.pageSize && (
+                    <div className="previous-actions">
+                      <button type="button" className="button outline" disabled={busy || batch.page <= 1}
+                        onClick={() => void navigateImport(() => openBatch(batch.id, batch.page - 1))}>
+                        Anterior
+                      </button>
+                      <span>Página {batch.page}</span>
+                      <button type="button" className="button outline" disabled={busy || batch.page * batch.pageSize >= batch.summary.total}
+                        onClick={() => void navigateImport(() => openBatch(batch.id, batch.page + 1))}>
+                        Próxima
+                      </button>
+                    </div>
+                  )}
                 </section>
               )}
             </>

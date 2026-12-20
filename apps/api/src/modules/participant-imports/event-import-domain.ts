@@ -3,6 +3,7 @@ import { fieldVisible, healthFields, shirtSizes } from "@fac/form-layout";
 import { assert } from "../../core/errors.js";
 import type { FormConfig } from "../events/events.validation.js";
 import { ageAt } from "../registrations/registrations.validation.js";
+import { camperGuardian, camperHealth, camperProtectedTarget } from "./camper-import-fields.js";
 import {
   normalizeName,
   normalizeShirt,
@@ -45,6 +46,8 @@ export type EventImportPayload = {
   emergencyName?: string;
   emergencyPhone?: string;
   emergencyRelationship?: string;
+  guardianName?: string;
+  guardianPhone?: string;
   answers: Record<string, Exclude<ImportValue, null>>;
 };
 export type EventImportNormalizedRow = {
@@ -180,7 +183,7 @@ export async function readImportFile(
   fileName: string,
 ): Promise<ImportSheet[]> {
   assert(bytes.length <= MAX_FILE, 413, "Escolha uma planilha com até 10 MB.");
-  if (/\.xlsx$/i.test(fileName)) return readWorkbook(bytes);
+  if (/\.xlsx$/i.test(fileName)) return readWorkbook(bytes, true);
   assert(/\.csv$/i.test(fileName), 400, "Escolha uma planilha CSV ou XLSX.");
   let source: string;
   try {
@@ -216,6 +219,7 @@ export async function readImportFile(
 export function eventImportCatalog(
   form: FormConfig,
   departments: ImportDepartment[],
+  kind: "VOLUNTEER" | "CAMPER" = "VOLUNTEER",
 ): EventImportTarget[] {
   const base: EventImportTarget[] = [
     { id: "name", label: "Nome completo", type: "text" },
@@ -229,7 +233,7 @@ export function eventImportCatalog(
         value,
         label: value,
       })),
-      hidden: !fieldVisible(form, "VOLUNTEER", "base:shirt"),
+      hidden: !fieldVisible(form, kind, "base:shirt"),
     },
     {
       id: "metadata:submittedAt",
@@ -268,6 +272,16 @@ export function eventImportCatalog(
       historical: true,
     },
   ];
+  if (kind === "CAMPER")
+    base.push(
+      { id: "camper:allergies", label: "Alergias · saúde", type: "text", hidden: true },
+      { id: "camper:medication", label: "Medicação · saúde", type: "text", hidden: true },
+      { id: "camper:condition", label: "Condições · saúde", type: "text", hidden: true },
+      { id: "camper:receipt", label: "Comprovante · armazenamento privado", type: "text", hidden: true },
+      { id: "historical:guardian", label: "Responsável informado no Forms", type: "text", historical: true },
+      { id: "historical:guardianAwareness", label: "Ciência informada no Forms", type: "text", historical: true },
+      { id: "historical:paymentNote", label: "Observação sobre pagamento", type: "text", historical: true },
+    );
   for (const question of form.questions) {
     if (!safeKey(question.id)) continue;
     base.push({
@@ -281,7 +295,7 @@ export function eventImportCatalog(
               .map((dept) => ({ value: dept.id, label: dept.name }))
           : question.options.map((value) => ({ value, label: value })),
       historical: Boolean(question.mustBeTrue),
-      hidden: !fieldVisible(form, "VOLUNTEER", `question:${question.id}`),
+      hidden: !fieldVisible(form, kind, `question:${question.id}`),
       ...(question.exclusiveOption
         ? { exclusiveOption: question.exclusiveOption }
         : {}),
@@ -301,13 +315,16 @@ export function suggestEventMapping(
     const suggestions: [RegExp, string][] = [
       [/^(nome completo|nome)$/, "name"],
       [/nascimento|birth/, "birthDate"],
-      [/^(celular|telefone|whatsapp)/, "phone"],
+      [/^(?:qual seu numero de )?(celular|telefone|whatsapp)/, "phone"],
       [/^sexo/, "question:sexo"],
-      [/^cidade/, "question:cidade"],
+      [/^(?:qual sua )?cidade/, "question:cidade"],
       [/camiseta/, "shirt"],
       [/carimbo|data hora|timestamp/, "metadata:submittedAt"],
-      [/^idade/, "metadata:age"],
-      [/instagram/, "metadata:instagram"],
+      [/^(?:qual sua )?idade/, "metadata:age"],
+      [/instagram|rede social/, "metadata:instagram"],
+      [/^nome e telefone.*responsavel/, "historical:guardian"],
+      [/responsavel.*ciente/, "historical:guardianAwareness"],
+      [/^caso nao efetue seu pagamento/, "historical:paymentNote"],
       [/formacao.*equipe|equipe.*formacao/, "historical:training"],
       [/confirmacao.*inscricao/, "historical:confirmation"],
       [/sacramentos/, "question:sacramentos"],
@@ -321,7 +338,9 @@ export function suggestEventMapping(
     const match = suggestions.find(
       ([pattern, id]) => pattern.test(name) && ids.has(id),
     );
-    if (match) target = match[1];
+    const protectedTarget = camperProtectedTarget(header);
+    if (protectedTarget && ids.has(protectedTarget)) target = protectedTarget;
+    else if (match) target = match[1];
     else
       target =
         catalog.find((item) => canonical(item.label) === name)?.id ?? target;
@@ -358,6 +377,10 @@ export function validateEventMapping(
       422,
       "Confira a associação de todas as colunas.",
     );
+    const protectedTarget = camperProtectedTarget(headers[item.column]);
+    if (protectedTarget && allowed.has(protectedTarget)) {
+      assert(item.target === protectedTarget, 422, "Mantenha a associação dos campos protegidos.");
+    }
     const historical =
       item.target === "historical" ||
       item.target === `historical:${item.column}`;
@@ -470,8 +493,9 @@ export function normalizeEventRow(
   departments: ImportDepartment[],
   eventStartsAt: Date | string,
   overrides: Record<string, ImportValue> = {},
+  kind: "VOLUNTEER" | "CAMPER" = "VOLUNTEER",
 ): EventImportNormalizedRow {
-  const catalog = eventImportCatalog(form, departments);
+  const catalog = eventImportCatalog(form, departments, kind);
   validateEventMapping(mapping, original.headers, catalog);
   const errors: string[] = [],
     warnings: string[] = [],
@@ -496,6 +520,7 @@ export function normalizeEventRow(
       translatedTargets.add(association.target);
     }
     const definition = definitions.get(association.target);
+    if (kind === "CAMPER" && association.target.startsWith("camper:")) continue;
     if (
       association.target.startsWith("historical") ||
       association.target.startsWith("metadata:") ||
@@ -582,7 +607,7 @@ export function normalizeEventRow(
   )
     errors.push("Nascimento posterior ao envio original: confira a data.");
 
-  if (fieldVisible(form, "VOLUNTEER", "base:shirt")) {
+  if (fieldVisible(form, kind, "base:shirt")) {
     const shirt = normalizeShirt(text(values.shirt));
     if (shirt) payload.shirt = shirt;
     else if (text(values.shirt))
@@ -595,7 +620,7 @@ export function normalizeEventRow(
     preferences: string[] = [];
   for (const question of form.questions) {
     const target = `question:${question.id}`;
-    if (!safeKey(question.id) || !fieldVisible(form, "VOLUNTEER", target))
+    if (!safeKey(question.id) || !fieldVisible(form, kind, target))
       continue;
     if (question.mustBeTrue) {
       pending.push(`Confirmar: ${question.label}`);
@@ -710,7 +735,7 @@ export function normalizeEventRow(
       pending.push(`Resposta longa: ${question.label}`);
     else payload.answers[question.id] = raw;
   }
-  if (fieldVisible(form, "VOLUNTEER", "base:photoAssetId"))
+  if (fieldVisible(form, kind, "base:photoAssetId"))
     pending.push("Adicionar foto do participante.");
   for (const [key, label] of [
     ["emergencyName", "Nome do contato de emergência"],
@@ -718,18 +743,23 @@ export function normalizeEventRow(
     ["emergencyRelationship", "Parentesco do contato de emergência"],
     ["availability", "Disponibilidade"],
   ] as const) {
-    if (fieldVisible(form, "VOLUNTEER", `base:${key}`))
+    if (fieldVisible(form, kind, `base:${key}`))
       pending.push(`Informar: ${label}`);
   }
+  const health = kind === "CAMPER" ? camperHealth(original) : {};
   for (const [key, , label] of healthFields) {
-    if (fieldVisible(form, "VOLUNTEER", `health:${key}`))
+    if (!(key in health) && fieldVisible(form, kind, `health:${key}`))
       pending.push(`Responder saúde: ${label}`);
   }
   pending.push("Aceitar os termos atuais da inscrição.");
-  if (eventAge !== null && eventAge < 18 && eventAge >= 0)
-    pending.push(
-      "Informar responsável e obter autorização para menor de idade.",
-    );
+  if (eventAge !== null && eventAge < 18 && eventAge >= 0) {
+    const guardian = kind === "CAMPER" ? camperGuardian(original) : null;
+    if (guardian) {
+      payload.guardianName = guardian.name;
+      payload.guardianPhone = guardian.phone;
+    }
+    pending.push("Informar responsável e obter autorização para menor de idade.");
+  }
   return {
     payload,
     historical,

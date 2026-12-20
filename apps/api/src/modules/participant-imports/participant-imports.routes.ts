@@ -11,6 +11,10 @@ import { EventImportsService } from "./event-imports.service.js";
 import { readImportFile } from "./event-import-domain.js";
 import { RegistrationCorrectionsService } from "../registrations/registration-corrections.service.js";
 import type { ScopedAccessOptions } from "../../core/access-policy.js";
+import { camperReceiptFileIds, camperReceiptRequestId, camperReceiptToken, downloadCamperReceipt } from "./camper-import-receipts.js";
+import { validatePaymentReceipt } from "../registrations/payment-receipt-file.js";
+import { paymentReceiptStorage, type PaymentReceiptStorage } from "../registrations/payment-receipt-storage.js";
+import { PaymentReceiptsService } from "../registrations/payment-receipts.service.js";
 
 export function participantImportsRoutes(
   service: ParticipantImportsService,
@@ -19,9 +23,12 @@ export function participantImportsRoutes(
   limit: RequestHandler,
   prefillLimit: RequestHandler,
   accessOptions?: ScopedAccessOptions,
+  campersEnabled = true,
+  receiptStorage: PaymentReceiptStorage = paymentReceiptStorage,
 ) {
   const r = Router();
-  const events = new EventImportsService(db);
+  const events = new EventImportsService(db, campersEnabled);
+  const receipts = new PaymentReceiptsService(db, receiptStorage, !campersEnabled);
   const organizer = organizationAccess(
     db,
     ["ORGANIZER"],
@@ -29,7 +36,7 @@ export function participantImportsRoutes(
     "import.manage",
     accessOptions,
   );
-  const corrections = new RegistrationCorrectionsService(db, true);
+  const corrections = new RegistrationCorrectionsService(db, !campersEnabled);
   const base = "/organizations/:organizationId/participant-imports";
   r.patch(
     "/organizations/:organizationId/registrations/:registrationId/imported-data",
@@ -44,6 +51,7 @@ export function participantImportsRoutes(
           account(req).id,
           req.body,
           true,
+          req.authorization,
         ),
       ),
   );
@@ -131,6 +139,36 @@ export function participantImportsRoutes(
       ),
     );
   });
+  r.post(
+    `${base}/:importId/rows/:rowId/receipts`,
+    auth,
+    organizer,
+    limit,
+    async (req, res) => {
+      const organizationId = param(req, "organizationId");
+      const { registrationId, references } = await events.receiptSource(
+        organizationId, param(req, "importId"), param(req, "rowId"),
+      );
+      const ids = camperReceiptFileIds(references);
+      assert(ids.length > 0 && ids.length <= 5, 422, "Confira os links de comprovante da resposta.");
+      const scope = { organizationId, registrationId, authorization: req.authorization };
+      const access = await camperReceiptToken(organizationId);
+      const result = await Promise.allSettled(ids.map(async (fileId) => {
+        const file = await downloadCamperReceipt(fileId, access);
+        return receipts.upload(
+          scope,
+          account(req).id,
+          camperReceiptRequestId(fileId),
+          await validatePaymentReceipt(file),
+          "Comprovante enviado pelo Google Forms",
+        );
+      }));
+      res.json({
+        saved: result.filter((outcome) => outcome.status === "fulfilled").length,
+        failed: result.filter((outcome) => outcome.status === "rejected").length,
+      });
+    },
+  );
   r.get(`${base}/:importId`, auth, organizer, async (req, res) => {
     const { page, pageSize } = pageQuery.parse(req.query);
     if (

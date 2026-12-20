@@ -1,5 +1,8 @@
 export const stepIds = ["identification", "photo", "about", "care", "review"];
 export const shirtSizes = Object.freeze([
+  "14",
+  "15",
+  "16",
   "PP",
   "P",
   "M",

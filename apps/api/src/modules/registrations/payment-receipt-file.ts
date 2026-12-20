@@ -52,7 +52,7 @@ async function contentType(body: Buffer): Promise<PaymentReceiptContentType> {
 }
 
 export async function validatePaymentReceipt(
-  file: Express.Multer.File | undefined,
+  file: Pick<Express.Multer.File, "buffer" | "originalname"> | undefined,
 ) {
   assert(
     file && file.buffer.length > 0,

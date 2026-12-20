@@ -143,9 +143,7 @@ export class RegistrationCorrectionsService {
           registration &&
             (!this.volunteersOnly ||
               registration.campaign.kind === "VOLUNTEER") &&
-            (!importedOnly ||
-              (registration.origin === "IMPORT" &&
-                registration.campaign.kind === "VOLUNTEER")),
+            (!importedOnly || registration.origin === "IMPORT"),
           404,
           "Inscrição não encontrada.",
         );

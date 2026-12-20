@@ -460,6 +460,8 @@ export function createApp(
       limit,
       prefillLimit,
       accessOptions,
+      !volunteersOnly,
+      dependencies.receiptStorage,
     ),
   );
   app.use("/api/v1", eventAttendanceRoutes(eventAttendance, auth, limit));

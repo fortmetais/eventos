@@ -187,7 +187,7 @@ function cellText(value: ExcelJS.CellValue): string {
   }
   return String(value);
 }
-export async function readWorkbook(bytes: Buffer) {
+export async function readWorkbook(bytes: Buffer, preserveSubmissionTime = false) {
   checkArchive(bytes);
   const workbook = new ExcelJS.Workbook();
   try {
@@ -204,7 +204,18 @@ export async function readWorkbook(bytes: Buffer) {
     const rows: { rowNumber: number; cells: string[] }[] = [];
     sheet.eachRow((row, number) => {
       if (number === 1) return;
-      const cells = headers.map((_, i) => cellText(row.getCell(i + 1).value));
+      const cells = headers.map((header, i) => {
+        const value = row.getCell(i + 1).value;
+        if (
+          preserveSubmissionTime &&
+          value instanceof Date &&
+          /^(carimbo de data|data do envio|timestamp)/.test(normalizeName(header))
+        ) {
+          // Excel stores a local calendar value without a zone. FAC uses Brasília.
+          return value.toISOString().replace(/Z$/, "-03:00");
+        }
+        return cellText(value);
+      });
       assert(
         cells.every((c) => c.length <= 20000),
         413,

@@ -159,6 +159,8 @@ beforeEach(() => {
     .mockImplementation(
       async (path: string, options?: ApiRequestOptions) => {
         if (path === `${base}/event`) return structuredClone(batch);
+        if (path === `${base}/batch/rows/row/receipts` && options?.method === "POST")
+          return { saved: 1, failed: 0 };
         if (path === "/organizations/org/registrations/native")
           return {
             id: "native",
@@ -278,6 +280,33 @@ function view(initialBatchId?: string, meta = metadata) {
 }
 
 describe("Assistente de candidaturas importadas", () => {
+  it("compara campos divergentes e copia comprovantes após incorporar campistas", async () => {
+    batch.state = "CONFIRMED";
+    batch.step = 6;
+    batch.campaign.kind = "CAMPER";
+    const row = batch.rows[0];
+    row.executionState = "IMPORTED";
+    row.registrationId = "campista";
+    row.receiptCount = 1;
+    row.duplicateRows = [3];
+    row.comparisonOriginal = row.original;
+    row.relatedRows = [{
+      id: "row2",
+      rowNumber: 3,
+      payload: row.payload,
+      executionState: "PENDING",
+      original: { headers: row.original.headers, cells: [...row.original.cells.slice(0, 4), "@outra-resposta"] },
+      receiptCount: 0,
+    }];
+    view("batch");
+    fireEvent.click(await screen.findByRole("button", { name: "Importar comprovantes da linha 2" }));
+    expect(await screen.findByText("1 comprovante(s) disponível(is) na ficha.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Continuar para etapa 7" }));
+    const compare = await screen.findByText("Comparar linhas 2 e 3");
+    fireEvent.click(compare);
+    expect(screen.getByText("@outra-resposta")).toBeVisible();
+    expect(mocks.api).toHaveBeenCalledWith(`${base}/batch/rows/row/receipts`, { method: "POST" });
+  });
   it("mostra a linha correspondente e a candidatura mesmo ao escolher criar uma pessoa distinta", async () => {
     batch.step = 4;
     batch.state = "REVIEW";

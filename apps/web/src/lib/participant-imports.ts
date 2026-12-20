@@ -86,6 +86,7 @@ export type EventImportRule = {
 };
 export type EventImportDestination = {
   campaignId: string;
+  kind?: "VOLUNTEER" | "CAMPER";
   eventId: string;
   eventName: string;
   eventStatus: string;
@@ -113,10 +114,14 @@ export type EventImportRow = {
   warnings: string[];
   pending: string[];
   duplicateRows: number[];
+  receiptCount?: number;
+  comparisonOriginal?: OriginalAnswers;
   relatedRows?: {
     id: string;
     rowNumber: number;
     payload: EventImportRow["payload"];
+    original?: OriginalAnswers;
+    receiptCount?: number;
     executionState: EventImportRow["executionState"];
     registrationId?: string | null;
     distinctReason?: string | null;
@@ -153,6 +158,7 @@ export type EventImportBatch = {
   sheet: string;
   campaign: {
     id: string;
+    kind?: "VOLUNTEER" | "CAMPER";
     event: { id: string; slug?: string | null; name: string; startsAt: string };
   };
   formVersionId: string;

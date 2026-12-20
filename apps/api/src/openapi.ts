@@ -550,7 +550,7 @@ const operations: Operation[] = [
   {
     method: "post",
     path: "/organizations/{organizationId}/participant-imports/event",
-    summary: "Salvar CSV/XLSX para campanha de servos e versão publicada",
+    summary: "Salvar CSV/XLSX para campanha de servos ou campistas e versão publicada",
     security: "account",
     multipart: true,
   },
@@ -559,6 +559,12 @@ const operations: Operation[] = [
     path: "/organizations/{organizationId}/participant-imports/{importId}/settings",
     summary:
       "Salvar associações, equivalências e etapa com revisão concorrente",
+    security: "account",
+  },
+  {
+    method: "post",
+    path: "/organizations/{organizationId}/participant-imports/{importId}/rows/{rowId}/receipts",
+    summary: "Copiar ao armazenamento privado os comprovantes de uma resposta de campista incorporada",
     security: "account",
   },
   {
