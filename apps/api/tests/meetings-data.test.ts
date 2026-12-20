@@ -277,8 +277,14 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         code: "P2002",
       });
       await expect(
-        db.team.delete({ where: { id: additional.id } }),
-      ).rejects.toMatchObject({ code: "P2003" });
+        db.$executeRaw`DELETE FROM eventos.equipes WHERE equipe_id = ${additional.id}::uuid`,
+      ).rejects.toMatchObject({
+        code: "P2010",
+        meta: {
+          code: expect.stringMatching(/^(23001|23503)$/),
+          message: expect.stringContaining("departamentos_reuniao_departamento_fk"),
+        },
+      });
       expect(
         await db.meetingDepartment.findMany({
           where: { meetingId: meeting.id },
