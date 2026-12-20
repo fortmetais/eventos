@@ -1,0 +1,20 @@
+name: Conferir execução manual do FAC
+
+on:
+  push:
+    branches: [codex/validacao-automatica-fac]
+    paths: [".github/workflows/conferir-execucao-manual.yml"]
+
+permissions:
+  actions: write
+
+jobs:
+  executar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Disparar validação completa na branch principal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run validacao-completa.yml --ref main
