@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, expect } from "@playwright/test";
 import { defaultLayout } from "@fac/form-layout";
+import sharp from "sharp";
 
 // Interface real, dados fictícios e rede interceptada. Nunca usa a base de produção.
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
@@ -13,7 +14,13 @@ const orgId = id(1),
   campaignId = id(3),
   teamId = id(4),
   invitationId = id(5),
-  draftId = id(6);
+  draftId = id(6),
+  photoId = id(11);
+const photoPng = await sharp({
+  create: { width: 120, height: 120, channels: 3, background: "#6553c7" },
+})
+  .png()
+  .toBuffer();
 const base = `/api/v1/organizations/${orgId}/campaigns/${campaignId}/registration-invitations`;
 const organization = {
   id: orgId,
@@ -76,6 +83,7 @@ mkdirSync(".local/screenshots", { recursive: true });
 try {
   for (const width of [1536, 390, 320])
     for (const kind of ["VOLUNTEER", "CAMPER"]) {
+      const showPhoto = width === 1536;
       const label = kind === "CAMPER" ? "Equipe" : "Departamento";
       const team = {
         id: teamId,
@@ -102,6 +110,7 @@ try {
             "base:birthDate",
             "base:termsAccepted",
             "base:guardian",
+            ...(showPhoto ? ["base:photoAssetId"] : []),
           ].includes(field.key);
       const form = {
         id: id(9),
@@ -324,7 +333,26 @@ try {
             }
             return json(draft());
           }
+          if (url.pathname === `/api/v1/public/drafts/${draftId}/photo`) {
+            assert.equal(showPhoto, true);
+            assert.equal(method, "POST");
+            assert.equal(request.headers()["x-draft-token"], state.token);
+            return json({ id: photoId, url: `${target}/fixture-photo.png` }, 201);
+          }
+          if (
+            url.pathname === `/api/v1/public/drafts/${draftId}/photos/${photoId}`
+          ) {
+            assert.equal(request.headers()["x-draft-token"], state.token);
+            return json({ url: `${target}/fixture-photo.png` });
+          }
+          if (url.pathname === "/fixture-photo.png") {
+            return route.fulfill({ contentType: "image/png", body: photoPng });
+          }
           if (url.pathname === `/api/v1/public/drafts/${draftId}/submit`) {
+            assert.equal(
+              state.payload.photoAssetId,
+              showPhoto ? photoId : undefined,
+            );
             state.submitted = true;
             state.writes++;
             state.item.status = "COMPLETED";
@@ -413,6 +441,40 @@ try {
       await participant.page
         .getByRole("button", { name: "Continuar", exact: true })
         .click();
+      if (showPhoto) {
+        const photoArea = participant.page.getByRole("group", {
+          name: "Área para colar foto",
+        });
+        await photoArea.click();
+        await expect(photoArea).toBeFocused();
+        try {
+          await participant.page.evaluate(async (bytes) => {
+            const png = new Blob([new Uint8Array(bytes)], { type: "image/png" });
+            await navigator.clipboard.write([
+              new ClipboardItem({ "image/png": png }),
+            ]);
+          }, Array.from(photoPng));
+          await photoArea.press("ControlOrMeta+v");
+          await participant.page
+            .getByRole("button", { name: "Usar esta foto" })
+            .click();
+        } finally {
+          await participant.page.evaluate(
+            (link) => navigator.clipboard.writeText(link),
+            personalLink,
+          );
+        }
+        await expect(
+          participant.page.getByRole("button", { name: "Trocar foto" }),
+        ).toBeVisible();
+        await participant.page
+          .getByRole("button", { name: "Continuar", exact: true })
+          .click();
+      } else {
+        await expect(
+          participant.page.getByRole("group", { name: "Área para colar foto" }),
+        ).toHaveCount(0);
+      }
       await participant.page
         .getByRole("checkbox", { name: /Li e aceito/ })
         .check();

@@ -1077,10 +1077,11 @@ export function Registration() {
             </p>
           </>
         )}
-        {step === 1 && !config.layout && (
+        {step === 1 && !config.layout && visible("base:photoAssetId") && (
           <>
             {errors.photoAssetId && <Notice>{errors.photoAssetId}</Notice>}
             <PhotoPicker
+              allowClipboardPaste
               endpoint={`/public/drafts/${credential.id}/photo`}
               draftToken={credential.token}
               photoEndpoint={

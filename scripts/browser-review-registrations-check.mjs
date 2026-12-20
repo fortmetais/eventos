@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { chromium, expect, webkit } from "@playwright/test";
 import sharp from "sharp";
+import { pastePhoto } from "./lib/browser-photo-paste.mjs";
 
 // React real e serviços fictícios: nenhuma conexão com dados ou mensageria reais.
 const target = process.env.PREVIEW_URL ?? "http://127.0.0.1:5174";
@@ -1932,8 +1933,11 @@ try {
         fullPage: true,
       });
       async function editPhoto(name) {
-        const row = rows.find((item) => item.person.name === name);
+        const row = [...rows, ...camperRows].find(
+          (item) => item.person.name === name,
+        );
         const before = { status: row.status, team: row.team };
+        const previousVersion = row.photo.version;
         await page
           .getByRole("button", {
             name: `${row.photo.available ? "Trocar" : "Adicionar"} foto de ${name}`,
@@ -1944,21 +1948,27 @@ try {
           name: `Foto de ${name}`,
           exact: true,
         });
-        await dialog
-          .getByLabel("Arquivo da foto de identificação")
-          .setInputFiles({
-            name: "foto-ficticia.png",
-            mimeType: "image/png",
-            buffer: photoImage,
-          });
+        if (mobile) {
+          await dialog
+            .getByLabel("Arquivo da foto de identificação")
+            .setInputFiles({
+              name: "foto-ficticia.png",
+              mimeType: "image/png",
+              buffer: photoImage,
+            });
+        } else {
+          await pastePhoto(dialog, photoImage);
+        }
         await expect(
           dialog.getByRole("button", { name: "Usar esta foto" }),
         ).toBeEnabled();
+        assert.equal(row.photo.version, previousVersion);
         await page.screenshot({
           path: `.local/screenshots/review-photo-editor-${screenLabel}.png`,
         });
         await dialog.getByRole("button", { name: "Usar esta foto" }).click();
         await expect(dialog).toBeHidden();
+        assert.notEqual(row.photo.version, previousVersion);
         await expect(
           page.getByRole("button", {
             name: `Trocar foto de ${name}`,
@@ -3748,6 +3758,7 @@ try {
         }),
       });
       await expect(camperRow).toBeVisible();
+      await editPhoto("Campista Ana");
       assert.equal(
         new URL(page.url()).searchParams.get("campaign"),
         camperCampaignId,

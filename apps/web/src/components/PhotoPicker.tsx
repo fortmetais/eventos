@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useRef,
   useState,
+  type ClipboardEvent,
   type Ref,
 } from "react";
 import { Camera, ImagePlus, Check, LoaderCircle } from "lucide-react";
@@ -25,6 +26,7 @@ export function PhotoPicker({
   onPendingChange,
   uploadedMessage = "Foto enviada.",
   disabled = false,
+  allowClipboardPaste = false,
 }: {
   ref?: Ref<PhotoPickerHandle>;
   endpoint: string;
@@ -36,6 +38,7 @@ export function PhotoPicker({
   onPendingChange?: (pending: boolean) => void;
   uploadedMessage?: string;
   disabled?: boolean;
+  allowClipboardPaste?: boolean;
 }) {
   const [preview, setPreview] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -189,6 +192,21 @@ export function PhotoPicker({
     setUnreadableFile(null);
     setFile(next);
   }
+  function pastePhoto(event: ClipboardEvent<HTMLDivElement>) {
+    const { files, items } = event.clipboardData;
+    const image =
+      Array.from(files).find((entry) => entry.type.startsWith("image/")) ??
+      Array.from(items)
+        .find((entry) => entry.kind === "file" && entry.type.startsWith("image/"))
+        ?.getAsFile();
+    if (!image) {
+      setInfo("");
+      setError("Copie uma imagem ou use o botão para escolher um arquivo.");
+      return;
+    }
+    event.preventDefault();
+    select(image);
+  }
   async function upload(): Promise<boolean> {
     if (uploadRequest.current) return uploadRequest.current;
     if (cameraOpen || capturing) {
@@ -242,6 +260,8 @@ export function PhotoPicker({
     }
   }
   const shown = preview || currentUrl;
+  const canPaste = allowClipboardPaste && !disabled && !busy && !cameraOpen;
+  const pasteHintId = `${inputId}-paste-hint`;
   return (
     <div className="photo-picker">
       {error && <Notice>{error}</Notice>}
@@ -284,7 +304,14 @@ export function PhotoPicker({
           </div>
         </section>
       )}
-      <div className="photo-preview">
+      <div
+        className="photo-preview"
+        tabIndex={canPaste ? 0 : undefined}
+        role={canPaste ? "group" : undefined}
+        aria-label={canPaste ? "Área para colar foto" : undefined}
+        aria-describedby={canPaste ? pasteHintId : undefined}
+        onPaste={canPaste ? pastePhoto : undefined}
+      >
         {!preview && photoEndpoint ? (
           <SignedPhoto
             endpoint={photoEndpoint}
@@ -336,6 +363,12 @@ export function PhotoPicker({
           <ImagePlus size={42} />
         )}
       </div>
+      {canPaste && (
+        <p id={pasteHintId} className="muted photo-paste-hint">
+          Selecione a prévia e pressione <kbd>Ctrl+V</kbd> (ou <kbd>⌘V</kbd> no
+          Mac) para colar uma imagem.
+        </p>
+      )}
       {file && !cameraOpen ? (
         <>
           <p className="muted">Ajuste o enquadramento do seu rosto.</p>

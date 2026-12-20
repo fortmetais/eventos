@@ -1996,6 +1996,7 @@ export function ReviewRegistrations() {
       )}
       {photoEditor?.context === context && tab === "inscricoes" && (
         <ParticipantPhotoEditor
+          allowClipboardPaste
           name={photoEditor.registration.person.name}
           photo={photoEditor.registration.photo}
           endpoint={`/organizations/${organizationId}/registrations/${photoEditor.registration.id}/photo`}

@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { chromium } from "@playwright/test";
 import sharp from "sharp";
 import ExcelJS from "exceljs";
+import { pastePhoto } from "./lib/browser-photo-paste.mjs";
 import { normalized } from "../apps/api/dist/modules/participant-imports/workbook.js";
 import { camperTemplate } from "../apps/api/dist/modules/events/camper-template.js";
 import { formSchema } from "../apps/api/dist/modules/events/events.validation.js";
@@ -485,6 +486,7 @@ try {
             "CAMPER",
           );
           assert.equal(payload.answers.estado, "PR");
+          assert.equal(payload.photoAssetId, photoId);
           assert.equal(payload.answers.aceite_orientacoes, true);
           assert.equal(payload.answers.observacoes, undefined);
           assert.equal(health.hasAllergies, true);
@@ -643,9 +645,13 @@ try {
       .getByLabel("Estado onde mora", { exact: false })
       .selectOption("PR");
     await continuing();
-    await visitor
-      .getByLabel("Arquivo da foto de identificação")
-      .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
+    if (mobile) {
+      await visitor
+        .getByLabel("Arquivo da foto de identificação")
+        .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: png });
+    } else {
+      await pastePhoto(visitor, png);
+    }
     await visitor.getByRole("button", { name: "Usar esta foto" }).click();
     await continuing();
     await visitor

@@ -37,8 +37,23 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const picker = (uploaded = vi.fn()) =>
-  render(<PhotoPicker endpoint="/me/photo" onUploaded={uploaded} />);
+const picker = (uploaded = vi.fn(), allowClipboardPaste = false) =>
+  render(
+    <PhotoPicker
+      endpoint="/me/photo"
+      onUploaded={uploaded}
+      allowClipboardPaste={allowClipboardPaste}
+    />,
+  );
+
+async function loadPreview() {
+  const photo = await screen.findByRole("img");
+  Object.defineProperties(photo, {
+    naturalWidth: { value: 640 },
+    naturalHeight: { value: 480 },
+  });
+  fireEvent.load(photo);
+}
 
 describe("Foto pela câmera", () => {
   it("solicita apenas vídeo ao clicar e libera a câmera ao cancelar", async () => {
@@ -111,12 +126,7 @@ describe("Foto pela câmera", () => {
     );
     expect(stop).toHaveBeenCalledOnce();
     expect(mocks.api).not.toHaveBeenCalled();
-    const photo = await screen.findByRole("img");
-    Object.defineProperties(photo, {
-      naturalWidth: { value: 640 },
-      naturalHeight: { value: 480 },
-    });
-    fireEvent.load(photo);
+    await loadPreview();
     await userEvent.click(
       screen.getByRole("button", { name: "Usar esta foto" }),
     );
@@ -128,5 +138,98 @@ describe("Foto pela câmera", () => {
       top: 0,
       size: 1,
     });
+  });
+});
+
+describe("Foto pela área de transferência", () => {
+  it("carrega a prévia sem enviar e usa o recorte ao confirmar", async () => {
+    const uploaded = vi.fn();
+    mocks.api.mockResolvedValue({ id: "photo-id", url: "/photo.jpg" });
+    picker(uploaded, true);
+    const photo = new File(["photo"], "screenshot.png", { type: "image/png" });
+    fireEvent.paste(screen.getByRole("group", { name: "Área para colar foto" }), {
+      clipboardData: {
+        files: [],
+        items: [{ kind: "file", type: photo.type, getAsFile: () => photo }],
+      },
+    });
+    expect(mocks.api).not.toHaveBeenCalled();
+    await loadPreview();
+    fireEvent.change(screen.getByRole("slider", { name: "Aproximar foto" }), {
+      target: { value: "2" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Usar esta foto" }));
+    expect(uploaded).toHaveBeenCalledWith("photo-id", "/photo.jpg");
+    const form = mocks.api.mock.calls[0][1].body as FormData;
+    expect((form.get("photo") as File).name).toBe("screenshot.png");
+    expect(JSON.parse(form.get("crop") as string)).toEqual({
+      left: 0.3125,
+      top: 0.25,
+      size: 0.5,
+    });
+  });
+
+  it("mantém a foto atual ao descartar uma imagem colada", async () => {
+    render(
+      <PhotoPicker
+        endpoint="/me/photo"
+        currentUrl="/foto-atual.jpg"
+        onUploaded={vi.fn()}
+        allowClipboardPaste
+      />,
+    );
+    fireEvent.paste(screen.getByRole("group", { name: "Área para colar foto" }), {
+      clipboardData: {
+        files: [new File(["photo"], "nova.webp", { type: "image/webp" })],
+        items: [],
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Descartar foto" }));
+    expect(screen.getByRole("img")).toHaveAttribute("src", "/foto-atual.jpg");
+    expect(mocks.api).not.toHaveBeenCalled();
+  });
+
+  it("permite colar texto normalmente nos outros campos da ficha", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <input aria-label="Nome completo" />
+        <PhotoPicker
+          endpoint="/me/photo"
+          onUploaded={vi.fn()}
+          allowClipboardPaste
+        />
+      </>,
+    );
+    const name = screen.getByRole("textbox", { name: "Nome completo" });
+    await user.click(name);
+    await user.paste("Participante de teste");
+    expect(name).toHaveValue("Participante de teste");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["sem imagem", undefined, "Copie uma imagem ou use o botão"],
+    [
+      "GIF",
+      new File(["gif"], "foto.gif", { type: "image/gif" }),
+      "Escolha uma foto JPEG, PNG ou WebP.",
+    ],
+    [
+      "acima do limite",
+      new File([new Uint8Array(10 * 1024 * 1024 + 1)], "foto.jpg", {
+        type: "image/jpeg",
+      }),
+      "A foto deve ter até 10 MB.",
+    ],
+  ])("orienta como prosseguir com uma colagem %s", (_reason, file, message) => {
+    picker(vi.fn(), true);
+    fireEvent.paste(screen.getByRole("group", { name: "Área para colar foto" }), {
+      clipboardData: { files: file ? [file] : [], items: [] },
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByRole("button", { name: "Escolher foto" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Usar esta foto" })).toBeNull();
+    expect(mocks.api).not.toHaveBeenCalled();
   });
 });

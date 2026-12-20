@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import sharp from "sharp";
 import { fieldCatalog } from "@fac/form-layout";
+import { pastePhoto } from "./lib/browser-photo-paste.mjs";
 import {
   volunteerTemplate,
   volunteerTeams,
@@ -238,6 +239,8 @@ async function fixtures(context) {
       if (method === "OPTIONS") return route.fulfill({ status: 204, headers });
       if (path.endsWith("/user")) return json(route, user, 200, headers);
     }
+    if (path === "/api/v1/platform-info")
+      return json(route, { name: "FAC", supportEmail: "", supportPhone: null });
     if (path === "/api/v1/config")
       return json(route, {
         supabaseUrl: `https://${authHost}`,
@@ -599,12 +602,9 @@ try {
   await admin.keyboard.press("Space");
   await admin.keyboard.press("ArrowUp");
   await admin.keyboard.press("Escape");
-  await admin.waitForTimeout(350);
-  assert.deepEqual(
-    await order(),
-    beforeCancel,
-    "Escape deve cancelar a alteração.",
-  );
+  await expect
+    .poll(order, { message: "Escape deve cancelar a alteração." })
+    .toEqual(beforeCancel);
   // O mesmo notebook recebe eventos de toque reais, com ativação prolongada.
   await emailHandle.scrollIntoViewIfNeeded();
   const touchFrom = await emailHandle.boundingBox();
@@ -761,10 +761,10 @@ try {
   const next = () =>
     visitor.getByRole("button", { name: "Continuar", exact: true }).click();
   await next();
-  await visitor
-    .locator('input[type="file"]')
-    .last()
-    .setInputFiles({ name: "foto.png", mimeType: "image/png", buffer: png });
+  const uploadsBeforePaste = photoUploads;
+  await pastePhoto(visitor, png);
+  await loadedPhoto(visitor, "Prévia da foto de identificação");
+  assert.equal(photoUploads, uploadsBeforePaste);
   await visitor.getByRole("button", { name: "Usar esta foto" }).click();
   await visitor.getByRole("button", { name: "Trocar foto" }).waitFor();
   const initialPhoto = await loadedPhoto(
@@ -1023,7 +1023,10 @@ try {
   assert.equal(decisionNotice.confirmedAt, null);
   await visitor.getByRole("button", { name: "Vou participar" }).click();
   await visitor
-    .getByRole("heading", { name: "Você informou que vai participar!" })
+    .getByText(
+      "Você informou que vai participar. Sua vaga aguarda a validação dos requisitos.",
+      { exact: true },
+    )
     .waitFor();
   assert(
     await visitor.evaluate(

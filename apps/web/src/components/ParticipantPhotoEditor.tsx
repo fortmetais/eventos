@@ -7,12 +7,14 @@ export function ParticipantPhotoEditor({
   name,
   photo,
   endpoint,
+  allowClipboardPaste,
   onClose,
   onSaved,
 }: {
   name: string;
   photo?: { available: boolean; version: string };
   endpoint: string;
+  allowClipboardPaste?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -32,6 +34,7 @@ export function ParticipantPhotoEditor({
         listas de presença.
       </p>
       <PhotoPicker
+        allowClipboardPaste={allowClipboardPaste}
         endpoint={`${endpoint}?version=${encodeURIComponent(photo?.version ?? "none")}`}
         photoEndpoint={photo?.available ? endpoint : undefined}
         onPendingChange={setPending}

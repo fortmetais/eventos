@@ -167,7 +167,7 @@ export function RegistrationFields({
           ) : (
             <>
               {errors.photoAssetId && <Notice>{errors.photoAssetId}</Notice>}
-              {photo && <PhotoPicker {...photo} />}
+              {photo && <PhotoPicker {...photo} allowClipboardPaste />}
             </>
           );
         } else if (key === "guardian") {

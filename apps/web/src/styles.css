@@ -1253,6 +1253,16 @@ svg {
   height: 100%;
   object-fit: cover;
 }
+.photo-preview[tabindex="0"] {
+  margin-bottom: 8px;
+}
+.photo-preview[tabindex="0"]:focus {
+  outline: 3px solid #a299ea;
+  outline-offset: 3px;
+}
+.photo-paste-hint {
+  margin: 0 0 16px;
+}
 .signed-photo-status {
   display: flex;
   flex-direction: column;
