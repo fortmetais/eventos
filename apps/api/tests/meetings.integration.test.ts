@@ -1536,6 +1536,14 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
     const row = joint.attendees.find(
       (a: { name: string }) => a.name === "Pessoa importada",
     );
+    const notes = "Observação registrada antes da troca.";
+    const marked = (
+      await request(app)
+        .patch(`${target}/attendees/${row.id}`)
+        .set(as("general"))
+        .send({ revision: row.revision, presence: "PRESENT", notes })
+        .expect(200)
+    ).body;
     await db.registration.update({
       where: { id: imported },
       data: { teamId: angels },
@@ -1544,13 +1552,24 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       await request(app)
         .post(`${target}/lifecycle`)
         .set(as("general"))
-        .send({ revision: joint.meeting.revision, action: "complete" })
+        .send({ revision: marked.meeting.revision, action: "complete" })
         .expect(200)
     ).body;
-    expect(
-      closed.attendees.find((a: { id: string }) => a.id === row.id)
-        .departmentId,
-    ).toBe(angels);
+    const archivedAttendance = {
+      id: row.id,
+      departmentId: angels,
+      presence: "PRESENT",
+      notes,
+    };
+    expect(closed.attendees).toContainEqual(
+      expect.objectContaining(archivedAttendance),
+    );
+    const readRosterSnapshot = () =>
+      db.meetingAttendee.findMany({
+        where: { meetingId: joint.meeting.id },
+        orderBy: { id: "asc" },
+      });
+    const closedRoster = await readRosterSnapshot();
     await db.registration.update({
       where: { id: imported },
       data: { teamId: kitchen },
@@ -1559,10 +1578,11 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
       await request(app).post(`${target}/sync`).set(as("general")).expect(200)
     ).body;
     expect(frozen.meeting.revision).toBe(closed.meeting.revision);
-    expect(
-      frozen.attendees.find((a: { id: string }) => a.id === row.id)
-        .departmentId,
-    ).toBe(angels);
+    expect(frozen.meeting.counts).toEqual(closed.meeting.counts);
+    expect(frozen.attendees).toContainEqual(
+      expect.objectContaining(archivedAttendance),
+    );
+    expect(await readRosterSnapshot()).toEqual(closedRoster);
     await expect(
       db.meetingAttendee.update({
         where: { id: row.id },
@@ -1576,10 +1596,12 @@ const url = process.env.TEST_MEETINGS_DATABASE_URL;
         .send({ revision: closed.meeting.revision, action: "reopen" })
         .expect(200)
     ).body;
-    expect(
-      reopened.attendees.find((a: { id: string }) => a.id === row.id)
-        .departmentId,
-    ).toBe(kitchen);
+    expect(reopened.attendees).toContainEqual(
+      expect.objectContaining({
+        ...archivedAttendance,
+        departmentId: kitchen,
+      }),
+    );
   });
 
   it("sincronizações concorrentes são idempotentes e não permitem consultar outra organização", async () => {

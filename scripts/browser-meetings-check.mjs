@@ -957,7 +957,19 @@ try {
       fabio.getByRole("button", { name: "Presente", exact: true }),
     ).toBeEnabled();
     await capture("chamada");
-    // A change received from another tab must move the existing row and keep its marking.
+    const transferNote = "Observação registrada antes da troca.";
+    const transferNoteLabel = `Observação de ${candidates[1].name}`;
+    await fabio.locator("summary").click();
+    await fabio.getByLabel(transferNoteLabel).fill(transferNote);
+    await fabio
+      .getByRole("button", { name: "Salvar observação", exact: true })
+      .click();
+    await expect(
+      page.getByText(`Observação de ${candidates[1].name} salva.`, {
+        exact: true,
+      }),
+    ).toBeVisible();
+    // Move the fixture on the server while the meeting stays open in the browser.
     const livePerson = state.meetings[0].attendees.find(
       (person) => person.name === candidates[1].name,
     );
@@ -967,12 +979,20 @@ try {
     livePerson.groupLabel = "COZINHA";
     state.meetings[0].meeting.revision += 1;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const movedAttendance = kitchen.getByRole("article", {
+      name: candidates[1].name,
+      exact: true,
+    });
+    await expect(movedAttendance).toBeVisible();
+    await expect(fabio).toHaveCount(1);
     await expect(
-      kitchen.getByRole("article", { name: candidates[1].name, exact: true }),
-    ).toBeVisible();
-    await expect(
-      fabio.getByRole("button", { name: "Ausente", exact: true }),
+      movedAttendance.getByRole("button", { name: "Ausente", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    const movedNote = movedAttendance.getByLabel(transferNoteLabel);
+    if (!(await movedNote.isVisible())) {
+      await movedAttendance.locator("summary").click();
+    }
+    await expect(movedNote).toHaveValue(transferNote);
     await expect(
       secretary.getByRole("article", { name: candidates[1].name, exact: true }),
     ).toHaveCount(0);
@@ -1108,6 +1128,25 @@ try {
     await expect(
       julia.getByRole("button", { name: "Presente", exact: true }),
     ).toBeDisabled();
+    await refresh();
+    const closedAttendance = secretary.getByRole("article", {
+      name: candidates[1].name,
+      exact: true,
+    });
+    await expect(closedAttendance).toBeVisible();
+    await expect(fabio).toHaveCount(1);
+    const closedPresence = closedAttendance.getByRole("button", {
+      name: "Presente",
+      exact: true,
+    });
+    await expect(closedPresence).toHaveAttribute("aria-pressed", "true");
+    await expect(closedPresence).toBeDisabled();
+    const closedNote = closedAttendance.getByLabel(transferNoteLabel);
+    if (!(await closedNote.isVisible())) {
+      await closedAttendance.locator("summary").click();
+    }
+    await expect(closedNote).toHaveValue(transferNote);
+    await expect(closedNote).not.toBeEditable();
     await capture("concluida");
     await page
       .getByRole("button", { name: "Reabrir reunião", exact: true })
@@ -1193,7 +1232,7 @@ try {
     assert.equal(state.attendanceRequests.at(-1).name, "rolagem 55");
     assert.deepEqual(failures, []);
     console.log(
-      `Reuniões ${width}px: galeria, criação, edição, chamada por departamento, rolagem e filtros, atualização, conclusão, reabertura e conflito aprovados.`,
+      `Reuniões ${width}px: galeria, criação, edição, troca de departamento com presença e observação, lista concluída, rolagem e filtros, atualização, conclusão, reabertura e conflito aprovados.`,
     );
     await context.close();
   }
