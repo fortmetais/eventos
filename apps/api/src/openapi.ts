@@ -585,10 +585,27 @@ const operations: Operation[] = [
     method: "get",
     path: "/organizations/{organizationId}/campaigns/{campaignId}/registrations-without-email",
     summary:
-      "Listar inscrições de servos sem e-mail no alcance de edição de contato, com busca por nome ou protocolo e paginação.",
+      "Listar inscrições de servos sem e-mail no alcance de edição de contato, com busca por nome ou protocolo e filtros de situação e departamento antes da paginação.",
     security: "account",
-    query: ["q", "page", "pageSize"],
+    query: ["q", "status", "teamId", "page", "pageSize"],
+    querySchemas: {
+      status: { type: "string", enum: ["APPROVED", "REJECTED", "CANCELLED"] },
+      teamId: {
+        oneOf: [
+          { type: "string", format: "uuid" },
+          { type: "string", enum: ["unassigned"] },
+        ],
+      },
+    },
     response: "RegistrationsWithoutEmail",
+  },
+  {
+    method: "get",
+    path: "/organizations/{organizationId}/campaigns/{campaignId}/registrations-without-email/departments",
+    summary:
+      "Listar departamentos com acesso à edição de e-mail e indicar se fichas sem departamento podem ser filtradas.",
+    security: "account",
+    response: "RegistrationEmailDepartments",
   },
   {
     method: "patch",
@@ -2179,6 +2196,16 @@ const schemas = {
       pageSize: { type: "integer", minimum: 1, maximum: 100 },
     },
     ["items", "total", "page", "pageSize"],
+  ),
+  RegistrationEmailDepartments: object(
+    {
+      departments: {
+        type: "array",
+        items: object({ id: uuid, name: string }, ["id", "name"]),
+      },
+      canFilterUnassigned: { type: "boolean" },
+    },
+    ["departments", "canFilterUnassigned"],
   ),
   RegistrationCorrection: object(
     {

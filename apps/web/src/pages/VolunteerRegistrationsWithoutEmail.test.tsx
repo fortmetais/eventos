@@ -58,8 +58,16 @@ const another = {
 };
 const listPath =
   "/organizations/org/campaigns/volunteer/registrations-without-email";
+const departmentsPath = `${listPath}/departments`;
 const editPath = "/organizations/org/registrations/ana/contact-email";
 const canonicalSearch = "?evento=fac-2027&campaign=volunteer";
+const secretary = { id: "secretaria", name: "SECRETARIA" };
+const kitchen = { id: "cozinha", name: "COZINHA" };
+const fullDepartmentFilters = {
+  departments: [secretary, kitchen],
+  canFilterUnassigned: true,
+};
+let departmentFilters = fullDepartmentFilters;
 
 function CurrentSearch() {
   return <output aria-label="Parâmetros da URL">{useLocation().search}</output>;
@@ -89,8 +97,10 @@ beforeEach(() => {
   mocks.api.mockReset();
   mocks.authorization = undefined;
   mocks.role = "ORGANIZER";
+  departmentFilters = fullDepartmentFilters;
   mocks.api.mockImplementation(async (path: string) => {
     if (path === "/organizations/org/events") return [event];
+    if (path === departmentsPath) return departmentFilters;
     if (path.startsWith(`${listPath}?`)) return { items: [], total: 0 };
     throw new Error(`Requisição inesperada a ${path}`);
   });
@@ -167,11 +177,96 @@ describe("Servos sem e-mail", () => {
     ]);
   });
 
+  it("aplica busca, situação e departamento juntos e limpa os filtros sem trocar de campanha", async () => {
+    const user = userEvent.setup();
+    showPage();
+
+    await screen.findByRole("option", { name: "SECRETARIA" });
+    await user.type(
+      screen.getByRole("searchbox", { name: "Pesquisar servo" }),
+      "INS-ANA",
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Situação" }),
+      "APPROVED",
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Departamento" }),
+      secretary.id,
+    );
+    await user.click(screen.getByRole("button", { name: "Filtrar" }));
+
+    const filters = `q=INS-ANA&status=APPROVED&teamId=${secretary.id}`;
+    await waitFor(() => {
+      expect(mocks.api).toHaveBeenCalledWith(
+        `${listPath}?${filters}&page=1&pageSize=50`,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+    expect(screen.getByLabelText("Parâmetros da URL")).toHaveTextContent(
+      `${canonicalSearch}&${filters}`,
+    );
+    expect(
+      screen.getByRole("searchbox", { name: "Pesquisar servo" }),
+    ).toHaveValue("INS-ANA");
+    expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue(
+      "APPROVED",
+    );
+    expect(screen.getByRole("combobox", { name: "Departamento" })).toHaveValue(
+      secretary.id,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Limpar filtros" }));
+    await waitFor(() => {
+      expect(mocks.api.mock.calls.at(-1)?.[0]).toBe(
+        `${listPath}?page=1&pageSize=50`,
+      );
+    });
+    expect(screen.getByLabelText("Parâmetros da URL").textContent).toBe(
+      canonicalSearch,
+    );
+    expect(
+      screen.getByRole("searchbox", { name: "Pesquisar servo" }),
+    ).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Situação" })).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Departamento" })).toHaveValue(
+      "",
+    );
+  });
+
+  it("oferece somente os departamentos que a API libera para a coordenação", async () => {
+    mocks.authorization = {
+      roleLabel: "Coordenação de departamento",
+      scopedRole: "DEPARTMENT_COORDINATOR",
+      permissions: [],
+      eventPermissions: { event: ["registration.contactEmail.edit"] },
+      visibleEventIds: ["event"],
+      departmentIds: [secretary.id],
+      camperTeamIds: [],
+      canManageAccess: false,
+    };
+    departmentFilters = {
+      departments: [secretary],
+      canFilterUnassigned: false,
+    };
+    showPage(`${canonicalSearch}&teamId=${secretary.id}`);
+
+    await screen.findByRole("option", { name: "SECRETARIA" });
+    const department = screen.getByRole("combobox", { name: "Departamento" });
+    expect(department).toHaveValue(secretary.id);
+    expect(
+      within(department)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["Todos os departamentos", "SECRETARIA"]);
+  });
+
   it("salva o contato, atualiza a lista e conserva o e-mail digitado em outra linha", async () => {
     const user = userEvent.setup();
     let items = [registration, another];
     mocks.api.mockImplementation(async (path: string) => {
       if (path === "/organizations/org/events") return [event];
+      if (path === departmentsPath) return departmentFilters;
       if (path.startsWith(`${listPath}?`))
         return { items, total: items.length };
       if (path === editPath) {

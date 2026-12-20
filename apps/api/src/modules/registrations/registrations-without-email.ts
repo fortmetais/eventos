@@ -9,7 +9,7 @@ import {
   type OrganizationAuthorization,
 } from "../../core/access-policy.js";
 import { assert } from "../../core/errors.js";
-import { pageQuery } from "../../core/security.js";
+import { id, pageQuery } from "../../core/security.js";
 import { registrationContactEmailSql } from "./registration-contact-email.js";
 import {
   normalizeNameSql,
@@ -19,6 +19,8 @@ import {
 
 const listQuery = pageQuery.extend({
   q: z.string().trim().max(120).optional(),
+  status: z.enum(["APPROVED", "REJECTED", "CANCELLED"]).optional(),
+  teamId: z.union([id, z.literal("unassigned")]).optional(),
 });
 
 type RegistrationWithoutEmail = {
@@ -37,7 +39,7 @@ const registrationStatusSql = Prisma.sql`CASE r.situacao::text ${Prisma.join(
   " ",
 )} END`;
 
-function departmentFilter(
+function editableDepartmentIds(
   eventId: string,
   authorization: OrganizationAuthorization | undefined,
 ) {
@@ -48,24 +50,19 @@ function departmentFilter(
     authorization.organizer ||
     authorization.generalEventIds.includes(eventId)
   )
-    return Prisma.empty;
+    return undefined;
 
-  const departments = authorization.departmentScopes
+  return authorization.departmentScopes
     .filter((department) => department.eventId === eventId)
-    .map((department) => Prisma.sql`${department.id}::uuid`);
-  return departments.length
-    ? Prisma.sql`AND r.equipe_id IN (${Prisma.join(departments)})`
-    : Prisma.sql`AND FALSE`;
+    .map((department) => department.id);
 }
 
-export async function listRegistrationsWithoutEmail(
+async function requireVolunteerCampaign(
   db: PrismaClient,
   organizationId: string,
   campaignId: string,
-  input: unknown,
   authorization: OrganizationAuthorization | undefined,
 ) {
-  const { page, pageSize, q } = listQuery.parse(input);
   const campaign = await db.campaign.findFirst({
     where: {
       id: campaignId,
@@ -80,26 +77,80 @@ export async function listRegistrationsWithoutEmail(
     "registration.contactEmail.edit",
     campaign.eventId,
   );
+  return campaign;
+}
+
+export async function listRegistrationEmailDepartments(
+  db: PrismaClient,
+  organizationId: string,
+  campaignId: string,
+  authorization: OrganizationAuthorization | undefined,
+) {
+  const { eventId } = await requireVolunteerCampaign(
+    db,
+    organizationId,
+    campaignId,
+    authorization,
+  );
+  const departmentIds = editableDepartmentIds(eventId, authorization);
+  const departments = await db.team.findMany({
+    where: { eventId, ...(departmentIds ? { id: { in: departmentIds } } : {}) },
+    select: { id: true, name: true },
+    orderBy: { name: "asc" },
+  });
+  return { departments, canFilterUnassigned: departmentIds === undefined };
+}
+
+export async function listRegistrationsWithoutEmail(
+  db: PrismaClient,
+  organizationId: string,
+  campaignId: string,
+  input: unknown,
+  authorization: OrganizationAuthorization | undefined,
+) {
+  const { page, pageSize, q, status, teamId } = listQuery.parse(input);
+  const { eventId } = await requireVolunteerCampaign(
+    db,
+    organizationId,
+    campaignId,
+    authorization,
+  );
+  const departmentIds = editableDepartmentIds(eventId, authorization);
 
   const normalizedName = normalizeNameSql(Prisma.sql`p.nome`);
   const search = q ? normalizeSearch(q) : "";
-  const searchFilter = search
-    ? Prisma.sql`AND (strpos(${normalizedName}, ${search}) > 0 OR strpos(lower(r.protocolo), ${search}) > 0)`
-    : Prisma.empty;
+  const filters: Prisma.Sql[] = [];
+  if (departmentIds)
+    filters.push(
+      departmentIds.length
+        ? Prisma.sql`AND r.equipe_id IN (${Prisma.join(departmentIds.map((departmentId) => Prisma.sql`${departmentId}::uuid`))})`
+        : Prisma.sql`AND FALSE`,
+    );
+  if (search)
+    filters.push(
+      Prisma.sql`AND (strpos(${normalizedName}, ${search}) > 0 OR strpos(lower(r.protocolo), ${search}) > 0)`,
+    );
+  if (status)
+    filters.push(Prisma.sql`AND r.situacao::text = ${storedStatus[status]}`);
+  if (teamId)
+    filters.push(
+      teamId === "unassigned"
+        ? Prisma.sql`AND r.equipe_id IS NULL`
+        : Prisma.sql`AND r.equipe_id = ${teamId}::uuid`,
+    );
   const matchingRegistrations = Prisma.sql`
     FROM inscricoes.inscricoes r
     JOIN pessoas.pessoas p ON p.pessoa_id = r.pessoa_id AND p.organizacao_id = ${organizationId}::uuid
     WHERE r.campanha_id = ${campaignId}::uuid
       AND coalesce(${registrationContactEmailSql}, '') ~ '^[[:space:]]*$'
-      ${departmentFilter(campaign.eventId, authorization)}
-      ${searchFilter}`;
+      ${filters.length ? Prisma.join(filters, " ") : Prisma.empty}`;
   const [items, [count]] = await db.$transaction(
     [
       db.$queryRaw<RegistrationWithoutEmail[]>`
         SELECT r.inscricao_id AS id, p.nome AS name, r.protocolo AS protocol,
           ${registrationStatusSql} AS status,
           (SELECT d.nome FROM eventos.equipes d WHERE d.equipe_id = r.equipe_id
-            AND d.evento_id = ${campaign.eventId}::uuid) AS "teamName",
+            AND d.evento_id = ${eventId}::uuid) AS "teamName",
           r.atualizado_em AS "updatedAt"
         ${matchingRegistrations}
         ORDER BY ${normalizedName}, r.inscricao_id

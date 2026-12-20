@@ -925,9 +925,12 @@ describe("Leitura compatível do histórico de correções", () => {
         .expect(403);
     });
 
-    it("lista apenas fichas de servos editáveis sem contato e retira a ficha após salvar o e-mail", async () => {
+    it("lista e filtra fichas editáveis de servos sem contato e retira a ficha após salvar o e-mail", async () => {
       const department = await db.team.create({
         data: { eventId, name: "Departamento de conferência de contatos" },
+      });
+      const otherDepartment = await db.team.create({
+        data: { eventId, name: "Departamento fora da coordenação de contatos" },
       });
       const coordinator = await candidate("IMPORT");
       await db.registration.update({
@@ -964,8 +967,16 @@ describe("Leitura compatível do histórico de correções", () => {
           },
         ],
       });
+      await db.membership.create({
+        data: {
+          organizationId: org,
+          accountId: users.emailListDepartment.id,
+          role: "SECRETARY",
+        },
+      });
       const emptyContact = await candidate("IMPORT", {
         snapshot: { name: "Ágata - Conferência de contatos", contactEmail: "" },
+        status: "APPROVED",
       });
       const assigned = await db.registration.update({
         where: { id: emptyContact.id },
@@ -973,6 +984,7 @@ describe("Leitura compatível do histórico de correções", () => {
       });
       const noEmail = await candidate("PUBLIC_FORM", {
         snapshot: { name: "Bruna - Conferência de contatos", email: null },
+        status: "CANCELLED",
       });
       await db.person.update({
         where: { id: noEmail.personId },
@@ -985,20 +997,58 @@ describe("Leitura compatível do histórico de correções", () => {
         where: { id: inheritedEmail.id },
         data: { teamId: department.id },
       });
+      const otherApproved = await candidate("IMPORT", {
+        snapshot: { name: "Dora - Conferência de contatos", contactEmail: "" },
+        status: "APPROVED",
+      });
+      const outOfScope = await candidate("IMPORT", {
+        snapshot: {
+          name: "Eduarda - Conferência de contatos",
+          contactEmail: "",
+        },
+        status: "APPROVED",
+      });
+      await db.registration.update({
+        where: { id: otherApproved.id },
+        data: { teamId: department.id },
+      });
+      await db.registration.update({
+        where: { id: outOfScope.id },
+        data: { teamId: otherDepartment.id },
+      });
+      const rejected = await candidate("IMPORT", {
+        snapshot: { name: "Ester - Conferência de contatos", contactEmail: "" },
+        status: "REJECTED",
+      });
       const listPath = (selected = campaignId, organizationId = org) =>
         `/api/v1/organizations/${organizationId}/campaigns/${selected}/registrations-without-email`;
-      const list = (who: string, page = 1) =>
+      const list = (who: string, page = 1, filters = {}) =>
         request(scopedApp)
           .get(listPath())
           .set(auth(who))
-          .query({ q: "conferencia de contatos", pageSize: 1, page });
+          .query({
+            q: "conferencia de contatos",
+            pageSize: 1,
+            page,
+            ...filters,
+          });
+      const departments = (who: string) =>
+        request(scopedApp).get(`${listPath()}/departments`).set(auth(who));
 
       await request(scopedApp).get(listPath()).expect(401);
       await list("secretary").expect(403);
+      await departments("secretary").expect(403);
       await request(scopedApp)
         .get(listPath(campaignId, otherOrg))
         .set(auth("admin"))
         .expect(404);
+      const editableGroups = await departments("emailListDepartment").expect(
+        200,
+      );
+      expect(editableGroups.body).toEqual({
+        departments: [{ id: department.id, name: department.name }],
+        canFilterUnassigned: false,
+      });
 
       const deptResult = await list("emailListDepartment").expect(200);
       expect(deptResult.body).toEqual({
@@ -1007,12 +1057,12 @@ describe("Leitura compatível do histórico de correções", () => {
             id: assigned.id,
             name: emptyContact.person.name,
             protocol: assigned.protocol,
-            status: "RECEIVED",
+            status: "APPROVED",
             teamName: department.name,
             updatedAt: assigned.updatedAt.toISOString(),
           },
         ],
-        total: 1,
+        total: 2,
         page: 1,
         pageSize: 1,
       });
@@ -1020,18 +1070,55 @@ describe("Leitura compatível do histórico de correções", () => {
         const result = await list(who, 2).expect(200);
         expect(result.body).toMatchObject({
           items: [{ id: noEmail.id, teamName: null }],
-          total: 2,
+          total: 5,
           page: 2,
           pageSize: 1,
         });
       }
+      const allGroups = await departments("emailListGeneral").expect(200);
+      expect(allGroups.body).toMatchObject({
+        departments: expect.arrayContaining([
+          { id: otherDepartment.id, name: otherDepartment.name },
+        ]),
+        canFilterUnassigned: true,
+      });
+      const combined = await list("emailListGeneral", 2, {
+        status: "APPROVED",
+        teamId: department.id,
+      }).expect(200);
+      expect(combined.body).toMatchObject({
+        items: [{ id: otherApproved.id }],
+        total: 2,
+        page: 2,
+      });
+      for (const [status, participant] of [
+        ["REJECTED", rejected],
+        ["CANCELLED", noEmail],
+      ] as const) {
+        const unassigned = await list("organizer", 1, {
+          status,
+          teamId: "unassigned",
+        }).expect(200);
+        expect(unassigned.body).toMatchObject({
+          items: [{ id: participant.id }],
+          total: 1,
+        });
+      }
+      for (const teamId of [otherDepartment.id, "unassigned"]) {
+        const unavailable = await list("emailListDepartment", 1, {
+          teamId,
+        }).expect(200);
+        expect(unavailable.body).toMatchObject({ items: [], total: 0 });
+      }
+      await list("organizer", 1, { status: "RECEIVED" }).expect(422);
+      await list("organizer", 1, { teamId: "invalid" }).expect(422);
       await request(scopedApp)
         .patch(
           `/api/v1/organizations/${org}/registrations/${noEmail.id}/contact-email`,
         )
         .set(auth("emailListDepartment"))
         .send({ email: "fora@corrections.test", updatedAt: noEmail.updatedAt })
-        .expect(404);
+        .expect(403);
       await request(scopedApp)
         .patch(
           `/api/v1/organizations/${org}/registrations/${assigned.id}/contact-email`,
@@ -1042,7 +1129,9 @@ describe("Leitura compatível do histórico de correções", () => {
       expect((await audit(assigned.id)).map(({ actorId }) => actorId)).toEqual([
         users.emailListDepartment.id,
       ]);
-      const completed = await list("emailListDepartment").expect(200);
+      const completed = await list("emailListDepartment", 1, {
+        q: "agata",
+      }).expect(200);
       expect(completed.body).toEqual({
         items: [],
         total: 0,
