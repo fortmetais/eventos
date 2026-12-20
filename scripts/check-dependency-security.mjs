@@ -13,8 +13,8 @@ export const securityFloors = Object.freeze({
   glob: "14.0.6",
   "ip-address": "10.7.4",
   multer: "2.5.0",
-  // GHSA-2rr7-3r8j-j22f and GHSA-7j7x-qp4q-rwj3 affect <= 10.6.6.
-  nodemailer: "10.6.7",
+  // GHSA-wwx8-gmvg-m95h and GHSA-f2c2-38w6-2hm2 affect 10.x through 10.6.7.
+  nodemailer: "10.6.8",
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
   rolldown: "1.2.18",
@@ -22,7 +22,8 @@ export const securityFloors = Object.freeze({
   semver: "7.8.6",
   unzipper: "0.12.5",
   vite: "8.3.7",
-  ws: "8.23.2",
+  // GHSA-8862-65x6-997w and GHSA-25qv-j4h4-x525 affect 8.x before 8.23.4.
+  ws: "8.23.4",
   zod: "4.6.6",
 });
 

@@ -27,6 +27,7 @@ import {
 const temporaryRoot = resolve(tmpdir());
 const directory = mkdtempSync(join(temporaryRoot, "fac-dependency-security-"));
 const root = pathToFileURL(directory + "/");
+const vulnerableNodemailerVersions = ["10.6.5", "10.6.6", "10.6.7"];
 after(() => {
   const target = resolve(directory);
   assert.equal(dirname(target), temporaryRoot);
@@ -76,13 +77,14 @@ for (const [name, version] of [
   ["multer", "2.4.0"],
   ["nodemailer", "10.1.3"],
   ["nodemailer", "10.6.4"],
-  ["nodemailer", "10.6.5"],
-  ["nodemailer", "10.6.6"],
+  ...vulnerableNodemailerVersions.map((version) => ["nodemailer", version]),
   ["semver", "7.8.5"],
   ["unzipper", "0.10.14"],
   ["unzipper", "0.12.3"],
   ["unzipper", "0.12.4"],
   ["ws", "8.23.0"],
+  ["ws", "8.23.2"],
+  ["ws", "8.23.3"],
   ["zod", "3.25.76"],
 ])
   test(`recusa ${name} ${version} no lockfile`, () => {
@@ -117,14 +119,14 @@ test("recusa instalação antiga mesmo quando o lockfile está corrigido", () =>
   assert.throws(() => verify(data), /express-rate-limit instalado está abaixo/);
 });
 
-for (const version of ["10.6.5", "10.6.6"])
+for (const version of vulnerableNodemailerVersions)
   test(`recusa nodemailer ${version} instalado com lockfile corrigido`, () => {
     const data = fixture();
     data.installed.nodemailer.version = version;
     assert.throws(() => verify(data), /nodemailer instalado está abaixo/);
   });
 
-for (const version of ["10.6.5", "10.6.6"])
+for (const version of vulnerableNodemailerVersions)
   test(`recusa nodemailer ${version} aninhado no lockfile com pacote principal corrigido`, () => {
     const data = fixture();
     data.lock.packages["apps/api/node_modules/parent/node_modules/nodemailer"] =
@@ -263,7 +265,7 @@ test("bloqueia cópia instalada aninhada antiga com lockfile e pacote principal 
   );
 });
 
-for (const version of ["10.6.5", "10.6.6"])
+for (const version of vulnerableNodemailerVersions)
   test(`bloqueia cópia física aninhada de nodemailer ${version} mesmo com lockfile corrigido`, () => {
     const data = installedFixture();
     const path = "apps/api/node_modules/parent/node_modules/nodemailer";
@@ -279,6 +281,7 @@ for (const [name, version] of [
   ["vite", "8.3.6"],
   ["rolldown", "1.2.16"],
   ["semver", "7.8.5"],
+  ["ws", "8.23.3"],
 ])
   test(`bloqueia cópia física vulnerável de ${name} mesmo com lockfile corrigido`, () => {
     const data = installedFixture();
