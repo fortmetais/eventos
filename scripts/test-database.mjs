@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,17 +50,24 @@ try {
     "--encoding=UTF8",
     "--locale=C",
   ]);
-  run(binary("pg_ctl"), [
-    "-D",
-    data,
-    "-l",
-    join(data, "server.log"),
-    "-o",
-    `-p ${port} -h 127.0.0.1 -c fsync=off -c synchronous_commit=off`,
-    "-w",
-    "start",
-  ]);
-  started = true;
+  const log = join(data, "server.log");
+  const socketOptions = windows ? "" : " -c unix_socket_directories=";
+  try {
+    run(binary("pg_ctl"), [
+      "-D",
+      data,
+      "-l",
+      log,
+      "-o",
+      `-p ${port} -h 127.0.0.1 -c fsync=off -c synchronous_commit=off${socketOptions}`,
+      "-w",
+      "start",
+    ]);
+    started = true;
+  } catch (error) {
+    if (existsSync(log)) console.error(readFileSync(log, "utf8"));
+    throw error;
+  }
   run(binary("psql"), [
     "-h",
     "127.0.0.1",

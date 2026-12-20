@@ -71,8 +71,10 @@ jobs:
           npm ci --include=dev
           npm exec --offline -- playwright install --with-deps chromium
 
-      - name: Compilar interface
-        run: npm run build -w @fac/web
+      - name: Gerar Prisma Client e compilar a aplicação
+        run: |
+          npm run db:generate
+          npm run build
 
       - name: Testar importação, ficha de campistas e seleção de comprovante
         run: node scripts/browser-validation.mjs
