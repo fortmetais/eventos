@@ -2,8 +2,9 @@ name: Validação completa do FAC
 
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/validacao-automatica-fac]
+  schedule:
+    - cron: "15 6 * * *"
+      timezone: America/Sao_Paulo
 
 permissions:
   contents: read
