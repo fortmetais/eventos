@@ -7,7 +7,9 @@ export async function pastePhoto(scope, png) {
     }
     const clipboardData = new DataTransfer();
     clipboardData.items.add(
-      new File([new Uint8Array(bytes)], "foto-colada.png", { type: "image/png" }),
+      new File([new Uint8Array(bytes)], "foto-colada.png", {
+        type: "image/png",
+      }),
     );
     area.dispatchEvent(
       new ClipboardEvent("paste", {
