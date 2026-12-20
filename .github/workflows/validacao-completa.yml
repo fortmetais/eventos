@@ -1,0 +1,116 @@
+name: Validação completa do FAC
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/validacao-automatica-fac]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fac-validacao-completa
+  cancel-in-progress: false
+
+jobs:
+  banco:
+    name: API e interface com PostgreSQL descartável
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Instalar dependências e gerar Prisma Client
+        run: |
+          npm install --global npm@11.19.0
+          npm ci --include=dev
+          npm run db:generate
+
+      - name: Disponibilizar binários do PostgreSQL
+        run: |
+          pg_bin="$(pg_config --bindir 2>/dev/null || true)"
+          if [[ -z "$pg_bin" || ! -x "$pg_bin/initdb" ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends postgresql
+            pg_bin="$(pg_config --bindir)"
+          fi
+          test -x "$pg_bin/initdb"
+          test -x "$pg_bin/pg_ctl"
+          test -x "$pg_bin/psql"
+          printf 'PG_BIN=%s\n' "$pg_bin" >> "$GITHUB_ENV"
+
+      - name: Testar com banco isolado
+        run: npm run test:database
+
+  navegador:
+    name: Chromium em computador e celular simulado
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Instalar dependências
+        run: |
+          npm install --global npm@11.19.0
+          npm ci --include=dev
+          npm exec --offline -- playwright install --with-deps chromium
+
+      - name: Compilar interface
+        run: npm run build -w @fac/web
+
+      - name: Testar importação, ficha de campistas e seleção de comprovante
+        run: node scripts/browser-validation.mjs
+
+  avisar:
+    name: Avisar sobre falha da validação
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [banco, navegador]
+    if: ${{ always() && (needs.banco.result == 'failure' || needs.navegador.result == 'failure') }}
+    permissions:
+      issues: write
+
+    steps:
+      - name: Registrar falha e notificar o responsável pelo repositório
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DB_RESULT: ${{ needs.banco.result }}
+          BROWSER_RESULT: ${{ needs.navegador.result }}
+        run: |
+          titulo='Falha na validação completa do FAC'
+          execucao="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          repo_api="repos/$GH_REPO/issues"
+          arquivo="$(mktemp)"
+          trap 'rm -f "$arquivo"' EXIT
+
+          {
+            printf '@%s A validação completa do FAC encontrou uma falha.\n\n' "$GITHUB_REPOSITORY_OWNER"
+            printf -- '- [Execução %s](%s)\n' "$GITHUB_RUN_NUMBER" "$execucao"
+            printf -- '- Commit %s\n- PostgreSQL %s\n- Navegador %s\n' "$GITHUB_SHA" "$DB_RESULT" "$BROWSER_RESULT"
+          } > "$arquivo"
+
+          issue="$(gh api --paginate "$repo_api?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Falha na validação completa do FAC") | .number' \
+            | awk 'NR == 1 { print }')"
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body-file "$arquivo"
+          else
+            gh issue create --title "$titulo" --body-file "$arquivo" --assignee "$GITHUB_REPOSITORY_OWNER"
+          fi
