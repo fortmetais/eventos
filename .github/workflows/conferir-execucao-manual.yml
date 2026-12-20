@@ -1,4 +1,5 @@
 name: Conferir execução manual do FAC
+run-name: Conferir validação da troca de equipe e do fechamento
 
 on:
   push:
