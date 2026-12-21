@@ -1,4 +1,9 @@
 export const stepIds = ["identification", "photo", "about", "care", "review"];
+export const participantImportSexOptions = Object.freeze([
+  "Masculino",
+  "Feminino",
+  "Outro",
+]);
 export const shirtSizes = Object.freeze([
   "14",
   "15",

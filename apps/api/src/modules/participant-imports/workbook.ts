@@ -1,5 +1,5 @@
 import ExcelJS from "exceljs";
-import { shirtSizes } from "@fac/form-layout";
+import { participantImportSexOptions, shirtSizes } from "@fac/form-layout";
 import { z } from "zod";
 import { assert, AppError } from "../../core/errors.js";
 
@@ -99,8 +99,8 @@ export function normalized(values: Values) {
       "Camiseta preservada, mas não sugerida: opção fora do formulário.",
     );
   const sex =
-    ["Masculino", "Feminino"].find(
-      (s) => normalizeName(s) === normalizeName(values.sex),
+    participantImportSexOptions.find(
+      (option) => normalizeName(option) === normalizeName(values.sex),
     ) ?? "";
   if (values.sex.trim() && !sex)
     warnings.push("Sexo preservado, mas não sugerido: opção desconhecida.");

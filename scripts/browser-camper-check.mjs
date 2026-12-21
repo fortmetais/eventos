@@ -78,16 +78,14 @@ importSheet.addRow([
   "Nascimento",
   "Celular",
   "Cidade",
-  "Sexo",
   "Camiseta",
   "Paróquia",
 ]);
 importSheet.addRow([
   "Maria Teste",
-  "2000-01-01",
+  "2000-02-18",
   "123",
   "Loanda",
-  "Feminino",
   "G",
   "Resposta reservada",
 ]);
@@ -102,10 +100,10 @@ try {
       rowNumber: 2,
       values: {
         name: "Maria Teste",
-        birthDate: "2000-01-01",
+        birthDate: "2000-02-18",
         phone: "123",
         city: "Loanda",
-        sex: "Feminino",
+        sex: "",
         shirt: "G",
       },
       original: { headers: ["Paróquia"], cells: ["Resposta reservada"] },
@@ -393,7 +391,6 @@ try {
                     "Nascimento",
                     "Celular",
                     "Cidade",
-                    "Sexo",
                     "Camiseta",
                     "Paróquia",
                   ],
@@ -403,8 +400,8 @@ try {
                     birthDate: 1,
                     phone: 2,
                     city: 3,
-                    sex: 4,
-                    shirt: 5,
+                    sex: null,
+                    shirt: 4,
                   },
                 },
               ],
@@ -415,7 +412,10 @@ try {
           }
           if (path.endsWith(`/rows/${rowId}`)) {
             const body = req.postDataJSON();
-            assert.deepEqual(normalized(body.values).errors, []);
+            const reviewed = normalized(body.values);
+            assert.deepEqual(reviewed.errors, []);
+            assert.equal(reviewed.birth, "2000-02-29");
+            assert.equal(reviewed.sex, "Outro");
             assert.equal(body.decision, "KEEP");
             importRow.values = body.values;
             importRow.pending = false;
@@ -586,6 +586,12 @@ try {
     );
     await admin.getByRole("button", { name: "Revisar linha 2" }).click();
     const editor = admin.getByRole("region", { name: "Revisar linha 2" });
+    const birthDate = editor.getByLabel("Data de nascimento", { exact: true });
+    assert.equal(await birthDate.inputValue(), "18/02/2000");
+    await birthDate.fill("29/02/2000");
+    const sex = editor.getByRole("combobox", { name: "Sexo", exact: true });
+    assert.equal(await sex.inputValue(), "");
+    await sex.selectOption("Outro");
     await editor.getByLabel("Celular", { exact: true }).fill("44999999999");
     await editor.getByLabel("Decisão para esta linha").selectOption("KEEP");
     await editor.getByRole("button", { name: "Salvar revisão" }).click();

@@ -247,7 +247,12 @@ const url = process.env.TEST_IMPORT_DATABASE_URL;
           .send({
             values:
               row.rowNumber === 4
-                ? { ...row.values, phone: "44888888888" }
+                ? {
+                    ...row.values,
+                    birthDate: "29/02/2000",
+                    phone: "44888888888",
+                    sex: "Outro",
+                  }
                 : row.values,
             decision: row.rowNumber === 3 ? "DISCARD" : "KEEP",
             replaceId: null,
@@ -283,6 +288,12 @@ const url = process.env.TEST_IMPORT_DATABASE_URL;
       expect(
         await db.previousParticipant.count({ where: { organizationId: org } }),
       ).toBe(2);
+      expect(
+        await db.previousParticipant.findFirstOrThrow({
+          where: { organizationId: org, normalizedName: "ana teste" },
+          select: { birthDate: true, sex: true },
+        }),
+      ).toEqual({ birthDate: new Date("2000-02-29"), sex: "Outro" });
       expect(await db.registration.count()).toBe(before);
       profileId = (
         await db.previousParticipant.findFirstOrThrow({

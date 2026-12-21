@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import { participantImportSexOptions } from "@fac/form-layout";
 import { api } from "../lib/api";
 import { useOrganization } from "./Organization";
 import { Field, Notice, PageHeading } from "../components/ui";
@@ -8,6 +9,7 @@ import { EventParticipantImportWizard } from "../components/EventParticipantImpo
 import {
   importFields,
   importLabels,
+  type ImportField,
   type ImportMapping,
   type ImportRow,
   type ImportBatch,
@@ -29,6 +31,14 @@ const decisions = {
   REPLACE: "Atualizar cadastro existente",
   PENDING: "Aguardando revisão",
 };
+function formatBirthDate(value: string) {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const brazilian = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(value.trim());
+  return brazilian
+    ? `${brazilian[1].padStart(2, "0")}/${brazilian[2].padStart(2, "0")}/${brazilian[3]}`
+    : value;
+}
 function Original({ answers }: { answers: OriginalAnswers }) {
   return (
     <dl className="previous-answers">
@@ -77,6 +87,17 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
   } | null>(null);
   const [detail, setDetail] = useState<PreviousParticipant | null>(null);
   const sheet = sheets.find((s) => s.name === sheetName);
+  const importedSex = editing?.values.sex?.trim() ?? "";
+  const standardSex = participantImportSexOptions.find(
+    (option) => option.toLowerCase() === importedSex.toLowerCase(),
+  );
+  function updateReviewValue(field: ImportField, value: string) {
+    setEditing((current) =>
+      current
+        ? { ...current, values: { ...current.values, [field]: value } }
+        : current,
+    );
+  }
   async function refresh() {
     setMetadata(await api<Metadata>(base));
   }
@@ -462,25 +483,41 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                       <Field
                         key={field}
                         label={importLabels[field]}
-                        hint={
-                          field === "birthDate"
-                            ? "AAAA-MM-DD ou DD/MM/AAAA"
-                            : undefined
-                        }
+                        hint={field === "birthDate" ? "DD/MM/AAAA" : undefined}
                       >
-                        <input
-                          value={editing.values[field]}
-                          disabled={busy || batch.state === "CONFIRMED"}
-                          onChange={(e) =>
-                            setEditing({
-                              ...editing,
-                              values: {
-                                ...editing.values,
-                                [field]: e.target.value,
-                              },
-                            })
-                          }
-                        />
+                        {field === "sex" ? (
+                          <select
+                            value={standardSex ?? importedSex}
+                            disabled={busy || batch.state === "CONFIRMED"}
+                            onChange={(e) =>
+                              updateReviewValue(field, e.target.value)
+                            }
+                          >
+                            <option value="">Não informado</option>
+                            {participantImportSexOptions.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
+                              </option>
+                            ))}
+                            {importedSex && !standardSex && (
+                              <option value={importedSex} disabled>
+                                Valor importado ({importedSex})
+                              </option>
+                            )}
+                          </select>
+                        ) : (
+                          <input
+                            value={
+                              field === "birthDate"
+                                ? formatBirthDate(editing.values[field])
+                                : editing.values[field]
+                            }
+                            disabled={busy || batch.state === "CONFIRMED"}
+                            onChange={(e) =>
+                              updateReviewValue(field, e.target.value)
+                            }
+                          />
+                        )}
                       </Field>
                     ))}
                   </div>
@@ -525,7 +562,8 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                             <option value="">Selecione um cadastro</option>
                             {editing.candidates.map((p) => (
                               <option value={p.id} key={p.id}>
-                                {p.name} · {p.birthDate} · {p.phone}
+                                {p.name} · {formatBirthDate(p.birthDate)} ·{" "}
+                                {p.phone}
                               </option>
                             ))}
                           </select>

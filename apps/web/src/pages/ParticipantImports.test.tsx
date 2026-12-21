@@ -26,10 +26,10 @@ vi.mock("./Organization", () => ({
 const base = "/organizations/org/participant-imports";
 const values = {
   name: "Maria Teste",
-  birthDate: "2000-01-01",
+  birthDate: "2000-02-18",
   phone: "123",
   city: "Loanda",
-  sex: "Feminino",
+  sex: "",
   shirt: "G",
 };
 let batch: ImportBatch;
@@ -144,6 +144,19 @@ describe("Importação pelo painel", () => {
     ).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Revisar linha 2" }));
     const editor = screen.getByRole("region", { name: "Revisar linha 2" });
+    const birthDate = within(editor).getByLabelText("Data de nascimento");
+    expect(birthDate).toHaveValue("18/02/2000");
+    fireEvent.change(birthDate, { target: { value: "29/02/2000" } });
+    const sex = within(editor).getByRole("combobox", { name: "Sexo" });
+    expect(sex).toHaveValue("");
+    const sexOptions = within(sex).getAllByRole("option");
+    expect(sexOptions.map((option) => option.textContent)).toEqual([
+      "Não informado",
+      "Masculino",
+      "Feminino",
+      "Outro",
+    ]);
+    fireEvent.change(sex, { target: { value: "Outro" } });
     fireEvent.change(within(editor).getByLabelText("Celular"), {
       target: { value: "44999999999" },
     });
@@ -169,7 +182,12 @@ describe("Importação pelo painel", () => {
       base + "/batch/rows/row",
       expect.objectContaining({
         body: {
-          values: { ...values, phone: "44999999999" },
+          values: {
+            ...values,
+            birthDate: "29/02/2000",
+            phone: "44999999999",
+            sex: "Outro",
+          },
           decision: "KEEP",
           replaceId: null,
         },
