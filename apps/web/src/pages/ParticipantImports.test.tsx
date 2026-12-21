@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   role: "ORGANIZER",
   ready: true,
+  rejectReview: false,
 }));
 vi.mock("../lib/api", () => ({ api: mocks.api }));
 vi.mock("./Organization", () => ({
@@ -36,6 +37,7 @@ let batch: ImportBatch;
 beforeEach(() => {
   mocks.role = "ORGANIZER";
   mocks.ready = true;
+  mocks.rejectReview = false;
   batch = {
     id: "batch",
     fileName: "antigos.xlsx",
@@ -100,6 +102,8 @@ beforeEach(() => {
         if (path === base + "/preview" || path.startsWith(base + "/batch?"))
           return structuredClone(batch);
         if (path === base + "/batch/rows/row") {
+          if (mocks.rejectReview)
+            throw new Error("Não foi possível salvar a revisão.");
           const body = options?.body as Pick<ImportRow, "values" | "decision">;
           batch.rows[0].values = body.values;
           batch.rows[0].decision = body.decision;
@@ -143,7 +147,7 @@ describe("Importação pelo painel", () => {
       await screen.findByRole("button", { name: "Confirmar importação" }),
     ).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Revisar linha 2" }));
-    const editor = screen.getByRole("region", { name: "Revisar linha 2" });
+    const editor = screen.getByRole("dialog", { name: "Revisar linha 2" });
     const birthDate = within(editor).getByLabelText("Data de nascimento");
     expect(birthDate).toHaveValue("18/02/2000");
     fireEvent.change(birthDate, { target: { value: "29/02/2000" } });
@@ -178,6 +182,17 @@ describe("Importação pelo painel", () => {
       screen.getByRole("button", { name: "Confirmar importação" }),
     );
     expect(await screen.findByText(/Lote confirmado/)).toBeVisible();
+    expect(editor).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Consultar linha 2" }));
+    const consultation = screen.getByRole("dialog", {
+      name: "Consultar linha 2",
+    });
+    expect(
+      within(consultation).getByLabelText("Data de nascimento"),
+    ).toBeDisabled();
+    expect(
+      within(consultation).queryByRole("button", { name: "Salvar revisão" }),
+    ).toBeNull();
     expect(mocks.api).toHaveBeenCalledWith(
       base + "/batch/rows/row",
       expect.objectContaining({
@@ -202,6 +217,33 @@ describe("Importação pelo painel", () => {
     expect(
       screen.getByRole("button", { name: "Confirmar importação" }),
     ).toBeDisabled();
+  });
+  it("mantém a revisão aberta em caso de falha e protege alterações ao fechar", async () => {
+    mocks.rejectReview = true;
+    view("/cadastros?lote=batch");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Revisar linha 2" }),
+    );
+    const editor = screen.getByRole("dialog", { name: "Revisar linha 2" });
+    const phone = within(editor).getByLabelText("Celular");
+    fireEvent.change(phone, { target: { value: "44999999999" } });
+    fireEvent.click(
+      within(editor).getByRole("button", { name: "Salvar revisão" }),
+    );
+    expect(await within(editor).findByRole("alert")).toHaveTextContent(
+      "Não foi possível salvar a revisão.",
+    );
+    expect(phone).toHaveValue("44999999999");
+    fireEvent.click(
+      within(editor).getByRole("button", { name: "Fechar janela" }),
+    );
+    const confirmation = within(editor).getByRole("alertdialog", {
+      name: "Descartar alterações não salvas?",
+    });
+    fireEvent.click(
+      within(confirmation).getByRole("button", { name: "Descartar e fechar" }),
+    );
+    expect(editor).not.toBeInTheDocument();
   });
   it("não consulta dados quando o usuário não é organizador", () => {
     mocks.role = "SECRETARY";

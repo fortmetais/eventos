@@ -4,6 +4,7 @@ import { participantImportSexOptions } from "@fac/form-layout";
 import { api } from "../lib/api";
 import { useOrganization } from "./Organization";
 import { Field, Notice, PageHeading } from "../components/ui";
+import { Modal } from "../components/Modal";
 import { canOrganizationAction } from "../lib/organization-permissions";
 import { EventParticipantImportWizard } from "../components/EventParticipantImportWizard";
 import {
@@ -87,6 +88,16 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
   } | null>(null);
   const [detail, setDetail] = useState<PreviousParticipant | null>(null);
   const sheet = sheets.find((s) => s.name === sheetName);
+  const savedRow = editing && batch?.rows.find((row) => row.id === editing.id);
+  const reviewDirty = Boolean(
+    editing &&
+      savedRow &&
+      (editing.decision !== savedRow.decision ||
+        editing.replaceId !== savedRow.replaceId ||
+        importFields.some(
+          (field) => editing.values[field] !== savedRow.values[field],
+        )),
+  );
   const importedSex = editing?.values.sex?.trim() ?? "";
   const standardSex = participantImportSexOptions.find(
     (option) => option.toLowerCase() === importedSex.toLowerCase(),
@@ -104,7 +115,8 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
   async function openBatch(id: string, page = 1) {
     setBatch(await api<ImportBatch>(`${base}/${id}?page=${page}&pageSize=50`));
     setEditing(null);
-    setParams({ lote: id }, { replace: true });
+    if (params.get("lote") !== id)
+      setParams({ lote: id }, { replace: true, preventScrollReset: true });
   }
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -199,7 +211,7 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
           Cadastros anteriores para autopreenchimento
         </button>
       </div>
-      {error && <Notice>{error}</Notice>}
+      {error && (!editing || mode !== "HISTORY") && <Notice>{error}</Notice>}
       {mode === "EVENT" ? (
         metadata ? (
           <EventParticipantImportWizard
@@ -430,10 +442,12 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                         <td>
                           <button
                             className="text-button"
+                            aria-haspopup="dialog"
                             disabled={busy}
-                            onClick={() =>
-                              setEditing({ ...row, values: { ...row.values } })
-                            }
+                            onClick={() => {
+                              setError("");
+                              setEditing({ ...row, values: { ...row.values } });
+                            }}
                           >
                             {batch.state === "CONFIRMED"
                               ? "Consultar"
@@ -473,11 +487,15 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                 </button>
               </div>
               {editing && (
-                <section
-                  className="previous-review"
-                  aria-label={`Revisar linha ${editing.rowNumber}`}
+                <Modal
+                  title={`${batch.state === "CONFIRMED" ? "Consultar" : "Revisar"} linha ${editing.rowNumber}`}
+                  dirty={reviewDirty && !busy}
+                  onClose={() => {
+                    if (busy) return;
+                    setEditing(null);
+                    setError("");
+                  }}
                 >
-                  <h3>Linha {editing.rowNumber}</h3>
                   <div className="form-grid">
                     {importFields.map((field) => (
                       <Field
@@ -569,6 +587,15 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                           </select>
                         </Field>
                       )}
+                    </>
+                  )}
+                  <details>
+                    <summary>Respostas originais da linha</summary>
+                    <Original answers={editing.original} />
+                  </details>
+                  {error && <Notice>{error}</Notice>}
+                  {batch.state !== "CONFIRMED" && (
+                    <div className="review-modal-footer">
                       <button
                         className="button primary"
                         disabled={
@@ -595,20 +622,9 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                       >
                         Salvar revisão
                       </button>
-                    </>
+                    </div>
                   )}
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => setEditing(null)}
-                  >
-                    Fechar revisão
-                  </button>
-                  <details>
-                    <summary>Respostas originais da linha</summary>
-                    <Original answers={editing.original} />
-                  </details>
-                </section>
+                </Modal>
               )}
               {batch.state !== "CONFIRMED" && (
                 <button

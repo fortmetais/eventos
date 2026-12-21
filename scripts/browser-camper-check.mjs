@@ -584,8 +584,23 @@ try {
         .getByRole("button", { name: "Confirmar importação" })
         .isDisabled(),
     );
-    await admin.getByRole("button", { name: "Revisar linha 2" }).click();
-    const editor = admin.getByRole("region", { name: "Revisar linha 2" });
+    const reviewButton = admin.getByRole("button", { name: "Revisar linha 2" });
+    await reviewButton.scrollIntoViewIfNeeded();
+    const scrollBeforeReview = await admin.evaluate(() => scrollY);
+    const editor = admin.getByRole("dialog", { name: "Revisar linha 2" });
+    await reviewButton.click();
+    await editor.waitFor();
+    assert.equal(await admin.evaluate(() => scrollY), scrollBeforeReview);
+    if (!mobile) {
+      await admin.keyboard.press("Escape");
+      await editor.waitFor({ state: "hidden" });
+      assert(
+        await reviewButton.evaluate(
+          (button) => document.activeElement === button,
+        ),
+      );
+      await reviewButton.click();
+    }
     const birthDate = editor.getByLabel("Data de nascimento", { exact: true });
     assert.equal(await birthDate.inputValue(), "18/02/2000");
     await birthDate.fill("29/02/2000");
@@ -596,6 +611,19 @@ try {
     await editor.getByLabel("Decisão para esta linha").selectOption("KEEP");
     await editor.getByRole("button", { name: "Salvar revisão" }).click();
     await admin.getByText("Revisão salva.", { exact: true }).waitFor();
+    await editor.waitFor({ state: "hidden" });
+    if (!mobile)
+      assert(
+        await reviewButton.evaluate(
+          (button) => document.activeElement === button,
+        ),
+      );
+    assert(
+      await reviewButton.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= window.innerHeight;
+      }),
+    );
     await admin.getByRole("button", { name: "Confirmar importação" }).click();
     await admin.getByText(/Lote confirmado/).waitFor();
     await admin.getByRole("button", { name: "Consultar Maria Teste" }).click();
