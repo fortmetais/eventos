@@ -27,7 +27,7 @@ import {
 const temporaryRoot = resolve(tmpdir());
 const directory = mkdtempSync(join(temporaryRoot, "fac-dependency-security-"));
 const root = pathToFileURL(directory + "/");
-const vulnerableNodemailerVersions = ["10.6.5", "10.6.6", "10.6.7"];
+const vulnerableNodemailerVersions = ["10.6.5", "10.6.6", "10.6.7", "10.6.8"];
 after(() => {
   const target = resolve(directory);
   assert.equal(dirname(target), temporaryRoot);
@@ -72,12 +72,16 @@ for (const [name, version] of [
   ["glob", "7.2.3"],
   ["glob", "10.5.0"],
   ["glob", "14.0.5"],
+  ["glob", "14.0.9"],
+  ["glob", "15.0.4"],
   ["body-parser", "2.3.0"],
   ["ip-address", "10.7.3"],
   ["multer", "2.4.0"],
   ["nodemailer", "10.1.3"],
   ["nodemailer", "10.6.4"],
   ...vulnerableNodemailerVersions.map((version) => ["nodemailer", version]),
+  ["parse5", "7.3.0"],
+  ["parse5", "8.1.0"],
   ["semver", "7.8.5"],
   ["unzipper", "0.10.14"],
   ["unzipper", "0.12.3"],
@@ -102,6 +106,7 @@ for (const [name, version] of [
   ["form-data", "4.0.6"],
   ["glob", "7.2.3"],
   ["nodemailer", "10.6.4"],
+  ["parse5", "7.3.0"],
   ["unzipper", "0.12.3"],
   ["ws", "8.23.1"],
 ])
@@ -166,11 +171,11 @@ test("verifica todas as resoluções de um pacote com múltiplos consumidores", 
 test("aceita duas resoluções corrigidas de glob, inclusive aninhada", () => {
   const data = fixture();
   const path = "apps/api/node_modules/archiver-utils/node_modules/glob";
-  data.lock.packages[path] = { version: "14.0.6" };
+  data.lock.packages[path] = { version: securityFloors.glob };
   data.installed.glob = [
     data.installed.glob,
     {
-      version: "14.0.6",
+      version: securityFloors.glob,
       directory: join(directory, path),
     },
   ];
@@ -249,8 +254,8 @@ function installedFixture() {
 test("confere todas as cópias físicas monitoradas sem executar seus módulos", () => {
   const data = installedFixture();
   const path = "apps/api/node_modules/archiver-utils/node_modules/glob";
-  data.lock.packages[path] = { version: "14.0.6" };
-  writePackage(join(data.local, path), "glob", "14.0.6");
+  data.lock.packages[path] = { version: securityFloors.glob };
+  writePackage(join(data.local, path), "glob", securityFloors.glob);
   verifyInstalledDependencyCopies(data.lock, data.root);
 });
 

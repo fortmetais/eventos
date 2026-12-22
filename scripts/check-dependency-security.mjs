@@ -4,17 +4,19 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Advisories reviewed on 2026-12-14. npm audit can lag behind
+// Advisories reviewed on 2026-12-22. npm audit can lag behind
 // maintainers' advisories, so these checks also run without the registry.
 export const securityFloors = Object.freeze({
   "body-parser": "2.4.0",
   "express-rate-limit": "8.7.5",
   "form-data": "4.0.7",
-  glob: "14.0.6",
+  // GHSA-ph72-6qx5-m2gq requires moving past the 14.x line.
+  glob: "15.0.5",
   "ip-address": "10.7.4",
   multer: "2.5.0",
-  // GHSA-wwx8-gmvg-m95h and GHSA-f2c2-38w6-2hm2 affect 10.x through 10.6.7.
-  nodemailer: "10.6.8",
+  // Includes the fixes for GHSA-88gx-fmgj-xx9h and GHSA-x4pp-6hmm-9gm8.
+  nodemailer: "10.6.11",
+  parse5: "8.1.1", // CVE-2026-133245
   "react-router": "7.18.7",
   "react-router-dom": "7.18.7",
   rolldown: "1.2.18",
@@ -184,6 +186,7 @@ export function checkDependencySecurity() {
       createRequire(zipStreamRequire.resolve("archiver-utils")),
     ],
     "ip-address": [limiterRequire],
+    parse5: [jsdomRequire],
     "react-router": [routerRequire],
     "react-router-dom": [webRequire],
     rolldown: [viteRequire],
@@ -238,7 +241,7 @@ export function checkDependencySecurity() {
     `UUID ${installed} conferido: limites de buffer e compatibilidade com ExcelJS.`,
   );
   console.info(
-    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, React Router, Rolldown, semver, unzipper, Vite, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
+    "Versões corrigidas de body-parser, express-rate-limit, form-data, glob, ip-address, multer, nodemailer, parse5, React Router, Rolldown, semver, unzipper, Vite, ws e zod conferidas no lockfile, nos consumidores e em todas as cópias instaladas.",
   );
 }
 
