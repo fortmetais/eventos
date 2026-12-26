@@ -1,5 +1,5 @@
 name: Conferir execução manual do FAC
-run-name: Conferir validação da troca de equipe e do fechamento
+run-name: Validar retorno à linha da importação de campistas (0e7a9a9)
 
 on:
   push:
@@ -14,8 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Disparar validação completa na branch principal
+      - name: Disparar validação completa na branch da correção
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run validacao-completa.yml --ref main
+        run: gh workflow run validacao-completa.yml --ref codex/retorno-revisao-20261226
