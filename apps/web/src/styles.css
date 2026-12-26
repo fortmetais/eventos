@@ -2790,6 +2790,9 @@ td strong {
   border-collapse: collapse;
   text-align: left;
 }
+.previous-table button[aria-haspopup="dialog"] {
+  scroll-margin: 8px;
+}
 .previous-table th,
 .previous-table td {
   padding: 12px;

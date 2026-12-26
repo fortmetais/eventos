@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import sharp from "sharp";
 import ExcelJS from "exceljs";
 import { pastePhoto } from "./lib/browser-photo-paste.mjs";
@@ -594,11 +594,7 @@ try {
     if (!mobile) {
       await admin.keyboard.press("Escape");
       await editor.waitFor({ state: "hidden" });
-      assert(
-        await reviewButton.evaluate(
-          (button) => document.activeElement === button,
-        ),
-      );
+      await expect(reviewButton).toBeFocused();
       await reviewButton.click();
     }
     const birthDate = editor.getByLabel("Data de nascimento", { exact: true });
@@ -612,18 +608,12 @@ try {
     await editor.getByRole("button", { name: "Salvar revisão" }).click();
     await admin.getByText("Revisão salva.", { exact: true }).waitFor();
     await editor.waitFor({ state: "hidden" });
-    if (!mobile)
-      assert(
-        await reviewButton.evaluate(
-          (button) => document.activeElement === button,
-        ),
-      );
-    assert(
-      await reviewButton.evaluate((button) => {
-        const rect = button.getBoundingClientRect();
-        return rect.top >= 0 && rect.bottom <= window.innerHeight;
-      }),
-    );
+    const device = mobile ? "celular" : "computador";
+    await expect(reviewButton, `Foco após salvar no ${device}`).toBeFocused();
+    await expect(
+      reviewButton,
+      `Botão da linha revisada inteiramente visível no ${device}`,
+    ).toBeInViewport({ ratio: 1 });
     await admin.getByRole("button", { name: "Confirmar importação" }).click();
     await admin.getByText(/Lote confirmado/).waitFor();
     await admin.getByRole("button", { name: "Consultar Maria Teste" }).click();

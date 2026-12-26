@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { participantImportSexOptions } from "@fac/form-layout";
 import { api } from "../lib/api";
@@ -77,6 +77,7 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
   const [mapping, setMapping] = useState<ImportMapping | null>(null);
   const [batch, setBatch] = useState<ImportBatch | null>(null);
   const [editing, setEditing] = useState<ImportRow | null>(null);
+  const reviewTrigger = useRef<HTMLButtonElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
@@ -130,6 +131,15 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (editing || busy) return;
+    const button = reviewTrigger.current;
+    reviewTrigger.current = null;
+    if (!button?.isConnected) return;
+    // A tabela pode mudar de largura e posição depois de salvar a linha.
+    button.focus({ preventScroll: true });
+    button.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [editing, busy]);
   useEffect(() => {
     let active = true;
     void api<Metadata>(base)
@@ -444,7 +454,8 @@ function ImportPanel({ organizationId }: { organizationId: string }) {
                             className="text-button"
                             aria-haspopup="dialog"
                             disabled={busy}
-                            onClick={() => {
+                            onClick={(event) => {
+                              reviewTrigger.current = event.currentTarget;
                               setError("");
                               setEditing({ ...row, values: { ...row.values } });
                             }}

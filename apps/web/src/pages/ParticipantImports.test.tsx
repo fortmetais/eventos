@@ -146,7 +146,10 @@ describe("Importação pelo painel", () => {
     expect(
       await screen.findByRole("button", { name: "Confirmar importação" }),
     ).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Revisar linha 2" }));
+    const reviewButton = screen.getByRole("button", {
+      name: "Revisar linha 2",
+    });
+    fireEvent.click(reviewButton);
     const editor = screen.getByRole("dialog", { name: "Revisar linha 2" });
     const birthDate = within(editor).getByLabelText("Data de nascimento");
     expect(birthDate).toHaveValue("18/02/2000");
@@ -178,6 +181,7 @@ describe("Importação pelo painel", () => {
         screen.getByRole("button", { name: "Confirmar importação" }),
       ).toBeEnabled(),
     );
+    expect(reviewButton).toHaveFocus();
     fireEvent.click(
       screen.getByRole("button", { name: "Confirmar importação" }),
     );
@@ -221,9 +225,10 @@ describe("Importação pelo painel", () => {
   it("mantém a revisão aberta em caso de falha e protege alterações ao fechar", async () => {
     mocks.rejectReview = true;
     view("/cadastros?lote=batch");
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Revisar linha 2" }),
-    );
+    const reviewButton = await screen.findByRole("button", {
+      name: "Revisar linha 2",
+    });
+    fireEvent.click(reviewButton);
     const editor = screen.getByRole("dialog", { name: "Revisar linha 2" });
     const phone = within(editor).getByLabelText("Celular");
     fireEvent.change(phone, { target: { value: "44999999999" } });
@@ -244,6 +249,7 @@ describe("Importação pelo painel", () => {
       within(confirmation).getByRole("button", { name: "Descartar e fechar" }),
     );
     expect(editor).not.toBeInTheDocument();
+    expect(reviewButton).toHaveFocus();
   });
   it("não consulta dados quando o usuário não é organizador", () => {
     mocks.role = "SECRETARY";
