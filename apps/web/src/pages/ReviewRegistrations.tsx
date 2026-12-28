@@ -19,6 +19,9 @@ import {
   CircleAlert,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  ChevronsDown,
+  ChevronsUp,
   ClipboardList,
   Eye,
   EyeOff,
@@ -106,6 +109,10 @@ const statusOptions: Record<RegistrationStatus, RegistrationStatus[]> = {
   WAITLIST: ["RECEIVED", "REVIEW", "APPROVED", "CANCELLED", "REJECTED"],
   REJECTED: ["RECEIVED", "REVIEW"],
   CANCELLED: ["RECEIVED", "REVIEW"],
+};
+const initialCardActions = {
+  openByDefault: false,
+  toggledIds: new Set<string>(),
 };
 const eventLabels = {
   DRAFT: "Rascunho",
@@ -256,6 +263,7 @@ export function ReviewRegistrations() {
   const view = search.get("exibicao") === "cards" ? "cards" : "lista";
   const desktopCards = canChooseView && view === "cards";
   const cardLayout = isMobile || desktopCards;
+  const [cardActions, setCardActions] = useState(initialCardActions);
   const filterCount = [
     teamId,
     status,
@@ -315,6 +323,9 @@ export function ReviewRegistrations() {
       : null,
   );
   const context = `${organizationId}:${eventId}:${campaignId}`;
+  useEffect(() => {
+    setCardActions(initialCardActions);
+  }, [context]);
   const [photoEditor, setPhotoEditor] = useState<{
     registration: Registration;
     context: string;
@@ -456,6 +467,20 @@ export function ReviewRegistrations() {
       ),
     [list.pages],
   );
+  function cardActionsOpen(id: string) {
+    return cardActions.openByDefault !== cardActions.toggledIds.has(id);
+  }
+  function toggleCardActions(id: string) {
+    setCardActions((current) => {
+      const toggledIds = new Set(current.toggledIds);
+      if (toggledIds.has(id)) toggledIds.delete(id);
+      else toggledIds.add(id);
+      return { ...current, toggledIds };
+    });
+  }
+  const allCardActionsOpen =
+    registrationRows.size > 0 &&
+    Array.from(registrationRows.keys()).every(cardActionsOpen);
   useEffect(() => {
     if (!photoEditor) return;
     if (
@@ -790,6 +815,9 @@ export function ReviewRegistrations() {
   }
   function row(registration: Registration) {
     const cellRole = cardLayout ? "presentation" : undefined;
+    const actionsOpen = cardActionsOpen(registration.id);
+    const hideActions = cardLayout && !actionsOpen;
+    const actionsId = `review-actions-${registration.id}`;
     const feedback = rows[registration.id];
     const pending = pendingStates.includes(registration.status);
     const coordination = registration.departmentCoordination;
@@ -838,6 +866,20 @@ export function ReviewRegistrations() {
         : undefined;
     const choices = statusOptions[registration.status].filter(
       (choice) => choice !== "WAITLIST" || registration.campaign.allowWaitlist,
+    );
+    const detailCell = (
+      <td role={cellRole} className="review-cell-detail" data-label="Ficha">
+        <button
+          type="button"
+          className="review-icon-button"
+          aria-label={`Abrir ficha de ${registration.person.name}`}
+          title="Abrir ficha completa"
+          onClick={() => openDetail(registration)}
+        >
+          <UserRound size={19} />
+          <span className="review-action-label">Ver ficha</span>
+        </button>
+      </td>
     );
     return (
       <tr
@@ -910,10 +952,32 @@ export function ReviewRegistrations() {
             )}
           </td>
         )}
+        {cardLayout && detailCell}
+        {cardLayout && (
+          <td role={cellRole} className="review-card-actions-cell">
+            <button
+              type="button"
+              className="review-card-actions-toggle"
+              aria-label={`${actionsOpen ? "Recolher" : "Expandir"} ações de ${registration.person.name}`}
+              aria-expanded={actionsOpen}
+              aria-controls={`${actionsId}-assignment ${actionsId}-decision ${actionsId}-presence ${actionsId}-share`}
+              onClick={() => toggleCardActions(registration.id)}
+            >
+              {actionsOpen ? "Recolher ações" : "Expandir ações"}
+              {actionsOpen ? (
+                <ChevronUp size={16} aria-hidden="true" />
+              ) : (
+                <ChevronDown size={16} aria-hidden="true" />
+              )}
+            </button>
+          </td>
+        )}
         <td
           role={cellRole}
           className="review-cell-department"
           data-label={teamLabel}
+          id={`${actionsId}-assignment`}
+          hidden={hideActions}
         >
           {
             <>
@@ -1004,22 +1068,13 @@ export function ReviewRegistrations() {
             </>
           }
         </td>
-        <td role={cellRole} className="review-cell-detail" data-label="Ficha">
-          <button
-            type="button"
-            className="review-icon-button"
-            aria-label={`Abrir ficha de ${registration.person.name}`}
-            title="Abrir ficha completa"
-            onClick={() => openDetail(registration)}
-          >
-            <UserRound size={19} />
-            <span className="review-action-label">Ver ficha</span>
-          </button>
-        </td>
+        {!cardLayout && detailCell}
         <td
           role={cellRole}
           className="review-cell-decision"
           data-label="Decisão"
+          id={`${actionsId}-decision`}
+          hidden={hideActions}
         >
           <div className="review-decision-control">
             <select
@@ -1064,6 +1119,8 @@ export function ReviewRegistrations() {
           role={cellRole}
           className="review-cell-invite"
           data-label="Convite / presença"
+          id={`${actionsId}-presence`}
+          hidden={hideActions}
         >
           {invitation(registration)}
         </td>
@@ -1071,6 +1128,8 @@ export function ReviewRegistrations() {
           role={cellRole}
           className="review-cell-whatsapp"
           data-label="Compartilhar"
+          id={`${actionsId}-share`}
+          hidden={hideActions}
         >
           <RegistrationShareActions
             organizationId={organizationId}
@@ -1851,6 +1910,28 @@ export function ReviewRegistrations() {
                   </Field>
                   {filterOptions}
                   {moreFiltersToggle}
+                  {cardLayout && (
+                    <button
+                      type="button"
+                      className="button outline review-all-actions-toggle"
+                      aria-expanded={allCardActionsOpen}
+                      aria-controls="review-registration-cards"
+                      disabled={!registrationRows.size}
+                      onClick={() =>
+                        setCardActions({
+                          openByDefault: !allCardActionsOpen,
+                          toggledIds: new Set(),
+                        })
+                      }
+                    >
+                      {allCardActionsOpen ? (
+                        <ChevronsUp size={17} aria-hidden="true" />
+                      ) : (
+                        <ChevronsDown size={17} aria-hidden="true" />
+                      )}
+                      {allCardActionsOpen ? "Recolher todas" : "Expandir todas"}
+                    </button>
+                  )}
                 </div>
                 {showFilters && advancedOptions}
                 {isMobile &&
@@ -1913,6 +1994,9 @@ export function ReviewRegistrations() {
                         </tr>
                       </thead>
                       <tbody
+                        id={
+                          cardLayout ? "review-registration-cards" : undefined
+                        }
                         role={cardLayout ? "list" : undefined}
                         aria-label={
                           cardLayout ? "Inscrições em cards" : undefined

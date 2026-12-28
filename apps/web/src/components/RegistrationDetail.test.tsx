@@ -373,6 +373,9 @@ describe("Ficha completa extraída", () => {
         name: "Comprovantes de pagamento",
       });
       expect(payment).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.queryByRole("button", { name: /^Comprovantes$/ }),
+      ).not.toBeInTheDocument();
       expect(mocks.api).not.toHaveBeenCalledWith(
         expect.stringContaining("/payment-receipts"),
         expect.anything(),
@@ -392,7 +395,7 @@ describe("Ficha completa extraída", () => {
     ["VOLUNTEER", "DEPARTMENT_COORDINATOR", "departmentIds"],
     ["CAMPER", "TEAM_COORDINATOR", "camperTeamIds"],
   ] as const)(
-    "libera envio de comprovantes para %s somente no grupo atribuído",
+    "libera o atalho móvel e o envio de comprovantes para %s somente no grupo atribuído",
     async (kind, role, group) => {
       mocks.kind = kind;
       mocks.team = { id: "team", name: "Grupo atribuído" };
@@ -419,9 +422,22 @@ describe("Ficha completa extraída", () => {
           organizationId="org"
           registrationId="candidate"
           onChanged={vi.fn()}
+          mobileActions
         />,
       );
-      expand("Comprovantes de pagamento");
+      const payment = screen.getByRole("button", {
+        name: "Comprovantes de pagamento",
+      });
+      const summary = screen.getByRole("region", {
+        name: "Resumo da inscrição",
+      });
+      fireEvent.click(payment);
+      expect(payment).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(
+        within(summary).getByRole("button", { name: /^Comprovantes$/ }),
+      );
+      expect(payment).toHaveAttribute("aria-expanded", "true");
+      await waitFor(() => expect(payment).toHaveFocus());
       expect(
         await screen.findByLabelText("Arquivo do comprovante"),
       ).toBeVisible();
@@ -434,8 +450,12 @@ describe("Ficha completa extraída", () => {
           organizationId="org"
           registrationId="candidate"
           onChanged={vi.fn()}
+          mobileActions
         />,
       );
+      expect(
+        screen.queryByRole("button", { name: /^Comprovantes$/ }),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Comprovantes de pagamento" }),
       ).not.toBeInTheDocument();

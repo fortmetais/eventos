@@ -6,7 +6,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, Paperclip } from "lucide-react";
 import { orderedFields, stepIds } from "@fac/form-layout";
 import { useAuth } from "../lib/auth";
 import { api } from "../lib/api";
@@ -292,16 +292,23 @@ export function RegistrationDetail({
     setNoticeState(null);
     setEditing(false);
   }, [registrationId]);
-  const openSection = useCallback((section: SectionId, focus = false) => {
-    setSectionVisibility((previous) => ({ ...previous, [section]: true }));
-    if (focus)
-      requestAnimationFrame(() => {
-        const button = sectionButtons.current[section];
-        if (!button?.isConnected) return;
-        button.focus();
-        button.scrollIntoView?.({ block: "nearest" });
-      });
-  }, []);
+  const openSection = useCallback(
+    (
+      section: SectionId,
+      focus = false,
+      block: ScrollLogicalPosition = "nearest",
+    ) => {
+      setSectionVisibility((previous) => ({ ...previous, [section]: true }));
+      if (focus)
+        requestAnimationFrame(() => {
+          const button = sectionButtons.current[section];
+          if (!button?.isConnected) return;
+          button.focus({ preventScroll: true });
+          button.scrollIntoView?.({ block });
+        });
+    },
+    [],
+  );
   const onGuardianError = useCallback(() => {
     setGuardianFailed(true);
     openSection("guardian", true);
@@ -614,6 +621,16 @@ export function RegistrationDetail({
                   <h2>{registration.person.name}</h2>
                   <p className="protocol-small">{registration.protocol}</p>
                   {!mobileActions && storedDecision}
+                  {mobileActions && !editing && canReadPaymentReceipts && (
+                    <button
+                      type="button"
+                      className="button outline registration-detail-receipts-shortcut"
+                      onClick={() => openSection("payment", true, "start")}
+                    >
+                      <Paperclip size={16} aria-hidden="true" />
+                      Comprovantes
+                    </button>
+                  )}
                 </div>
                 {canCorrect && !editing && (
                   <button

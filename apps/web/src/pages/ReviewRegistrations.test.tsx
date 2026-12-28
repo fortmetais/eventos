@@ -319,9 +319,7 @@ describe("Entrada de inscrições avulsas", () => {
       expect(
         screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
       ).toBeVisible();
-      expect(
-        screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
-      ).toBeEnabled();
+      expect(await ready()).toBeEnabled();
       expect(
         screen.queryByRole("button", { name: /Trocar foto|Adicionar foto/ }),
       ).not.toBeInTheDocument();
@@ -751,6 +749,11 @@ function show(
   );
 }
 async function ready() {
+  await screen.findByRole("button", { name: "Abrir ficha de Maria Teste" });
+  const toggle = screen.queryByRole("button", {
+    name: "Expandir ações de Maria Teste",
+  });
+  if (toggle) fireEvent.click(toggle);
   return screen.findByRole("combobox", { name: "Decisão de Maria Teste" });
 }
 
@@ -1278,6 +1281,7 @@ describe("Rolagem contínua de inscrições", () => {
     expect(cards.querySelectorAll(':scope > [role="listitem"]')).toHaveLength(
       100,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Expandir todas" }));
 
     await waitFor(() => expect(intersect).toBeTypeOf("function"), readiness);
     act(() => intersect!());
@@ -1285,6 +1289,9 @@ describe("Rolagem contínua de inscrições", () => {
     expect(cards.querySelectorAll(':scope > [role="listitem"]')).toHaveLength(
       105,
     );
+    expect(
+      screen.getByRole("combobox", { name: "Decisão de Pessoa do lote 105" }),
+    ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Carregar mais inscrições" }),
     ).not.toBeInTheDocument();
@@ -1900,6 +1907,57 @@ describe("Gestão de inscrições por evento", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("exibicao=lista");
   });
+  it.each(["celular", "computador"])(
+    "inicia cards recolhidos e permite expandir um ou todos no %s",
+    async (device) => {
+      vi.stubGlobal("IntersectionObserver", undefined);
+      mobileViewport = device === "celular";
+      wideLandscapeViewport = !mobileViewport;
+      items.push({
+        ...items[0],
+        id: "second-registration",
+        person: { ...items[0].person, name: "Ana Teste" },
+      });
+      total = 2;
+      show(
+        "/organizacao/org/inscricoes?evento=event&campaign=campaign&exibicao=cards",
+      );
+      const first = await screen.findByRole("button", {
+        name: "Expandir ações de Maria Teste",
+      });
+      const second = screen.getByRole("button", {
+        name: "Expandir ações de Ana Teste",
+      });
+      const bulk = screen.getByRole("button", { name: "Expandir todas" });
+      expect(first).toHaveAttribute("aria-expanded", "false");
+      expect(second).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.getByRole("button", { name: "Abrir ficha de Maria Teste" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("combobox", { name: /^Decisão de/ }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(first);
+      expect(first).toHaveAttribute("aria-expanded", "true");
+      expect(second).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.getByRole("combobox", { name: "Decisão de Maria Teste" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("combobox", { name: "Decisão de Ana Teste" }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(bulk);
+      expect(second).toHaveAttribute("aria-expanded", "true");
+      expect(bulk).toHaveAccessibleName("Recolher todas");
+      expect(
+        screen.queryByRole("button", { name: "Expandir todas" }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(bulk);
+      expect(first).toHaveAttribute("aria-expanded", "false");
+      expect(second).toHaveAttribute("aria-expanded", "false");
+      expect(bulk).toHaveAccessibleName("Expandir todas");
+    },
+  );
   it("mantém lista em computador menor ou vertical mesmo com Cards na URL", async () => {
     show(
       "/organizacao/org/inscricoes?evento=event&campaign=campaign&exibicao=cards",

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { chromium, expect, webkit } from "@playwright/test";
+import { _android, chromium, expect, webkit } from "@playwright/test";
 import sharp from "sharp";
 import { pastePhoto } from "./lib/browser-photo-paste.mjs";
 
@@ -21,6 +21,7 @@ const photoImage = await sharp({
   .toBuffer();
 const browserEngine = process.env.BROWSER_ENGINE ?? "chromium";
 const mobilePlatform = process.env.BROWSER_MOBILE_PLATFORM;
+const androidSerial = process.env.REVIEW_ANDROID_SERIAL;
 if (mobilePlatform && mobilePlatform !== "android")
   throw new Error("BROWSER_MOBILE_PLATFORM deve ser android quando informado.");
 const viewportWidths = process.env.REVIEW_VIEWPORTS?.split(",").map(Number);
@@ -32,6 +33,8 @@ if (
   throw new Error("Execute um cenário específico por vez.");
 if (!["chromium", "webkit"].includes(browserEngine))
   throw new Error("BROWSER_ENGINE deve ser chromium ou webkit.");
+if (androidSerial && (!receiptsOnly || browserEngine !== "chromium"))
+  throw new Error("Use REVIEW_ANDROID_SERIAL com --receipts e Chrome.");
 if (!["localhost", "127.0.0.1"].includes(new URL(target).hostname))
   throw new Error("Execute somente contra a aplicação local.");
 const orgId = "00000000-0000-4000-8000-000000000001";
@@ -89,16 +92,26 @@ const membership = {
   active: true,
   healthEventIds: [],
 };
-const browser = await (browserEngine === "webkit" ? webkit : chromium).launch({
-  headless: true,
-  ...(process.platform === "win32" && browserEngine === "chromium"
-    ? {
-        executablePath:
-          process.env.CHROME_PATH ??
-          "C:/Program Files/Google/Chrome/Application/chrome.exe",
-      }
-    : {}),
-});
+const androidDevice = androidSerial
+  ? (await _android.devices()).find(
+      (device) => device.serial() === androidSerial,
+    )
+  : undefined;
+if (androidSerial && !androidDevice)
+  throw new Error("O dispositivo Android informado não está conectado ao ADB.");
+androidDevice?.setDefaultTimeout(30_000);
+const browser = androidDevice
+  ? null
+  : await (browserEngine === "webkit" ? webkit : chromium).launch({
+      headless: true,
+      ...(process.platform === "win32" && browserEngine === "chromium"
+        ? {
+            executablePath:
+              process.env.CHROME_PATH ??
+              "C:/Program Files/Google/Chrome/Application/chrome.exe",
+          }
+        : {}),
+    });
 function receiptPdfFixture() {
   const stream = "BT /F1 16 Tf 30 140 Td (Comprovante ficticio) Tj ET";
   const objects = [
@@ -121,7 +134,8 @@ function receiptPdfFixture() {
   document += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(document);
 }
-const receiptFiles = receiptsOnly
+const testReceiptFiles = receiptsOnly && !androidDevice;
+const receiptFiles = testReceiptFiles
   ? [
       {
         name: "comprovante-inicial.pdf",
@@ -144,7 +158,11 @@ try {
     { width: 390, height: 844 },
     { width: 320, height: 740 },
     { width: 430, height: 932 },
-  ].filter(({ width }) => !viewportWidths || viewportWidths.includes(width))) {
+  ].filter(({ width }) =>
+    androidDevice
+      ? width === 390
+      : !viewportWidths || viewportWidths.includes(width),
+  )) {
     const mobile = viewport.width <= 800;
     const screenLabel = mobile
       ? viewport.width === 390
@@ -157,16 +175,23 @@ try {
         : mobile && mobilePlatform === "android"
           ? `${screenLabel}-android`
           : screenLabel;
-    const context = await browser.newContext({
-      viewport,
-      isMobile: mobile,
-      hasTouch: mobile,
-      ...(mobile && mobilePlatform === "android"
-        ? {
-            userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Mobile Safari/537.36`,
-          }
-        : {}),
-    });
+    const context = androidDevice
+      ? await androidDevice.launchBrowser({
+          pkg: "com.android.chrome",
+          viewport,
+          isMobile: true,
+          hasTouch: true,
+        })
+      : await browser.newContext({
+          viewport,
+          isMobile: mobile,
+          hasTouch: mobile,
+          ...(mobile && mobilePlatform === "android"
+            ? {
+                userAgent: `Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${browser.version()} Mobile Safari/537.36`,
+              }
+            : {}),
+        });
     await context.addInitScript((value) => {
       if (window.top !== window) return;
       localStorage.setItem("sb-auth-auth-token", JSON.stringify(value));
@@ -195,6 +220,7 @@ try {
     const receipts = new Map();
     const receiptRequestIds = new Set();
     let specialAccessAllowed = true;
+    let receiptCoordinator = false;
     let failDepartmentRename = true;
     const departmentRenames = [];
     let failNextScrollBatch = infiniteScrollOnly;
@@ -637,7 +663,7 @@ try {
         contentType: "application/json",
         body: JSON.stringify(value),
       });
-    const receiptUploadServer = receiptsOnly
+    const receiptUploadServer = testReceiptFiles
       ? createServer(async (request, response) => {
           response.setHeader("Content-Type", "application/json");
           response.setHeader(
@@ -735,7 +761,8 @@ try {
           ...(scopedFixture ? { scopedAccessEnabled: true } : {}),
         });
       if (url.pathname === "/api/v1/me/access") {
-        const receiptOrganizer = receiptsOnly && specialAccessAllowed;
+        const receiptOrganizer =
+          receiptsOnly && specialAccessAllowed && !receiptCoordinator;
         return json(route, {
           account: {
             id: user.id,
@@ -755,8 +782,14 @@ try {
                     authorization: {
                       roleLabel: receiptOrganizer
                         ? "Organizador"
-                        : "Coordenação geral",
-                      scopedRole: receiptOrganizer ? null : "EVENT_COORDINATOR",
+                        : receiptCoordinator
+                          ? "Coordenação de departamento"
+                          : "Coordenação geral",
+                      scopedRole: receiptOrganizer
+                        ? null
+                        : receiptCoordinator
+                          ? "DEPARTMENT_COORDINATOR"
+                          : "EVENT_COORDINATOR",
                       permissions: receiptOrganizer
                         ? [
                             "registration.paymentReceipts.read",
@@ -771,10 +804,16 @@ try {
                           ...(historyOnly && specialAccessAllowed
                             ? ["registration.correctionHistory.read"]
                             : []),
+                          ...(receiptCoordinator && specialAccessAllowed
+                            ? [
+                                "registration.paymentReceipts.read",
+                                "registration.paymentReceipts.upload",
+                              ]
+                            : []),
                         ],
                       },
                       visibleEventIds: [eventId],
-                      departmentIds: [],
+                      departmentIds: receiptCoordinator ? [teamId] : [],
                       camperTeamIds: [],
                       canManageAccess: false,
                     },
@@ -1683,6 +1722,58 @@ try {
         const file = ficha.getByLabel("Arquivo do comprovante", {
           exact: true,
         });
+        const shortcut = ficha.getByRole("button", {
+          name: "Comprovantes",
+          exact: true,
+        });
+        async function checkMobileReceiptShortcut() {
+          receiptCoordinator = true;
+          rows[0].team = event.teams[0];
+          await page.goto(registrationsUrl);
+          await openFicha.click();
+          await expect(shortcut).toBeInViewport();
+          const shortcutBounds = await shortcut.boundingBox();
+          const nameBounds = await ficha
+            .getByRole("heading", { name: people[0], exact: true })
+            .boundingBox();
+          assert(shortcutBounds && nameBounds);
+          assert(shortcutBounds.height >= 44);
+          assert(shortcutBounds.y >= nameBounds.y + nameBounds.height);
+          await section.click();
+          await expect(section).toHaveAttribute("aria-expanded", "false");
+          await ficha
+            .getByRole("heading", { name: people[0], exact: true })
+            .scrollIntoViewIfNeeded();
+          await shortcut.tap();
+          await expect(section).toHaveAttribute("aria-expanded", "true");
+          await expect(section).toBeFocused();
+          await expect(file).toBeInViewport();
+
+          // Keep the detail response available to check the UI scope independently.
+          rows[0].team = null;
+          const inScopeRequestCount = receiptRequests.length;
+          await page.goto(registrationsUrl);
+          await openFicha.click();
+          await expect(
+            ficha.getByRole("heading", { name: people[0] }),
+          ).toBeVisible();
+          await expect(shortcut).toHaveCount(0);
+          await expect(section).toHaveCount(0);
+          assert.equal(receiptRequests.length, inScopeRequestCount);
+          rows[0].team = event.teams[0];
+        }
+
+        if (androidDevice) {
+          await checkMobileReceiptShortcut();
+          const userAgent = await page.evaluate(() => navigator.userAgent);
+          assert.match(userAgent, /Android.*Chrome\//);
+          assert.deepEqual(errors, []);
+          console.log(
+            `Atalho e escopo validados no Chrome para Android (${userAgent.match(/Chrome\/([\d.]+)/)?.[1]}).`,
+          );
+          continue;
+        }
+
         const [pdf, image] = receiptFiles;
 
         await page.goto(registrationsUrl);
@@ -1690,6 +1781,7 @@ try {
         await expect(section).toBeVisible();
         await expect(section).toHaveAttribute("aria-expanded", String(mobile));
         if (!mobile) {
+          await expect(shortcut).toHaveCount(0);
           assert.deepEqual(receiptRequests, []);
           await section.click();
         }
@@ -1845,6 +1937,8 @@ try {
           ),
         );
 
+        if (mobile) await checkMobileReceiptShortcut();
+
         specialAccessAllowed = false;
         const permittedReadCount = receiptRequests.length;
         await page.goto(registrationsUrl);
@@ -1852,6 +1946,7 @@ try {
         await expect(
           ficha.getByRole("heading", { name: people[0] }),
         ).toBeVisible();
+        await expect(shortcut).toHaveCount(0);
         await expect(section).toHaveCount(0);
         assert.equal(receiptRequests.length, permittedReadCount);
         assert.deepEqual(errors, []);
@@ -1921,6 +2016,65 @@ try {
         name: "Modo de exibição",
         exact: true,
       });
+      const expandAllCardActions = page.getByRole("button", {
+        name: "Expandir todas",
+        exact: true,
+      });
+      async function checkCardActions() {
+        const first = page.getByRole("button", {
+          name: `Expandir ações de ${people[0]}`,
+          exact: true,
+        });
+        const second = page.getByRole("button", {
+          name: `Expandir ações de ${people[1]}`,
+          exact: true,
+        });
+        const decision = page.getByRole("combobox", {
+          name: `Decisão de ${people[0]}`,
+          exact: true,
+        });
+        await expect(first).toHaveAttribute("aria-expanded", "false");
+        await expect(second).toHaveAttribute("aria-expanded", "false");
+        await expect(decision).toHaveCount(0);
+        if (mobile) {
+          const filtersBounds = await page
+            .getByRole("button", { name: "Filtros", exact: true })
+            .boundingBox();
+          const bulkBounds = await expandAllCardActions.boundingBox();
+          assert(filtersBounds && bulkBounds);
+          assert(bulkBounds.x >= filtersBounds.x + filtersBounds.width);
+          assert(
+            Math.abs(
+              bulkBounds.y +
+                bulkBounds.height -
+                filtersBounds.y -
+                filtersBounds.height,
+            ) <= 1,
+          );
+        }
+        const collapsedCard = page.getByRole("listitem").filter({ has: first });
+        const collapsedBounds = await collapsedCard.boundingBox();
+        assert(collapsedBounds && collapsedBounds.height <= 172);
+        await expect(
+          page.getByRole("button", { name: `Abrir ficha de ${people[0]}` }),
+        ).toBeVisible();
+        await first.press("Enter");
+        await expect(decision).toBeVisible();
+        await expect(second).toHaveAttribute("aria-expanded", "false");
+        await expandAllCardActions.click();
+        const collapseAll = page.getByRole("button", {
+          name: "Recolher todas",
+          exact: true,
+        });
+        await expect(expandAllCardActions).toHaveCount(0);
+        await expect(
+          page.getByRole("combobox", { name: `Decisão de ${people[1]}` }),
+        ).toBeVisible();
+        await collapseAll.click();
+        await expect(first).toHaveAttribute("aria-expanded", "false");
+        await expect(second).toHaveAttribute("aria-expanded", "false");
+        await expect(decision).toHaveCount(0);
+      }
       await page
         .getByText(people[0], { exact: true })
         .first()
@@ -1987,6 +2141,8 @@ try {
         await expect(
           page.getByRole("list", { name: "Inscrições em cards", exact: true }),
         ).toBeVisible();
+        await checkCardActions();
+        await expandAllCardActions.click();
       } else {
         await expect(displayMode).toBeVisible();
         await expect(
@@ -2019,6 +2175,8 @@ try {
           queries.every((query) => !new URLSearchParams(query).has("exibicao")),
         );
         await expect(cardList.getByRole("listitem")).toHaveCount(3);
+        await checkCardActions();
+        await expandAllCardActions.click();
         await editPhoto(people[1]);
         const brunoCard = cardList.getByRole("listitem").filter({
           has: page.getByText("Bruno Souza", { exact: true }),
@@ -2360,9 +2518,14 @@ try {
           has: page.getByText("Ágata Silva", { exact: true }),
         });
         const cardBounds = await firstCard.boundingBox();
+        const toggleBounds = await firstCard
+          .getByRole("button", { name: "Recolher ações de Ágata Silva" })
+          .boundingBox();
         assert(
-          cardBounds && cardBounds.height <= 330,
-          "O cartão móvel deve manter a ficha simples compacta, com até 330 px de altura.",
+          cardBounds &&
+            toggleBounds &&
+            cardBounds.height - toggleBounds.height <= 330,
+          "O conteúdo do cartão móvel expandido deve continuar compacto.",
         );
         const nameFont = await firstCard
           .locator(".review-person-heading strong")
@@ -2692,6 +2855,8 @@ try {
       await expect(
         page.getByText("Bruno Souza", { exact: true }),
       ).toBeVisible();
+      if (await expandAllCardActions.isVisible())
+        await expandAllCardActions.click();
       const openFilters = async () => {
         const trigger = page.getByRole("button", { name: /^Filtros(?:,|$)/ });
         if ((await trigger.getAttribute("aria-expanded")) !== "true")
@@ -3759,6 +3924,7 @@ try {
       });
       await expect(camperRow).toBeVisible();
       await editPhoto("Campista Ana");
+      if (mobile) await expandAllCardActions.click();
       assert.equal(
         new URL(page.url()).searchParams.get("campaign"),
         camperCampaignId,
@@ -3841,5 +4007,6 @@ try {
     }
   }
 } finally {
-  await browser.close();
+  await browser?.close();
+  await androidDevice?.close();
 }

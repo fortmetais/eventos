@@ -289,6 +289,12 @@
     max-width: 100%;
     padding-inline: 10px;
   }
+  .registration-detail-dialog .registration-detail-receipts-shortcut {
+    min-height: 44px;
+    margin-top: 4px;
+    padding-inline: 10px;
+    text-align: left;
+  }
   .registration-detail-dialog .registration-correction-toolbar {
     flex-wrap: wrap;
   }
