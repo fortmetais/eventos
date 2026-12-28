@@ -187,8 +187,8 @@ function MeetingWorkspace({
 }) {
   const [editingMetadata, setEditingMetadata] = useState(false);
   const [photoEditor, setPhotoEditor] = useState<MeetingAttendee | null>(null);
-  const [collapsedDepartments, setCollapsedDepartments] = useState(
-    () => new Set<string>(),
+  const [departmentExpansion, setDepartmentExpansion] = useState(
+    () => new Map<string, boolean>(),
   );
   const titleField = useRef<HTMLInputElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -245,8 +245,10 @@ function MeetingWorkspace({
     setDepartmentFilter,
   } = useMeetingAttendance(path, data, denied);
   const selectedDepartmentId = selectedDepartment?.id;
+  const expandDepartmentsByDefault =
+    hasAttendanceFilter || !!selectedDepartment;
   useEffect(() => {
-    setCollapsedDepartments((current) => (current.size ? new Set() : current));
+    setDepartmentExpansion((current) => (current.size ? new Map() : current));
   }, [search, presence, selectedDepartmentId]);
   const {
     sheet,
@@ -279,13 +281,17 @@ function MeetingWorkspace({
     onAccessLost: reject,
   });
 
+  function isDepartmentExpanded(id: string) {
+    return departmentExpansion.get(id) ?? expandDepartmentsByDefault;
+  }
+
   function toggleDepartment(id: string) {
-    setCollapsedDepartments((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    setDepartmentExpansion((current) =>
+      new Map(current).set(
+        id,
+        !(current.get(id) ?? expandDepartmentsByDefault),
+      ),
+    );
   }
 
   useEffect(() => {
@@ -907,16 +913,12 @@ function MeetingWorkspace({
                   return null;
                 if (
                   department.attendees.length === 0 &&
-                  (attendance.loading ||
-                    attendance.error ||
-                    attendance.hasMore ||
-                    hasAttendanceFilter ||
-                    selectedDepartment)
+                  expandDepartmentsByDefault
                 )
                   return null;
                 const headingId = `meeting-department-${department.id}`;
                 const attendeesId = `${headingId}-attendees`;
-                const expanded = !collapsedDepartments.has(department.id);
+                const expanded = isDepartmentExpanded(department.id);
                 return (
                   <section key={department.id} aria-labelledby={headingId}>
                     <h3 className="meeting-department-heading">
@@ -966,15 +968,18 @@ function MeetingWorkspace({
                     : "A lista ainda está vazia."}
               </Empty>
             )}
-          <LoadMore
-            hasMore={attendance.hasMore}
-            busy={
-              attendance.loadingMore || attendance.refreshing || Boolean(busy)
-            }
-            error={attendance.moreError}
-            onLoad={attendance.loadMore}
-            label="participantes"
-          />
+          {(!departments ||
+            departments.some(({ id }) => isDepartmentExpanded(id))) && (
+            <LoadMore
+              hasMore={attendance.hasMore}
+              busy={
+                attendance.loadingMore || attendance.refreshing || Boolean(busy)
+              }
+              error={attendance.moreError}
+              onLoad={attendance.loadMore}
+              label="participantes"
+            />
+          )}
         </div>
         {data.excludedAttendees.length > 0 && (
           <details className="meeting-excluded">

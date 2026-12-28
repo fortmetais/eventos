@@ -195,7 +195,10 @@ beforeEach(() => {
     .mockImplementation(
       async (
         rawUrl: string,
-        options?: { method?: string; body?: FormData | Record<string, unknown> },
+        options?: {
+          method?: string;
+          body?: FormData | Record<string, unknown>;
+        },
       ) => {
         const { pathname: url, searchParams } = new URL(
           rawUrl,
@@ -667,7 +670,7 @@ describe("Gestão de reuniões", () => {
       dialog.getByRole("button", { name: "Criar reunião" }),
     ).toBeDisabled();
   });
-  it("agrupa a chamada e os contadores pelos departamentos que o gestor pode ver", async () => {
+  it("inicia com os departamentos recolhidos e mantém os contadores e a pesquisa acessíveis", async () => {
     data.meeting.departments = [
       { id: "department", name: "Secretaria" },
       { id: "kitchen", name: "Cozinha" },
@@ -681,15 +684,21 @@ describe("Gestão de reuniões", () => {
       await screen.findByRole("region", { name: "Secretaria" }),
     );
     const kitchen = within(screen.getByRole("region", { name: "Cozinha" }));
-    expect(
-      secretary.getByRole("article", { name: "Álice Souza" }),
-    ).toBeVisible();
-    expect(secretary.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
-    expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
-    expect(kitchen.getByText("0 presentes")).toBeVisible();
     const secretaryToggle = secretary.getByRole("button", {
       name: "Secretaria",
     });
+    const kitchenToggle = kitchen.getByRole("button", { name: "Cozinha" });
+    expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
+    expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("article", { name: "Álice Souza" })).toBeNull();
+    expect(screen.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
+    expect(kitchen.getByText("0 presentes")).toBeVisible();
+    fireEvent.click(secretaryToggle);
+    expect(secretaryToggle).toHaveAttribute("aria-expanded", "true");
+    expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(kitchenToggle);
+    expect(secretary.queryByRole("article", { name: "Bruno Lima" })).toBeNull();
+    expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
     const alice = within(
       secretary.getByRole("article", { name: "Álice Souza" }),
     );
@@ -697,10 +706,14 @@ describe("Gestão de reuniões", () => {
     const notes = alice.getByRole("textbox", {
       name: "Observação de Álice Souza",
     });
-    fireEvent.change(notes, { target: { value: "Observação ainda não salva" } });
+    fireEvent.change(notes, {
+      target: { value: "Observação ainda não salva" },
+    });
     fireEvent.click(secretaryToggle);
     expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
-    expect(secretary.queryByRole("article", { name: "Álice Souza" })).toBeNull();
+    expect(
+      secretary.queryByRole("article", { name: "Álice Souza" }),
+    ).toBeNull();
     expect(secretary.getByText("0 presentes")).toBeVisible();
     expect(kitchen.getByRole("article", { name: "Bruno Lima" })).toBeVisible();
     fireEvent.click(secretaryToggle);
@@ -712,16 +725,22 @@ describe("Gestão de reuniões", () => {
         /0 participantes/,
       ),
     ).toBeVisible();
-    fireEvent.change(
-      screen.getByRole("searchbox", { name: "Pesquisar participante" }),
-      { target: { value: "alice" } },
-    );
+    const search = screen.getByRole("searchbox", {
+      name: "Pesquisar participante",
+    });
+    fireEvent.change(search, { target: { value: "alice" } });
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Cozinha" })).toBeNull(),
     );
     expect(
       await screen.findByRole("article", { name: "Álice Souza" }),
     ).toBeVisible();
+    fireEvent.change(search, { target: { value: "" } });
+    const restoredKitchen = await screen.findByRole("button", {
+      name: "Cozinha",
+    });
+    expect(restoredKitchen).toHaveAttribute("aria-expanded", "false");
+    expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
   });
   it("mantém a marcação disponível ao coordenador sem controles da reunião inteira", async () => {
     data.meeting.departments = [{ id: "department", name: "Secretaria" }];
@@ -738,6 +757,7 @@ describe("Gestão de reuniões", () => {
     const department = within(
       await screen.findByRole("region", { name: "Secretaria" }),
     );
+    fireEvent.click(department.getByRole("button", { name: "Secretaria" }));
     const person = within(
       department.getByRole("article", { name: "Álice Souza" }),
     );

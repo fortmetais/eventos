@@ -786,6 +786,26 @@ try {
       exact: true,
     });
     const kitchen = page.getByRole("region", { name: "COZINHA", exact: true });
+    const secretaryToggle = secretary.getByRole("button", {
+      name: "SECRETARIA",
+      exact: true,
+    });
+    const kitchenToggle = kitchen.getByRole("button", {
+      name: "COZINHA",
+      exact: true,
+    });
+    await expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      kitchen.getByText("0 presentes", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      kitchen.getByRole("article", { name: "Marta de Teste" }),
+    ).toBeHidden();
+    await secretaryToggle.press("Enter");
+    await expect(secretaryToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+    await kitchenToggle.click();
     await expect(
       kitchen.getByRole("article", { name: "Marta de Teste" }),
     ).toBeVisible();
@@ -887,6 +907,10 @@ try {
       await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
       await departmentFilter.selectOption("");
       await expect(secretary).toBeVisible();
+      await expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
+      await expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+      await secretaryToggle.click();
+      await kitchenToggle.click();
     } else {
       await expect(departmentFilter).toHaveCount(0);
     }
@@ -1215,6 +1239,10 @@ try {
     const later = page.getByRole("article", {
       name: "Participante Rolagem 55",
     });
+    await expect(secretaryToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(kitchenToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("load-more-sentinel")).toHaveCount(0);
+    await secretaryToggle.click();
     await expect(firstLoaded).toBeVisible();
     await expect(later).toHaveCount(0);
     assert.deepEqual(requestedPages(), [1]);
